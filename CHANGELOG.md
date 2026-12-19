@@ -2,7 +2,7 @@
 
 All notable changes to the MZPico firmware.
 
-## v0.6.1 — unreleased
+## v0.7.0 — unreleased
 
 ### Fixed
 
