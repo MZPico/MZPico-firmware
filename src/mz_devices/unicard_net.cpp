@@ -1,63 +1,13 @@
 // MZPico NET extension of the Unicard device (core 1). See unicard_net.hpp.
 #include "unicard_net.hpp"
 #include "net_relay.hpp"
+#include "net_json.hpp"
 
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
 
 using namespace ucnet;
-
-// ---------------- tiny JSON helpers (flat objects only) ----------------
-
-static const char* json_find(const char* s, const char* key) {
-    char pat[40];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char* p = strstr(s, pat);
-    if (!p) return nullptr;
-    p += strlen(pat);
-    while (*p == ' ' || *p == ':') p++;
-    return p;
-}
-
-static long json_int(const char* s, const char* key, long def) {
-    const char* p = json_find(s, key);
-    return p ? strtol(p, nullptr, 10) : def;
-}
-
-static int json_str(const char* s, const char* key, char* out, int n) {
-    const char* p = json_find(s, key);
-    int i = 0;
-    if (!p || *p != '"') { out[0] = 0; return 0; }
-    p++;
-    while (*p && *p != '"' && i < n - 1) out[i++] = *p++;
-    out[i] = 0;
-    return i;
-}
-
-static bool json_bool(const char* s, const char* key) {
-    const char* p = json_find(s, key);
-    return p && !strncmp(p, "true", 4);
-}
-
-static int hexval(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return 0;
-}
-
-static int hex_decode(const char* hex, uint8_t* out, int max) {
-    int n = 0;
-    while (hex[0] && hex[1] && n < max) { out[n++] = (uint8_t)((hexval(hex[0]) << 4) | hexval(hex[1])); hex += 2; }
-    return n;
-}
-
-static void hex_encode(const uint8_t* in, int n, char* out) {
-    static const char d[] = "0123456789abcdef";
-    while (n-- > 0) { *out++ = d[*in >> 4]; *out++ = d[*in & 15]; in++; }
-    *out = 0;
-}
 
 // ---------------- state ----------------
 
@@ -88,17 +38,18 @@ void UnicardNet::reset() {
     framesClear();
     msg_head_ = msg_tail_ = 0;
     pending_cmd_ = 0; pending_done_ = false; pending_err_ = 0; pending_len_ = 0;
+    lost_seen_ = net_relay_lost();
 }
 
 bool UnicardNet::linked() const { return net_relay_linked(); }
 
 bool UnicardNet::send(const char* line) { return net_relay_push(line); }
 
-void UnicardNet::storeInput(uint32_t frame, int slot, const char* hex) {
+void UnicardNet::storeInput(uint32_t frame, int slot, const uint8_t* bytes, int n) {
     if (slot < 0 || slot >= MAX_SLOTS) return;
     if (frame < base_ || frame >= base_ + FRAMES) return;
     uint32_t idx = frame % FRAMES;
-    hex_decode(hex, data_[idx][slot], MAX_BYTES);
+    memcpy(data_[idx][slot], bytes, n < MAX_BYTES ? n : MAX_BYTES);
     have_[idx] |= (uint8_t)(1 << slot);
 }
 
@@ -141,8 +92,9 @@ void UnicardNet::handleLine(const char* l) {
         base_ = start_frame_;
     } else if (!strcmp(op, "input")) {
         char hex[2 * MAX_BYTES + 1];
+        uint8_t b[MAX_BYTES];
         json_str(l, "data", hex, sizeof(hex));
-        storeInput((uint32_t)json_int(l, "frame", 0), (int)json_int(l, "slot", -1), hex);
+        storeInput((uint32_t)json_int(l, "frame", 0), (int)json_int(l, "slot", -1), b, hex_decode(hex, b, MAX_BYTES));
     } else if (!strcmp(op, "desync")) {
         state_ = stDESYNC;
     } else if (!strcmp(op, "dropped")) {
@@ -170,8 +122,26 @@ void UnicardNet::handleLine(const char* l) {
 }
 
 void UnicardNet::pump() {
-    const char* l;
-    while ((l = net_relay_pop()) != nullptr) handleLine(l);
+    static NetIn in;   // core 1 only; ~210 bytes kept off the stack
+    while (net_relay_pop(&in)) {
+        if (in.kind == NET_IN_INPUT) storeInput(in.frame, in.slot, in.data, in.n);
+        else handleLine(in.text);
+    }
+    uint32_t lost = net_relay_lost();
+    if (lost != lost_seen_) {
+        // A line from the relay did not fit (core 0 had nowhere to put it).
+        // Whatever it was, this machine's view of the room is now wrong: an
+        // input line missing leaves a frame that never completes. Say so at
+        // once (DROPPED, error 11) and leave, rather than freeze the match.
+        lost_seen_ = lost;
+        last_error_ = errFULL;
+        if (state_ >= stINROOM && state_ != stDROPPED) {
+            net_relay_close();
+            state_ = stDROPPED;
+            started_ = false;
+        }
+        if (pending_cmd_) { pending_err_ = errFULL; pending_done_ = true; }
+    }
 }
 
 // highest frame such that every frame from base_ up to it is complete
@@ -230,7 +200,6 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
         }
         case cmdLEAVE:
             if (state_ < stINROOM) return errNOROOM;
-            send("{\"op\":\"leave\"}");
             net_relay_close();
             state_ = linked() ? stREADY : stNOLINK; started_ = false; members_ = 0; ready_mask_ = 0; full_mask_ = 0;
             return 0;
@@ -251,7 +220,7 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
             char hex[2 * MAX_BYTES + 1];
             if (state_ != stRUNNING) return errNOROOM;
             hex_encode(p + 2, nbytes_, hex);
-            storeInput(frame, slot_, hex);
+            storeInput(frame, slot_, p + 2, nbytes_);
             snprintf(line, sizeof(line), "{\"op\":\"input\",\"frame\":%u,\"data\":\"%s\"}", (unsigned)frame, hex);
             return send(line) ? 0 : errFULL;
         }

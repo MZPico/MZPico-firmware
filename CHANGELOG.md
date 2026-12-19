@@ -20,6 +20,17 @@ All notable changes to the MZPico firmware.
 - **Pico W: cloud directory listings over ~11 KB failed** with "Cloud
   request failed": the listing never acknowledged the received data, so the
   TCP window closed and the server gave up.
+- **NET: a match of three or more machines froze at its start** (Pico W).
+  The card kept only 10 lines from the relay and dropped any more without a
+  word; it empties them only when the Z80 issues a NET command, and the
+  MZ-800 issues none while it draws a stage, so the other machines' first
+  input lines overflowed it and the match waited for a frame that never
+  completed (CONNECTION LOST after 10 s). Core 0 now stores what arrives in
+  a 4 KB ring as it arrives, an input line as a 9-byte record instead of
+  its ~60 characters (about 450 fit; a match start of four machines at
+  delay 8 sends 68). Costs 2 KB of RAM.
+- A line that still does not fit is no longer lost silently: the card
+  reports the match DROPPED with error 11 at once and closes its socket.
 
 ### Changed
 
@@ -44,6 +55,10 @@ All notable changes to the MZPico firmware.
   The `REV` text gains a ` W` suffix on Pico W builds.
 - `/api/ramdisk` and `/api/heap` report `loaned`, the COW pool slots lent to
   a cloud download.
+- The relay WebSocket's User-Agent is `MZPico/<version> netq/1` (was
+  `MZPico`). The `netq/1` token tells the relay that the card keeps up
+  without the Z80; the BomberNet relays pace their input lines to a card
+  without it.
 
 ## v0.6.0 — 2026-11-20
 
