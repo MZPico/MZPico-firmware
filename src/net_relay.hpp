@@ -3,15 +3,49 @@
 // (the relay is a Cloudflare Durable Object behind ws://api.mzpico.com/net;
 // the room is named in the URL, the first message is the create/join).
 //
-// Core split: core 1 (the Unicard device) only touches two single-producer /
-// single-consumer line queues and a few flags; everything lwIP happens on
+// Core split: core 1 (the Unicard device) only touches an outbound line
+// queue, the inbound record ring and a few flags; everything lwIP happens on
 // core 0 inside cyw43_arch_poll(). No locks: word-sized stores are atomic on
-// the RP2040 and the queues are indexed by monotonic counters.
+// the RP2040, and both queues are single-producer / single-consumer, indexed
+// by monotonic counters.
+//
+// Inbound (relay -> core 1) is a byte ring of records, filled by core 0 as
+// frames arrive. Core 1 empties it only when the Z80 issues a NET command
+// (polling from core 1's bus loop would delay its /WAIT deadline), so it
+// must hold everything that arrives while the MZ-800 is busy elsewhere (a
+// stage being drawn): core 0 stores an "input" line as a 9-byte binary
+// record instead of its ~60 characters, and every other line as its text.
+// A record that does not fit is counted (net_relay_lost), never dropped
+// silently: the device then reports the match DROPPED with error 11.
 #pragma once
 #include <cstdint>
 
 constexpr int NET_LINE_MAX = 200;      // longest JSON line either way (create with 16 settings bytes ~ 120)
-constexpr int NET_QUEUE_LEN = 10;      // lines buffered per direction (2 KB each)
+constexpr int NET_QUEUE_LEN = 10;      // outbound lines (core 0 sends them at its next poll)
+// Inbound ring in bytes (a power of two). An input record takes 2 + 6 + bytes
+// per slot (9 for BomberNet), a text record 2 + its length (a lobby row ~100).
+// 4 KB holds about 450 input records: a match start of 4 machines at delay 8
+// sends 4 x (2 x 8 + 1) = 68 input lines while the MZ-800 draws the stage,
+// besides members and msg lines. The old queue was ten 200-byte line slots
+// (2000 bytes), so this costs 2 KB of RAM more.
+constexpr int NET_IN_RING = 4096;
+
+// The WebSocket handshake's User-Agent. "netq/1" tells the relay that this
+// card stores what arrives without waiting for the Z80 (the ring above), so
+// the relay need not pace its input lines; without it (firmware up to
+// v0.6.0 sent a bare "MZPico", whose card kept 10 lines and dropped more),
+// the relay paces. A new version of the link's guarantees bumps the number.
+#define NET_USER_AGENT_MARK "netq/1"
+
+// One inbound item for core 1
+enum : uint8_t { NET_IN_TEXT = 1, NET_IN_INPUT = 2 };
+struct NetIn {
+    uint8_t kind;                // NET_IN_TEXT or NET_IN_INPUT
+    uint8_t slot, n;             // INPUT: the slot and the number of data bytes (0..4)
+    uint8_t data[4];             // INPUT: the slot's input bytes
+    uint32_t frame;              // INPUT: the frame
+    char text[NET_LINE_MAX];     // TEXT: the JSON line, NUL-terminated
+};
 
 // ---- core 1 side ----
 // Ask core 0 to open a socket to <relay host>/<path> and send the queued
@@ -19,10 +53,16 @@ constexpr int NET_QUEUE_LEN = 10;      // lines buffered per direction (2 KB eac
 void net_relay_open(const char* path);
 void net_relay_close();
 bool net_relay_push(const char* line);       // core 1 -> relay (false: queue full)
-const char* net_relay_pop();                 // relay -> core 1 (nullptr: none); valid until the next pop
+bool net_relay_pop(NetIn* out);              // relay -> core 1 (false: none)
+uint32_t net_relay_lost();                   // inbound records that did not fit (a running count)
 bool net_relay_linked();                     // WiFi up and relay host configured
 bool net_relay_socket_open();                // WebSocket established for the current room
 
 // ---- configuration / core 0 side ----
 void net_relay_set_config(const char* host, uint16_t port);   // from mzpico.ini [cloud] net_relay / net_port
 void net_relay_poll();                       // call from the core-0 loop while WiFi is connected
+
+#ifdef NET_RELAY_HOST_TEST
+void net_relay_test_feed(const char* line);  // host tests: a text frame as core 0 receives it
+void net_relay_test_mark();                  // host tests: core 0 starting the socket of the last open
+#endif

@@ -39,7 +39,7 @@ public:
 private:
     void pump();
     void handleLine(const char* l);
-    void storeInput(uint32_t frame, int slot, const char* hex);
+    void storeInput(uint32_t frame, int slot, const uint8_t* bytes, int n);
     uint32_t availFrame();
     void framesClear();
     bool linked() const;
@@ -58,6 +58,7 @@ private:
     uint8_t data_[ucnet::FRAMES][ucnet::MAX_SLOTS][ucnet::MAX_BYTES] = {};
     struct Msg { uint8_t from, len, data[ucnet::MSG_LEN]; } msgs_[ucnet::MSG_QUEUE] = {};
     uint8_t msg_head_ = 0, msg_tail_ = 0;
+    uint32_t lost_seen_ = 0;         // net_relay_lost() already reported
     uint8_t pending_cmd_ = 0;
     bool pending_done_ = false;
     uint8_t pending_err_ = 0;

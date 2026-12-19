@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "net_json.hpp"
+
 #ifdef USE_PICO_W
 #include "pico/cyw43_arch.h"
 #include "pico/time.h"
@@ -13,7 +15,7 @@
 #include "cloud_fs.hpp"
 #endif
 
-// ---------------- SPSC line queues ----------------
+// ---------------- SPSC queues ----------------
 
 struct LineQueue {
     char lines[NET_QUEUE_LEN][NET_LINE_MAX];
@@ -39,8 +41,47 @@ struct LineQueue {
     void clear() { tail = head; }
 };
 
+static_assert((NET_IN_RING & (NET_IN_RING - 1)) == 0, "NET_IN_RING must be a power of two");
+static_assert(NET_LINE_MAX - 1 <= 255, "a text record's length is one byte");
+
+// Inbound records: kind, payload length, payload. Byte counters, so a record
+// may wrap around the end of the buffer. Core 0 produces (lwIP callbacks and
+// net_relay_poll), core 1 consumes (net_relay_pop).
+enum : uint8_t { REC_TEXT = NET_IN_TEXT, REC_INPUT = NET_IN_INPUT, REC_MARK = 3 };
+
+struct InRing {
+    uint8_t buf[NET_IN_RING];
+    volatile uint32_t head = 0;   // producer (core 0)
+    volatile uint32_t tail = 0;   // consumer (core 1)
+    volatile uint32_t lost = 0;   // producer: records that did not fit
+    bool put(uint8_t kind, const uint8_t* p, uint32_t n) {
+        uint32_t h = head, t = tail;
+        if (NET_IN_RING - (h - t) < n + 2) { lost = lost + 1; return false; }
+        buf[h++ % NET_IN_RING] = kind;
+        buf[h++ % NET_IN_RING] = (uint8_t)n;
+        for (uint32_t i = 0; i < n; i++) buf[h++ % NET_IN_RING] = p[i];
+        __asm volatile("" ::: "memory");
+        head = h;
+        return true;
+    }
+    // kind (0: empty); the payload into out (at most max bytes are kept)
+    uint8_t get(uint8_t* out, uint32_t max, uint32_t* n) {
+        uint32_t h = head, t = tail;
+        if (h == t) return 0;
+        __asm volatile("" ::: "memory");
+        uint8_t kind = buf[t++ % NET_IN_RING];
+        uint32_t len = buf[t++ % NET_IN_RING];
+        for (uint32_t i = 0; i < len; i++, t++) if (i < max) out[i] = buf[t % NET_IN_RING];
+        *n = len < max ? len : max;
+        __asm volatile("" ::: "memory");
+        tail = t;
+        return kind;
+    }
+    void clear() { tail = head; }   // consumer side only
+};
+
 static LineQueue g_out;   // core 1 -> relay
-static LineQueue g_in;    // relay -> core 1
+static InRing g_in;       // relay -> core 1
 
 // ---------------- shared request flags ----------------
 
@@ -57,21 +98,99 @@ void net_relay_set_config(const char* host, uint16_t port) {
     if (port) g_port = port;
 }
 
+// core 1 only: the open whose mark it waits for; records before that mark
+// (the previous socket's last lines) are skipped
+static uint32_t g_want_mark = 0;
+static bool g_in_synced = true;
+
 void net_relay_open(const char* path) {
     strncpy(g_path, path, sizeof(g_path) - 1);
     g_path[sizeof(g_path) - 1] = 0;
     g_out.clear();
+    g_in.clear();
+    g_want_mark = g_open_req + 1;
+    g_in_synced = false;
     __asm volatile("" ::: "memory");
-    g_open_req = g_open_req + 1;
+    g_open_req = g_want_mark;
 }
 
 void net_relay_close() { g_close_req = true; }
 bool net_relay_push(const char* line) { return g_out.push(line); }
-const char* net_relay_pop() { return g_in.pop(); }
+uint32_t net_relay_lost() { return g_in.lost; }
+
+bool net_relay_pop(NetIn* out) {
+    uint8_t p[NET_LINE_MAX];
+    uint32_t n;
+    for (;;) {
+        uint8_t kind = g_in.get(p, sizeof(p), &n);
+        if (!kind) return false;
+        if (kind == REC_MARK) {
+            uint32_t gen = n >= 4 ? (p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24)) : 0;
+            if (gen == g_want_mark) g_in_synced = true;
+            continue;
+        }
+        if (!g_in_synced) continue;
+        out->kind = kind;
+        if (kind == REC_INPUT && n >= 6) {
+            out->frame = p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+            out->slot = p[4];
+            out->n = p[5] > 4 ? 4 : p[5];
+            if (out->n > n - 6) out->n = (uint8_t)(n - 6);
+            memcpy(out->data, p + 6, out->n);
+            return true;
+        }
+        if (kind == REC_TEXT) {
+            memcpy(out->text, p, n);
+            out->text[n < NET_LINE_MAX ? n : NET_LINE_MAX - 1] = 0;
+            return true;
+        }
+    }
+}
+
+// ---------------- core 0: what arrives ----------------
+
+// A line from the relay (or the link's own notices). An "input" line becomes
+// a binary record (frame, slot, bytes), anything else is kept as text. While
+// core 1 waits for a new socket (open requested, not yet started) the old
+// socket's lines are moot and not stored, so they cannot fill the ring.
+[[maybe_unused]] static void in_line(const char* l) {
+    if (g_open_req != g_open_ack) return;
+    char op[8], hex[2 * 4 + 1];
+    long frame, slot;
+    if (json_str(l, "op", op, sizeof(op)) && !strcmp(op, "input") &&
+        (frame = json_int(l, "frame", -1)) >= 0 && (slot = json_int(l, "slot", -1)) >= 0 && slot < 255 &&
+        json_find(l, "data")) {
+        uint8_t r[6 + 4];
+        json_str(l, "data", hex, sizeof(hex));
+        uint8_t n = (uint8_t)hex_decode(hex, r + 6, 4);
+        r[0] = (uint8_t)frame; r[1] = (uint8_t)(frame >> 8); r[2] = (uint8_t)(frame >> 16); r[3] = (uint8_t)(frame >> 24);
+        r[4] = (uint8_t)slot; r[5] = n;
+        g_in.put(REC_INPUT, r, 6u + n);
+        return;
+    }
+    uint32_t n = (uint32_t)strlen(l);
+    if (n > NET_LINE_MAX - 1) n = NET_LINE_MAX - 1;
+    g_in.put(REC_TEXT, reinterpret_cast<const uint8_t*>(l), n);
+}
+
+// Core 0 starts the socket of open number gen: what follows belongs to it
+[[maybe_unused]] static void in_mark(uint32_t gen) {
+    uint8_t r[4] = {(uint8_t)gen, (uint8_t)(gen >> 8), (uint8_t)(gen >> 16), (uint8_t)(gen >> 24)};
+    g_in.put(REC_MARK, r, 4);
+}
+
+#ifdef NET_RELAY_HOST_TEST
+void net_relay_test_feed(const char* line) { in_line(line); }
+void net_relay_test_mark() { g_open_ack = g_open_req; in_mark(g_open_ack); }
+#endif
 bool net_relay_socket_open() { return g_socket_open; }
 
 #ifndef USE_PICO_W
+#ifdef NET_RELAY_HOST_TEST
+bool net_relay_linked() { return true; }
+#else
 bool net_relay_linked() { return false; }
+#endif
 void net_relay_poll() {}
 #else
 
@@ -108,7 +227,7 @@ static void ws_reset(bool notify) {
     g_socket_open = false;
     g_ws = Ws::IDLE;
     g_hs_len = 0; g_hs_tail = 0; g_frame_hdr = 0; g_frame_len = g_frame_need = 0;
-    if (notify && was_open) g_in.push("{\"op\":\"link\",\"linked\":0}");
+    if (notify && was_open) in_line("{\"op\":\"link\",\"linked\":0}");
 }
 
 static void ws_send_frame(uint8_t op, const char* payload, uint16_t n) {
@@ -161,7 +280,7 @@ done:
         uint32_t n = g_frame_len < sizeof(g_frame) - 1 ? g_frame_len : sizeof(g_frame) - 1;
         g_frame[n] = 0;
         switch (g_frame_op) {
-            case 0x1: g_in.push(g_frame); break;                    // text
+            case 0x1: in_line(g_frame); break;                    // text
             case 0x9: ws_send_frame(0xA, g_frame, (uint16_t)n); break; // ping -> pong
             case 0x8: ws_reset(true); break;                        // close
             default: break;
@@ -187,7 +306,7 @@ static err_t ws_recv(void* arg, struct tcp_pcb* pcb, struct pbuf* p, err_t err) 
                         g_socket_open = true;
                         ws_flush_out();
                     } else {
-                        g_in.push("{\"op\":\"error\",\"code\":9,\"text\":\"relay refused\"}");
+                        in_line("{\"op\":\"error\",\"code\":9,\"text\":\"relay refused\"}");
                         ws_reset(false);
                         pbuf_free(p);
                         return ERR_OK;
@@ -206,9 +325,18 @@ static err_t ws_recv(void* arg, struct tcp_pcb* pcb, struct pbuf* p, err_t err) 
 static void ws_err(void* arg, err_t err) {
     (void)arg; (void)err;
     g_pcb = nullptr;                  // lwIP already freed it
-    if (g_ws == Ws::OPEN) g_in.push("{\"op\":\"link\",\"linked\":0}");
-    else g_in.push("{\"op\":\"error\",\"code\":9,\"text\":\"relay unreachable\"}");
+    if (g_ws == Ws::OPEN) in_line("{\"op\":\"link\",\"linked\":0}");
+    else in_line("{\"op\":\"error\",\"code\":9,\"text\":\"relay unreachable\"}");
     ws_reset(false);
+}
+
+// "MZPico/<firmware version> netq/1" (just "MZPico netq/1" in a build
+// without -DVERSION); the relay looks for the netq token (net_relay.hpp)
+#ifndef MZPICO_VERSION
+#define MZPICO_VERSION ""
+#endif
+static const char* user_agent() {
+    return MZPICO_VERSION[0] ? "MZPico/" MZPICO_VERSION " " NET_USER_AGENT_MARK : "MZPico " NET_USER_AGENT_MARK;
 }
 
 static err_t ws_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
@@ -228,8 +356,8 @@ static err_t ws_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
     static char req[320];
     int n = snprintf(req, sizeof(req),
                      "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: MZPico\r\n\r\n",
-                     g_path, g_host, key);
+                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n\r\n",
+                     g_path, g_host, key, user_agent());
     g_ws = Ws::HANDSHAKE;
     g_hs_len = 0; g_hs_tail = 0;
     if (tcp_write(pcb, req, (u16_t)n, TCP_WRITE_FLAG_COPY) != ERR_OK) { ws_err(nullptr, ERR_MEM); return ERR_OK; }
@@ -240,7 +368,7 @@ static err_t ws_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
 static void ws_connect_to(const ip_addr_t* addr) {
     g_addr = *addr;
     g_pcb = tcp_new_ip_type(IP_GET_TYPE(addr));
-    if (!g_pcb) { g_in.push("{\"op\":\"error\",\"code\":11,\"text\":\"no pcb\"}"); g_ws = Ws::IDLE; return; }
+    if (!g_pcb) { in_line("{\"op\":\"error\",\"code\":11,\"text\":\"no pcb\"}"); g_ws = Ws::IDLE; return; }
     tcp_arg(g_pcb, nullptr);
     tcp_recv(g_pcb, ws_recv);
     tcp_err(g_pcb, ws_err);
@@ -252,20 +380,20 @@ static void ws_connect_to(const ip_addr_t* addr) {
 static void ws_dns_found(const char* name, const ip_addr_t* addr, void* arg) {
     (void)name; (void)arg;
     if (g_ws != Ws::RESOLVING) return;
-    if (!addr) { g_in.push("{\"op\":\"error\",\"code\":9,\"text\":\"dns failed\"}"); g_ws = Ws::IDLE; return; }
+    if (!addr) { in_line("{\"op\":\"error\",\"code\":9,\"text\":\"dns failed\"}"); g_ws = Ws::IDLE; return; }
     ws_connect_to(addr);
 }
 
 static void ws_start() {
     ws_reset(false);
-    g_in.clear();
+    in_mark(g_open_ack);
     ip_addr_t addr;
     g_ws = Ws::RESOLVING;
     g_started_ms = to_ms_since_boot(get_absolute_time());
     cyw43_arch_lwip_begin();
     err_t r = dns_gethostbyname(g_host, &addr, ws_dns_found, nullptr);
     if (r == ERR_OK) ws_connect_to(&addr);
-    else if (r != ERR_INPROGRESS) { g_in.push("{\"op\":\"error\",\"code\":9,\"text\":\"dns error\"}"); g_ws = Ws::IDLE; }
+    else if (r != ERR_INPROGRESS) { in_line("{\"op\":\"error\",\"code\":9,\"text\":\"dns error\"}"); g_ws = Ws::IDLE; }
     cyw43_arch_lwip_end();
 }
 
@@ -286,7 +414,7 @@ void net_relay_poll() {
         cyw43_arch_lwip_begin();
         ws_reset(false);
         cyw43_arch_lwip_end();
-        g_in.push("{\"op\":\"error\",\"code\":9,\"text\":\"relay timeout\"}");
+        in_line("{\"op\":\"error\",\"code\":9,\"text\":\"relay timeout\"}");
     }
     if (g_ws == Ws::OPEN && g_out.head != g_out.tail) {
         cyw43_arch_lwip_begin();
