@@ -25,7 +25,11 @@ mzpico.com), so a game written against one works with the other.
   /WAIT), so core 0 must keep everything that arrives meanwhile: it stores
   an `input` line as a binary record (frame, slot, bytes: 9 bytes for one
   byte per slot, ~450 fit) and any other line as text. A mark record at each
-  new socket lets core 1 skip what the previous socket still delivered.
+  new socket lets core 1 skip what the previous socket still delivered;
+  after a close core 1 reads nothing until the next open's mark, and the
+  loss count starts afresh at each open and close. A NET command drains at
+  most PUMP_BUDGET (64 input records or 11 text lines), as EXWAIT holds
+  the Z80 meanwhile.
   `netq/1` promises the relay exactly this, so it need not pace input lines
   (BomberNet `docs/net-protocol.md`); 10 lines that Z80 commands alone
   emptied (v0.6.0 and older) froze a match of three or more machines.
@@ -34,7 +38,9 @@ mzpico.com), so a game written against one works with the other.
 - Cost on the Deluxe 2M W build: +5.1 KB RAM (bss), +12 KB flash.
 - `tests/unicard_sim/run.sh` compiles the new sources in (108 checks);
   `tests/net_queue/run.sh` feeds the inbound ring as core 0 would (a match
-  start of 4 machines with no Z80 command, the overflow, a new socket).
+  start of 4 machines with no Z80 command, the overflow, a new socket,
+  records across the ring's end, 1-4 input bytes, the pump cap, the
+  request size).
 
 Status 2026-09-11: builds (deluxe W, frugal), host harness green, NOT yet
 run on hardware - needs a Pico W board on the bench: join a room hosted by

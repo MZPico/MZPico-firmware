@@ -31,6 +31,20 @@ All notable changes to the MZPico firmware.
   delay 8 sends 68). Costs 2 KB of RAM.
 - A line that still does not fit is no longer lost silently: the card
   reports the match DROPPED with error 11 at once and closes its socket.
+  Only the current socket's losses count, and a DESYNC already reported
+  stays DESYNC.
+- NETLEAVE's `{"op":"leave"}` now reaches the relay: the socket was closed
+  before the queued line went out. (The relays treat a closed socket as a
+  leave, so nothing changed for the other machines.)
+- After NETLEAVE, a reset or a DROPPED, a late line from the closed socket
+  (a room or start) no longer brings its state back.
+- NETCREATE or NETJOIN right after NETLEAVE no longer has its new socket
+  closed by the LEAVE's close still pending.
+- A NET command drains at most 64 input records or 11 relay lines while it
+  holds the Z80, about what the old 10-line queue took at most; the next
+  command takes the rest.
+- The WebSocket upgrade request is sized for the longest path, host and
+  User-Agent; one that would not fit is refused, never sent cut.
 
 ### Changed
 
