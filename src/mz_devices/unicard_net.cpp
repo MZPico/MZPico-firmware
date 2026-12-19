@@ -38,7 +38,7 @@ void UnicardNet::reset() {
     framesClear();
     msg_head_ = msg_tail_ = 0;
     pending_cmd_ = 0; pending_done_ = false; pending_err_ = 0; pending_len_ = 0;
-    lost_seen_ = net_relay_lost();
+    lost_seen_ = 0;                  // (net_relay_close: a fresh count)
 }
 
 bool UnicardNet::linked() const { return net_relay_linked(); }
@@ -121,22 +121,28 @@ void UnicardNet::handleLine(const char* l) {
     }
 }
 
+// Runs inside a NET command, with the Z80 held by EXWAIT: the work per call is
+// bounded (PUMP_BUDGET), whatever the ring holds; the next command goes on.
 void UnicardNet::pump() {
     static NetIn in;   // core 1 only; ~210 bytes kept off the stack
-    while (net_relay_pop(&in)) {
-        if (in.kind == NET_IN_INPUT) storeInput(in.frame, in.slot, in.data, in.n);
-        else handleLine(in.text);
+    int budget = PUMP_BUDGET;
+    while (budget > 0 && net_relay_pop(&in)) {
+        if (in.kind == NET_IN_INPUT) { storeInput(in.frame, in.slot, in.data, in.n); budget -= PUMP_COST_INPUT; }
+        else { handleLine(in.text); budget -= PUMP_COST_TEXT; }
     }
-    uint32_t lost = net_relay_lost();
-    if (lost != lost_seen_) {
+    uint32_t lost = net_relay_lost();             // (this socket's: reset at every open and close)
+    if (lost > lost_seen_) {
         // A line from the relay did not fit (core 0 had nowhere to put it).
         // Whatever it was, this machine's view of the room is now wrong: an
         // input line missing leaves a frame that never completes. Say so at
-        // once (DROPPED, error 11) and leave, rather than freeze the match.
+        // once (DROPPED, error 11) and close, rather than freeze the match.
+        // A DESYNC or DROPPED already said stays as it is.
         lost_seen_ = lost;
-        last_error_ = errFULL;
-        if (state_ >= stINROOM && state_ != stDROPPED) {
+        bool room = state_ == stINROOM || state_ == stRUNNING || state_ == stSPECTATOR;
+        if (room || pending_cmd_) last_error_ = errFULL;
+        if (room) {
             net_relay_close();
+            lost_seen_ = 0;
             state_ = stDROPPED;
             started_ = false;
         }
@@ -180,6 +186,7 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
             hex_encode(p + 7, len, hex);
             snprintf(path, sizeof(path), "/net?game=%u&create=1", game);
             net_relay_open(path);
+            lost_seen_ = 0;
             snprintf(line, sizeof(line), "{\"op\":\"create\",\"game\":%u,\"build\":%u,\"slots\":%u,\"bytes\":%u,\"settings\":\"%s\"}",
                      game, build, p[4], p[5], hex);
             send(line);
@@ -193,6 +200,7 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
             const char* code = reinterpret_cast<const char*>(p + 4);
             snprintf(path, sizeof(path), "/net?game=%u&code=%s", game, code);
             net_relay_open(path);
+            lost_seen_ = 0;
             snprintf(line, sizeof(line), "{\"op\":\"join\",\"game\":%u,\"build\":%u,\"code\":\"%s\"}", game, build, code);
             send(line);
             pending_cmd_ = cmd; pending_done_ = false; pending_err_ = 0; pending_len_ = 0;
@@ -200,7 +208,9 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
         }
         case cmdLEAVE:
             if (state_ < stINROOM) return errNOROOM;
+            send("{\"op\":\"leave\"}");        // (core 0 sends it before the close)
             net_relay_close();
+            lost_seen_ = 0;
             state_ = linked() ? stREADY : stNOLINK; started_ = false; members_ = 0; ready_mask_ = 0; full_mask_ = 0;
             return 0;
         case cmdREADY:

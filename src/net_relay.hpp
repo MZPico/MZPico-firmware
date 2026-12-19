@@ -21,6 +21,8 @@
 #include <cstdint>
 
 constexpr int NET_LINE_MAX = 200;      // longest JSON line either way (create with 16 settings bytes ~ 120)
+constexpr int NET_HOST_MAX = 64;       // the relay's host name, NUL included (mzpico.ini [cloud] net_relay)
+constexpr int NET_PATH_MAX = 96;       // the WebSocket path with its query, NUL included
 constexpr int NET_QUEUE_LEN = 10;      // outbound lines (core 0 sends them at its next poll)
 // Inbound ring in bytes (a power of two). An input record takes 2 + 6 + bytes
 // per slot (9 for BomberNet), a text record 2 + its length (a lobby row ~100).
@@ -54,7 +56,7 @@ void net_relay_open(const char* path);
 void net_relay_close();
 bool net_relay_push(const char* line);       // core 1 -> relay (false: queue full)
 bool net_relay_pop(NetIn* out);              // relay -> core 1 (false: none)
-uint32_t net_relay_lost();                   // inbound records that did not fit (a running count)
+uint32_t net_relay_lost();                   // inbound records that did not fit since the last open or close
 bool net_relay_linked();                     // WiFi up and relay host configured
 bool net_relay_socket_open();                // WebSocket established for the current room
 
@@ -62,7 +64,14 @@ bool net_relay_socket_open();                // WebSocket established for the cu
 void net_relay_set_config(const char* host, uint16_t port);   // from mzpico.ini [cloud] net_relay / net_port
 void net_relay_poll();                       // call from the core-0 loop while WiFi is connected
 
+// The WebSocket upgrade request into buf (cap bytes): its length, or -1 if
+// it does not fit (NET_REQ_MAX + 1 always does). For the host tests too.
+int net_ws_request(char* buf, unsigned cap, const char* path, const char* host, const char* key);
+extern const unsigned NET_REQ_MAX;
+
 #ifdef NET_RELAY_HOST_TEST
 void net_relay_test_feed(const char* line);  // host tests: a text frame as core 0 receives it
 void net_relay_test_mark();                  // host tests: core 0 starting the socket of the last open
+uint32_t net_relay_ring_used();              // host tests: bytes in the inbound ring
+uint32_t net_relay_ring_head();              // host tests: bytes written to it, all told
 #endif

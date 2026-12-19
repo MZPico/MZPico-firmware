@@ -19,6 +19,12 @@ enum : uint8_t { stNOLINK = 0, stREADY = 1, stINROOM = 2, stRUNNING = 3, stDESYN
 enum : uint8_t { errBUILD = 6, errROOM = 7, errNOROOM = 8, errNOLINK = 9, errPARAM = 10, errFULL = 11 };
 constexpr uint8_t INFO_FEATURE_NET = 0x08;
 constexpr int FRAMES = 128;      // window of frames kept (the emulator keeps 256; RAM is tighter here)
+// pump()'s work per NET command (see unicard_net.cpp), with the Z80 held by
+// EXWAIT: an input record costs 1, a text line (JSON parsed: snprintf and
+// strstr per key) 6. So a call does at most 64 input records (on the host
+// half the time of 10 text lines) or 11 text lines, about the old 10-line
+// queue's worst case, instead of the whole 4 KB ring (~450 records, ~40 lines)
+constexpr int PUMP_BUDGET = 64, PUMP_COST_INPUT = 1, PUMP_COST_TEXT = 6;
 constexpr int MAX_SLOTS = 4, MAX_BYTES = 4, SETTINGS_LEN = 16, MSG_LEN = 32, MSG_QUEUE = 4;
 }
 
@@ -58,7 +64,7 @@ private:
     uint8_t data_[ucnet::FRAMES][ucnet::MAX_SLOTS][ucnet::MAX_BYTES] = {};
     struct Msg { uint8_t from, len, data[ucnet::MSG_LEN]; } msgs_[ucnet::MSG_QUEUE] = {};
     uint8_t msg_head_ = 0, msg_tail_ = 0;
-    uint32_t lost_seen_ = 0;         // net_relay_lost() already reported
+    uint32_t lost_seen_ = 0;         // net_relay_lost() already reported (this socket's)
     uint8_t pending_cmd_ = 0;
     bool pending_done_ = false;
     uint8_t pending_err_ = 0;

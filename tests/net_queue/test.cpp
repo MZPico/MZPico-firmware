@@ -4,6 +4,8 @@
 #include "net_relay.hpp"
 #include <cstdio>
 #include <cstring>
+#include <chrono>
+#include <string>
 
 using namespace ucnet;
 
@@ -17,7 +19,7 @@ static int outLen;
 static void status(uint8_t s[8]) {
     int r = net.exec(cmdSTATUS, nullptr, out, &outLen);
     CHECK(r == 0 && outLen == 8, "STATUS r=%d len=%d", r, outLen);
-    memcpy(s, out, 8);
+    if (s) memcpy(s, out, 8);
 }
 
 static void feed_input(int frame, int slot, int data, bool spaces) {
@@ -30,6 +32,15 @@ static void feed_input(int frame, int slot, int data, bool spaces) {
 // a lobby row as the relay sends it: msg from the relay with 31 data bytes
 static void feed_msg() {
     net_relay_test_feed("{\"op\":\"msg\",\"from\":255,\"data\":\"0180424f4d4245524e4554204c4f4242592020202020202020202020202020\"}");
+}
+
+// NETSTATUS until the ring is empty (pump() works PUMP_BUDGET a call): the calls it took
+static int drain(uint8_t s[8]) {
+    int calls = 0;
+    NetIn probe;
+    do { status(s); calls++; } while (calls < 100 && net_relay_ring_used() > 0);
+    (void)probe;
+    return calls;
 }
 
 static void create() {
@@ -62,6 +73,9 @@ int main() {
     CHECK(net_relay_lost() == 0, "nothing lost (%u)", net_relay_lost());
 
     status(s);
+    CHECK(s[5] < 17, "one command does PUMP_BUDGET's work, not all (%d frames complete)", s[5]);
+    int calls = drain(s) + 1;
+    CHECK(calls == 3, "68 input records and 18 lines: 3 commands (%d)", calls);   // 18 x 6 + 68 = 176 units, 64 a call
     CHECK(s[0] == stRUNNING && s[7] == 0, "running (state %d error %d)", s[0], s[7]);
     CHECK(s[5] == 17, "17 frames complete (%d)", s[5]);
     CHECK(s[6] == MSG_QUEUE, "msg queue full of lobby rows (%d)", s[6]);
@@ -83,8 +97,26 @@ int main() {
     CHECK(net_relay_lost() > 0, "ring overflowed (%u lost)", net_relay_lost());
     status(s);
     CHECK(s[0] == stDROPPED && s[7] == errFULL, "overflow reported: DROPPED, error 11 (state %d error %d)", s[0], s[7]);
+    CHECK(net_relay_ring_used() == 0 && net_relay_lost() == 0, "closed: the ring emptied, the count afresh");
+    net_relay_test_feed("{\"op\":\"start\",\"seed\":9,\"frame\":0,\"mask\":15}");   // the old socket, late
     status(s);
-    CHECK(s[0] == stDROPPED, "stays DROPPED (state %d)", s[0]);
+    CHECK(s[0] == stDROPPED, "stays DROPPED; a late line of the closed socket is not read (state %d)", s[0]);
+
+    // --- a DESYNC is not turned into DROPPED by a loss; READY gets no error 11
+    create();
+    net_relay_test_feed("{\"op\":\"start\",\"seed\":1,\"frame\":0,\"mask\":15}");
+    net_relay_test_feed("{\"op\":\"desync\",\"frame\":3}");
+    status(s);
+    CHECK(s[0] == stDESYNC, "desync (state %d)", s[0]);
+    for (int i = 0; i < 600; i++) feed_input(i / 4, i % 4, 0, false);
+    status(s);
+    CHECK(s[0] == stDESYNC, "a loss after DESYNC leaves DESYNC (state %d)", s[0]);
+    net.exec(cmdLEAVE, nullptr, out, &outLen);
+    status(s);
+    uint8_t err0 = s[7];
+    for (int i = 0; i < 600; i++) feed_input(i / 4, i % 4, 0, false);   // what the left socket still sends
+    status(s);
+    CHECK(s[0] != stDROPPED && s[7] == err0, "after LEAVE: no DROPPED, no new error from the old socket (state %d error %d)", s[0], s[7]);
 
     // --- a new room: the old losses are not reported again, the ring is empty
     create();
@@ -99,6 +131,115 @@ int main() {
     fit--;
     printf("inbound ring: %d input records fit (NET_IN_RING %d)\n", fit, NET_IN_RING);
     CHECK(fit >= 4 * 17 * 3, "room for 3 match starts of 4 machines at delay 8 (%d)", fit);
+
+    // --- records across the ring's end, read back byte for byte: inputs of 1..4 bytes and text lines
+    // of every length, many times round the 4 KB ring
+    {
+        net_relay_open("/t");
+        net_relay_test_mark();
+        NetIn in;
+        bool ok = true;
+        int wraps = 0, total = 0;
+        for (int round = 0; round < 80 && ok; round++) {
+            int n = 0;
+            for (int i = 0; i < 12; i++, n++) {
+                int frame = round * 1000 + i, bytes = 1 + (i % 4);
+                char hex[9] = {0}, l[NET_LINE_MAX];
+                for (int b = 0; b < bytes; b++) snprintf(hex + 2 * b, 3, "%02x", (frame * 7 + b * 31) & 0xff);
+                snprintf(l, sizeof(l), "{\"op\":\"input\",\"frame\":%d,\"slot\":%d,\"data\":\"%s\"}", frame, i % 4, hex);
+                net_relay_test_feed(l);
+                std::string t = "{\"op\":\"msg\",\"from\":1,\"data\":\"" + std::string((round * 12 + i) % 150, 'a') + "\"}";
+                net_relay_test_feed(t.c_str());
+            }
+            for (int i = 0; i < 12; i++) {
+                int frame = round * 1000 + i, bytes = 1 + (i % 4);
+                ok = ok && net_relay_pop(&in) && in.kind == NET_IN_INPUT && in.frame == (uint32_t)frame &&
+                     in.slot == i % 4 && in.n == bytes;
+                for (int b = 0; ok && b < bytes; b++) ok = in.data[b] == ((frame * 7 + b * 31) & 0xff);
+                std::string t = "{\"op\":\"msg\",\"from\":1,\"data\":\"" + std::string((round * 12 + i) % 150, 'a') + "\"}";
+                ok = ok && net_relay_pop(&in) && in.kind == NET_IN_TEXT && t == in.text;
+                if (!ok) printf("     round %d record %d\n", round, i);
+                total += 2;
+            }
+            wraps = net_relay_ring_head() / NET_IN_RING;
+            (void)n;
+        }
+        CHECK(ok && !net_relay_pop(&in), "%d records read back as written (inputs of 1..4 bytes, text 30..180)", total);
+        CHECK(wraps >= 3, "... across the ring's end %d times", wraps);
+        CHECK(net_relay_lost() == 0, "... none lost");
+        net_relay_close();
+    }
+
+    // --- multi-byte inputs through the device: 3 bytes a slot
+    {
+        net.reset();
+        uint8_t p[23] = {1, 0, 1, 0, 2, 3, 0};
+        net.exec(cmdCREATE, p, out, &outLen);
+        net_relay_test_mark();
+        net_relay_test_feed("{\"op\":\"room\",\"code\":\"BYTE\",\"slot\":0,\"slots\":2,\"bytes\":3}");
+        net.asyncPoll(out, &outLen);
+        net_relay_test_feed("{\"op\":\"start\",\"seed\":1,\"frame\":0,\"mask\":3}");
+        net_relay_test_feed("{\"op\":\"input\",\"frame\":0,\"slot\":1,\"data\":\"a1b2c3\"}");
+        uint8_t sp[6] = {0, 0, 0x11, 0x22, 0x33, 0};
+        int r = net.exec(cmdSEND, sp, out, &outLen);
+        uint8_t pp[2] = {0, 0};
+        int r2 = net.exec(cmdPOLL, pp, out, &outLen);
+        CHECK(r == 0 && r2 == 0 && outLen == 2 + 2 * 3 && out[0] == 0 && out[1] == 0 &&
+              !memcmp(out + 2, "\x11\x22\x33\xa1\xb2\xc3", 6),
+              "3 bytes a slot: frame 0 = 11 22 33 | a1 b2 c3 (len %d: %02x %02x %02x %02x %02x %02x)",
+              outLen, out[2], out[3], out[4], out[5], out[6], out[7]);
+        net.reset();
+    }
+
+    // --- the upgrade request: the longest fits NET_REQ_MAX; a short buffer is refused, never cut
+    {
+        static char big[1024];
+        std::string path = "/" + std::string(NET_PATH_MAX - 2, 'p'), host(NET_HOST_MAX - 1, 'h');
+        const char* key = "AAAAAAAAAAAAAAAAAAAAAA==";
+        int n = net_ws_request(big, sizeof(big), path.c_str(), host.c_str(), key);
+        CHECK(n > 0 && (unsigned)n <= NET_REQ_MAX, "the longest request: %d bytes, NET_REQ_MAX %u", n, NET_REQ_MAX);
+        static char exact[2048];
+        int m = net_ws_request(exact, NET_REQ_MAX + 1, path.c_str(), host.c_str(), key);
+        CHECK(m == n, "... fits a buffer of NET_REQ_MAX + 1");
+        CHECK(net_ws_request(exact, (unsigned)n, path.c_str(), host.c_str(), key) == -1,
+              "one byte short: -1, not a cut request");
+        CHECK(net_ws_request(exact, 320, path.c_str(), host.c_str(), key) == -1, "the old 320-byte buffer: refused");
+        CHECK(strstr(big, "User-Agent: MZPico") && strstr(big, " netq/1\r\n"), "the User-Agent carries netq/1");
+    }
+
+    // --- the handler's work: one NET command's pump, before (all of a full ring) and with the cap
+    {
+        using clk = std::chrono::steady_clock;
+        auto per = [](bool text, int n, bool capped) {
+            double best = 1e9;
+            for (int rep = 0; rep < 50; rep++) {
+                net.reset();
+                uint8_t p[23] = {1, 0, 1, 0, 4, 1, 0};
+                net.exec(cmdCREATE, p, out, &outLen);
+                net_relay_test_mark();
+                net_relay_test_feed("{\"op\":\"room\",\"code\":\"TIME\",\"slot\":0}");
+                net.asyncPoll(out, &outLen);
+                net_relay_test_feed("{\"op\":\"start\",\"seed\":1,\"frame\":0,\"mask\":15}");
+                status(nullptr);
+                for (int i = 0; i < n; i++) {
+                    if (text) net_relay_test_feed("{\"op\": \"msg\", \"from\": 255, \"data\": \"0180424f4d4245524e4554204c4f4242592020202020202020202020202020\"}");
+                    else feed_input(i / 4, i % 4, 1, true);
+                }
+                auto t0 = clk::now();
+                if (capped) status(nullptr);
+                else while (net_relay_ring_used() > 0) status(nullptr);
+                double us = std::chrono::duration<double, std::micro>(clk::now() - t0).count();
+                if (us < best) best = us;
+            }
+            return best;
+        };
+        double in_all = per(false, 450, false), in_cap = per(false, 450, true);
+        double tx_all = per(true, 38, false), tx_cap = per(true, 38, true), tx_old = per(true, 10, false);
+        printf("pump, host: 450 inputs %.1f us -> %.1f us a command capped; 38 text lines %.1f us -> %.1f us; "
+               "the old worst (10 text lines) %.1f us\n", in_all, in_cap, tx_all, tx_cap, tx_old);
+        CHECK(tx_cap < 1.5 * tx_old && in_cap < tx_old, "capped: about the old worst case (10 text lines) at most");
+        net.reset();
+    }
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

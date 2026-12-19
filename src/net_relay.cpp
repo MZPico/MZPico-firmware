@@ -7,6 +7,16 @@
 
 #include "net_json.hpp"
 
+// A full barrier between the cores: the payload is written before the index
+// that publishes it, and read after the index that announces it. The RP2040's
+// M0+ cores need no more than a compiler barrier today, but __dmb() states it.
+#if defined(NET_RELAY_HOST_TEST) || defined(UNICARD_HOST_SIM)
+#define NET_BARRIER() __sync_synchronize()
+#else
+#include "hardware/sync.h"
+#define NET_BARRIER() __dmb()
+#endif
+
 #ifdef USE_PICO_W
 #include "pico/cyw43_arch.h"
 #include "pico/time.h"
@@ -26,7 +36,7 @@ struct LineQueue {
         if (h - t >= NET_QUEUE_LEN) return false;
         strncpy(lines[h % NET_QUEUE_LEN], s, NET_LINE_MAX - 1);
         lines[h % NET_QUEUE_LEN][NET_LINE_MAX - 1] = 0;
-        __asm volatile("" ::: "memory");
+        NET_BARRIER();
         head = h + 1;
         return true;
     }
@@ -34,7 +44,7 @@ struct LineQueue {
         uint32_t h = head, t = tail;
         if (h == t) return nullptr;
         const char* l = lines[t % NET_QUEUE_LEN];
-        __asm volatile("" ::: "memory");
+        NET_BARRIER();
         tail = t + 1;
         return l;
     }
@@ -60,7 +70,7 @@ struct InRing {
         buf[h++ % NET_IN_RING] = kind;
         buf[h++ % NET_IN_RING] = (uint8_t)n;
         for (uint32_t i = 0; i < n; i++) buf[h++ % NET_IN_RING] = p[i];
-        __asm volatile("" ::: "memory");
+        NET_BARRIER();
         head = h;
         return true;
     }
@@ -68,12 +78,12 @@ struct InRing {
     uint8_t get(uint8_t* out, uint32_t max, uint32_t* n) {
         uint32_t h = head, t = tail;
         if (h == t) return 0;
-        __asm volatile("" ::: "memory");
+        NET_BARRIER();
         uint8_t kind = buf[t++ % NET_IN_RING];
         uint32_t len = buf[t++ % NET_IN_RING];
         for (uint32_t i = 0; i < len; i++, t++) if (i < max) out[i] = buf[t % NET_IN_RING];
         *n = len < max ? len : max;
-        __asm volatile("" ::: "memory");
+        NET_BARRIER();
         tail = t;
         return kind;
     }
@@ -85,9 +95,9 @@ static InRing g_in;       // relay -> core 1
 
 // ---------------- shared request flags ----------------
 
-static char g_host[64] = "api.mzpico.com";
+static char g_host[NET_HOST_MAX] = "api.mzpico.com";
 static uint16_t g_port = 80;
-static char g_path[96];
+static char g_path[NET_PATH_MAX];
 static volatile uint32_t g_open_req = 0;    // bumped by core 1 for every open
 static volatile uint32_t g_open_ack = 0;    // core 0's copy
 static volatile bool g_close_req = false;
@@ -99,24 +109,63 @@ void net_relay_set_config(const char* host, uint16_t port) {
 }
 
 // core 1 only: the open whose mark it waits for; records before that mark
-// (the previous socket's last lines) are skipped
+// (the previous socket's last lines) are skipped. After a close nothing is
+// read until the next open's mark: a late room or start line of the old
+// socket cannot bring its state back.
 static uint32_t g_want_mark = 0;
 static bool g_in_synced = true;
+static uint32_t g_lost_base = 0;            // g_in.lost at the last open or close
 
 void net_relay_open(const char* path) {
     strncpy(g_path, path, sizeof(g_path) - 1);
     g_path[sizeof(g_path) - 1] = 0;
     g_out.clear();
     g_in.clear();
+    g_lost_base = g_in.lost;
     g_want_mark = g_open_req + 1;
     g_in_synced = false;
-    __asm volatile("" ::: "memory");
+    g_close_req = false;                    // (a close still pending: the open resets that socket anyway)
+    NET_BARRIER();
     g_open_req = g_want_mark;
 }
 
-void net_relay_close() { g_close_req = true; }
+void net_relay_close() {
+    g_close_req = true;                     // first: core 0 stores nothing more of this socket
+    NET_BARRIER();
+    g_in.clear();                           // consumer side: the producer only reads tail
+    g_in_synced = false;
+    g_lost_base = g_in.lost;
+}
 bool net_relay_push(const char* line) { return g_out.push(line); }
-uint32_t net_relay_lost() { return g_in.lost; }
+uint32_t net_relay_lost() { return g_in.lost - g_lost_base; }
+
+// ---------------- the upgrade request ----------------
+
+static const char REQ_FMT[] =
+    "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n\r\n";
+constexpr unsigned NET_WS_KEY_LEN = 24;     // 16 bytes, base64
+
+// "MZPico/<firmware version> netq/1" (just "MZPico netq/1" in a build
+// without -DVERSION); the relay looks for the netq token (net_relay.hpp)
+#ifndef MZPICO_VERSION
+#define MZPICO_VERSION ""
+#endif
+static const char UA_VERSIONED[] = "MZPico/" MZPICO_VERSION " " NET_USER_AGENT_MARK;
+static const char UA_PLAIN[] = "MZPico " NET_USER_AGENT_MARK;
+static const char* user_agent() { return MZPICO_VERSION[0] ? UA_VERSIONED : UA_PLAIN; }
+
+// The longest request: the format less its four "%s", the longest path,
+// host, key and User-Agent (the versioned one is never shorter): 128 + 95 +
+// 63 + 24 + 14 + the version's length = 324 + it (the old buffer held 320).
+const unsigned NET_REQ_MAX = (sizeof(REQ_FMT) - 1 - 4 * 2) + (NET_PATH_MAX - 1) + (NET_HOST_MAX - 1) +
+                             NET_WS_KEY_LEN + (sizeof(UA_VERSIONED) - 1);
+static_assert(sizeof(UA_VERSIONED) >= sizeof(UA_PLAIN), "the versioned User-Agent bounds the request");
+
+int net_ws_request(char* buf, unsigned cap, const char* path, const char* host, const char* key) {
+    int n = snprintf(buf, cap, REQ_FMT, path, host, key, user_agent());
+    return (n < 0 || (unsigned)n >= cap) ? -1 : n;
+}
 
 bool net_relay_pop(NetIn* out) {
     uint8_t p[NET_LINE_MAX];
@@ -154,7 +203,7 @@ bool net_relay_pop(NetIn* out) {
 // core 1 waits for a new socket (open requested, not yet started) the old
 // socket's lines are moot and not stored, so they cannot fill the ring.
 [[maybe_unused]] static void in_line(const char* l) {
-    if (g_open_req != g_open_ack) return;
+    if (g_open_req != g_open_ack || g_close_req) return;   // (and nothing of a socket being closed)
     char op[8], hex[2 * 4 + 1];
     long frame, slot;
     if (json_str(l, "op", op, sizeof(op)) && !strcmp(op, "input") &&
@@ -181,7 +230,9 @@ bool net_relay_pop(NetIn* out) {
 
 #ifdef NET_RELAY_HOST_TEST
 void net_relay_test_feed(const char* line) { in_line(line); }
-void net_relay_test_mark() { g_open_ack = g_open_req; in_mark(g_open_ack); }
+void net_relay_test_mark() { g_open_ack = g_open_req; g_close_req = false; in_mark(g_open_ack); }
+uint32_t net_relay_ring_used() { return g_in.head - g_in.tail; }
+uint32_t net_relay_ring_head() { return g_in.head; }
 #endif
 bool net_relay_socket_open() { return g_socket_open; }
 
@@ -330,15 +381,6 @@ static void ws_err(void* arg, err_t err) {
     ws_reset(false);
 }
 
-// "MZPico/<firmware version> netq/1" (just "MZPico netq/1" in a build
-// without -DVERSION); the relay looks for the netq token (net_relay.hpp)
-#ifndef MZPICO_VERSION
-#define MZPICO_VERSION ""
-#endif
-static const char* user_agent() {
-    return MZPICO_VERSION[0] ? "MZPico/" MZPICO_VERSION " " NET_USER_AGENT_MARK : "MZPico " NET_USER_AGENT_MARK;
-}
-
 static err_t ws_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
     (void)arg;
     if (err != ERR_OK) { ws_err(nullptr, err); return err; }
@@ -353,11 +395,16 @@ static err_t ws_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
         key[o++] = b64[(v >> 6) & 63]; key[o++] = b64[v & 63];
     }
     key[22] = '='; key[23] = '='; key[24] = 0;
-    static char req[320];
-    int n = snprintf(req, sizeof(req),
-                     "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: %s\r\n\r\n",
-                     g_path, g_host, key, user_agent());
+    static char req[NET_REQ_MAX + 1];
+    int n = net_ws_request(req, sizeof(req), g_path, g_host, key);
+    if (n < 0) {                      // (cannot happen: req holds the longest; never write a cut request)
+        tcp_arg(pcb, nullptr); tcp_recv(pcb, nullptr); tcp_err(pcb, nullptr);
+        tcp_abort(pcb);
+        g_pcb = nullptr;
+        g_ws = Ws::IDLE;
+        in_line("{\"op\":\"error\",\"code\":9,\"text\":\"request too long\"}");
+        return ERR_ABRT;
+    }
     g_ws = Ws::HANDSHAKE;
     g_hs_len = 0; g_hs_tail = 0;
     if (tcp_write(pcb, req, (u16_t)n, TCP_WRITE_FLAG_COPY) != ERR_OK) { ws_err(nullptr, ERR_MEM); return ERR_OK; }
@@ -405,7 +452,10 @@ void net_relay_poll() {
     if (g_close_req) {
         g_close_req = false;
         cyw43_arch_lwip_begin();
-        if (g_ws == Ws::OPEN) ws_send_frame(0x8, "", 0);
+        if (g_ws == Ws::OPEN) {
+            ws_flush_out();           // a LEAVE's {"op":"leave"} goes out before the close
+            ws_send_frame(0x8, "", 0);
+        }
         ws_reset(false);
         cyw43_arch_lwip_end();
     }

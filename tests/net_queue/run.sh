@@ -5,6 +5,8 @@
 set -e
 cd "$(dirname "$0")"
 R=../../src
+BIN=$(mktemp -d)
+trap 'rm -rf "$BIN"' EXIT
 g++ -std=c++17 -O1 -Wall -DNET_RELAY_HOST_TEST -I $R -I $R/mz_devices \
-    test.cpp $R/net_relay.cpp $R/mz_devices/unicard_net.cpp -o /tmp/net_queue_test
-/tmp/net_queue_test
+    test.cpp $R/net_relay.cpp $R/mz_devices/unicard_net.cpp -o "$BIN/net_queue_test"
+"$BIN/net_queue_test"
