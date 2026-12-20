@@ -4,7 +4,7 @@ The boot menu is the first screen after power-on and after every MZ-800
 reset. The card's SRAM boot device serves it to the ROM, so it appears
 within a fraction of a second.
 
-![The MZPico boot menu](../resources/screenshots/menu.png)
+![The MZPico boot menu with the default entries](../resources/screenshots/menu.png)
 
 ## Keys
 
@@ -23,14 +23,20 @@ IPL screen.
 
 ## Your own entries
 
-The `[menu]` section adds entries:
+The easiest way is the explorer: select a program or disk image and press
+**SHIFT+F5** (see [below](#adding-an-entry-from-the-explorer)). Each entry is a
+line in the `[menu]` section of `mzpico.ini`. The default menu has `B` Basic
+and `E` Explorer; with three entries of your own it looks like this:
+
+![The boot menu with three entries of your own](../resources/screenshots/menu-custom.png)
 
 ```ini
 [menu]
 key_b=Basic|@basic
 key_e=Explorer|@explorer
-key_y=Flappy|flash:/flappy.mzf
-key_p=CP/M|sd:/cpm.dsk
+key_1=Flappy|sd:/games/flappy.mzf
+key_2=CP/M 2.2|sd:/disks/cpm.dsk
+key_3=Quick Disk demo|sd:/qd/demo.mzq
 ```
 
 Each line is `key_<letter or digit>=<text>|<what to start>`:
@@ -45,9 +51,12 @@ Each line is `key_<letter or digit>=<text>|<what to start>`:
 - `F`, `Q`, `C`, `M` and `S` belong to the built-in entries; don't use them
   for your own.
 
-Entries can also be added from the explorer: select a file and press
-**SHIFT+F5** (see [Explorer](explorer.md#add-to-the-boot-menu)). It writes
-the line into the `mzpico.ini` the card booted from.
+### Adding an entry from the explorer
+
+In the explorer, select the file and press **SHIFT+F5**, then press the key
+for it and type its name. The line is written into the `mzpico.ini` the card
+booted from, and the menu shows it at its next start (see
+[Explorer](explorer.md#add-to-the-boot-menu)).
 
 ## Fast boot through the SRAM card
 

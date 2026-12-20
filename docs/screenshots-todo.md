@@ -8,7 +8,8 @@ demo SD card. They are re-captured the same way when the screens change.
 
 | File | Shows | Used in |
 |------|-------|---------|
-| `menu.png` | The boot menu: F/Q/C/M, the `[menu]` entries (B, E, 1–3), S Settings | [README](../README.md), [quick start](quick-start.md), [boot menu](boot-menu.md) |
+| `menu.png` | The boot menu with the default entries: F/Q/C/M, B Basic, E Explorer, S Settings | [README](../README.md), [quick start](quick-start.md), [boot menu](boot-menu.md) |
+| `menu-custom.png` | The boot menu with three entries of your own (1 Flappy, 2 CP/M 2.2, 3 Quick Disk demo) | [boot menu](boot-menu.md#your-own-entries) |
 | `explorer.png` | The explorer in `sd:/games` with a file selected | [explorer](explorer.md) |
 | `explorer-info.png` | F1 file information | [explorer](explorer.md#f1--file-information) |
 | `explorer-mounts.png` | F3 mounts: floppy drives 1–4 and the Quick Disk | [explorer](explorer.md#f3--mount-manager) |
