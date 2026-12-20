@@ -229,8 +229,9 @@ void SN76489Device::captureStereoSample(int16_t& left, int16_t& right) {
                 ? volumeTable[toneChannels[i].volume]
                 : -volumeTable[toneChannels[i].volume];
             
-            leftSample += (amplitude * (int32_t)(256 - pan256[i])) >> 8;
-            rightSample += (amplitude * (int32_t)pan256[i]) >> 8;
+            const int32_t pan = pan256[i];   // once: both outputs, one level
+            leftSample += (amplitude * (256 - pan)) >> 8;
+            rightSample += (amplitude * pan) >> 8;
         }
     }
     
@@ -239,8 +240,9 @@ void SN76489Device::captureStereoSample(int16_t& left, int16_t& right) {
             ? volumeTable[noiseChannel.volume]
             : -volumeTable[noiseChannel.volume];
         
-        leftSample += (amplitude * (int32_t)(256 - pan256[3])) >> 8;
-        rightSample += (amplitude * (int32_t)pan256[3]) >> 8;
+        const int32_t pan = pan256[3];
+        leftSample += (amplitude * (256 - pan)) >> 8;
+        rightSample += (amplitude * pan) >> 8;
     }
     
     if (leftSample > 32767) leftSample = 32767;
@@ -249,8 +251,9 @@ void SN76489Device::captureStereoSample(int16_t& left, int16_t& right) {
     if (rightSample < -32768) rightSample = -32768;
     
     // Apply master volume scaling
-    leftSample = (leftSample * (int32_t)masterVolume) / 100;
-    rightSample = (rightSample * (int32_t)masterVolume) / 100;
+    const int32_t master = masterVolume;
+    leftSample = (leftSample * master) / 100;
+    rightSample = (rightSample * master) / 100;
     
     left = (int16_t)leftSample;
     right = (int16_t)rightSample;

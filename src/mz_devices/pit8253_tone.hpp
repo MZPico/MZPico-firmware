@@ -276,7 +276,10 @@ struct Pit8253Tone {
         }
     }
 
-    int32_t finishSample(int32_t amplitude) {
+    // clamp=false returns the blocker output unclamped: a caller that scales
+    // it (ctc volume) clamps after scaling, so a full-scale swing is not
+    // clipped before the volume brings it back into range
+    int32_t finishSample(int32_t amplitude, bool clamp = true) {
         if (curCycles > curDone) {
             integrate(curCycles - curDone);
             curDone = curCycles;
@@ -294,6 +297,7 @@ struct Pit8253Tone {
         int32_t y = x - dcPrevIn + dcPrevOut - (dcPrevOut >> 8);
         dcPrevIn = x;
         dcPrevOut = y;
+        if (!clamp) return y;
         if (y > 32767) y = 32767;
         if (y < -32767) y = -32767;
         return y;

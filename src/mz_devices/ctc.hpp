@@ -126,7 +126,7 @@ private:
     ToneTimeline timeline;
     Pit8253Tone tone;
 
-    uint8_t volume;
+    volatile uint8_t volume;   // AUDIOSET writes these on core 1; the mixer reads each once per sample
     uint8_t pan;
-    uint16_t pan256;
+    volatile uint16_t pan256;
 };
