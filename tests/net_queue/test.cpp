@@ -241,6 +241,55 @@ int main() {
         net.reset();
     }
 
+    // --- the outbound lines: each a whole WebSocket frame or nothing, in
+    // order; a socket without room keeps the line for the next drain (two
+    // writes, the header then the payload, once left a header alone in the
+    // stream when the second did not fit: the relay closed the socket)
+    {
+        uint8_t f[NET_WS_FRAME_MAX];
+        unsigned n = net_ws_frame(f, sizeof(f), 0x1, "abcd", 4, 0x04030201u);
+        CHECK(n == 10 && f[0] == 0x81 && f[1] == 0x84 && f[2] == 1 && f[5] == 4 && f[6] == ('a' ^ 1) && f[9] == ('d' ^ 4),
+              "a short frame: FIN text, masked, 4 bytes (n %u)", n);
+        std::string big(150, 'x');
+        n = net_ws_frame(f, sizeof(f), 0x1, big.c_str(), 150, 0);
+        CHECK(n == 158 && f[1] == 0xfe && f[2] == 0 && f[3] == 150 && f[8] == 'x', "a 150-byte line: the 16-bit length (n %u)", n);
+        CHECK(net_ws_frame(f, 20, 0x1, big.c_str(), 150, 0) == 0, "no room in out: nothing written");
+
+        static std::string wire;
+        static int room;                          // frames the fake socket takes before it is full
+        static bool whole;
+        whole = true;
+        auto sock = [](const uint8_t* fr, unsigned len) -> bool {
+            if (room <= 0) return false;
+            room--;
+            unsigned pay = fr[1] & 0x7f, h = 6;
+            if (pay == 126) { pay = (fr[2] << 8) | fr[3]; h = 8; }
+            if (h + pay != len) whole = false;
+            for (unsigned i = 0; i < pay; i++) wire += (char)(fr[h + i] ^ fr[h - 4 + (i & 3)]);
+            wire += '\n';
+            return true;
+        };
+        net_relay_open("/t");                     // (an empty queue)
+        wire.clear();
+        room = 0;
+        for (int i = 0; i < 6; i++) CHECK(net_relay_push(("{\"op\":\"input\",\"frame\":" + std::to_string(i) + "}").c_str()), "push %d", i);
+        net_relay_drain(sock);
+        CHECK(wire.empty(), "a full socket: nothing sent, nothing lost");
+        room = 2;
+        net_relay_drain(sock);
+        room = 100;
+        CHECK(net_relay_push("{\"op\":\"hash\"}"), "push after a partial drain");
+        net_relay_drain(sock);
+        std::string want;
+        for (int i = 0; i < 6; i++) want += "{\"op\":\"input\",\"frame\":" + std::to_string(i) + "}\n";
+        want += "{\"op\":\"hash\"}\n";
+        CHECK(wire == want && whole, "every line once, in order, each a whole frame:\n%s", wire.c_str());
+        for (int i = 0; i < NET_QUEUE_LEN; i++) net_relay_push("{}");
+        CHECK(!net_relay_push("{}"), "the queue full while the socket has no room: SEND says so (error 11)");
+        net_relay_close();
+        net_relay_open("/t");
+    }
+
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -33,6 +33,15 @@ All notable changes to the MZPico firmware.
   reports the match DROPPED with error 11 at once and closes its socket.
   Only the current socket's losses count, and a DESYNC already reported
   stays DESYNC.
+- **NET: CONNECTION LOST in the middle of a match** (Pico W). A line went to
+  the socket in two writes, the WebSocket header and then the payload, and a
+  failed write was ignored. When the link stalled for a moment (Wi-Fi, a
+  retransmission) with a window of lines unacknowledged, the payload's write
+  could run out of room after the header's had gone through. The header then
+  stood alone in the stream, the relay read the next line as its payload and
+  closed the socket. Each frame now goes in one write or not at all, and a
+  line that does not fit waits in the queue, the lines behind it too, until
+  the ACKs make room.
 - NETLEAVE's `{"op":"leave"}` now reaches the relay: the socket was closed
   before the queued line went out. (The relays treat a closed socket as a
   leave, so nothing changed for the other machines.)
