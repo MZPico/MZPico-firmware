@@ -42,9 +42,8 @@ Each line is `key_<letter or digit>=<text>|<what to start>`:
   - `.DSK`: mounted into floppy drive 1 and booted through the ROM.
   - `.MZQ`: mounted into the Quick Disk and booted through the ROM.
 - Up to 13 entries of your own fit next to the built-in ones.
-- `F`, `Q`, `C`, `M` belong to the built-in entries; a `key_f` etc. is not
-  shown. A `key_s` entry takes the `S` key, and Settings is then not shown
-  in the menu.
+- `F`, `Q`, `C`, `M` and `S` belong to the built-in entries; don't use them
+  for your own.
 
 Entries can also be added from the explorer: select a file and press
 **SHIFT+F5** (see [Explorer](explorer.md#add-to-the-boot-menu)). It writes

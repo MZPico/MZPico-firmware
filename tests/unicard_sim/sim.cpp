@@ -1,7 +1,7 @@
 // Host-side protocol harness for the Unicard-compatible device.
 // Drives unicard.cpp through its port handlers exactly as the Z80 would and
 // checks every status byte and data byte against the protocol as documented
-// in mz800emu's unimgr.c (see docs/unicard-migration-plan.md).
+// in mz800emu's unimgr.c (see docs/design/unicard-migration-plan.md).
 #include "unicard.hpp"
 #include "card_info.hpp"
 #include "device.hpp"
