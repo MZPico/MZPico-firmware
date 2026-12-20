@@ -25,6 +25,7 @@
 #include <strings.h>
 #include <cstdio>
 #include <cstdlib>
+#include "tz.h"
 #ifndef UNICARD_HOST_SIM
 #include "clock.hpp"
 #include "hardware/rtc.h"
@@ -1296,15 +1297,21 @@ void UnicardDevice::cmdFddMount() {
     setError(uc::errBAD_PARAM);
 }
 
-void UnicardDevice::cmdRtcGet(bool date) {
+// The Unicard RTC (as the real card and mz800emu unimgr): 3 binary bytes,
+// D,M,Y-1980 (RTCGETD/RTCSETD) and H,M,S (RTCGETT/RTCSETT), local time.
+// The cached fields answer while the clock is not set (1.1.1980 00:00:00).
+void UnicardDevice::refreshRtc() {
 #ifndef UNICARD_HOST_SIM
-    clock_apply_pending();            // an NTP answer core 0 received meanwhile
-    datetime_t t;
-    if (rtc_running() && rtc_get_datetime(&t)) {
+    tz_tm t;
+    if (clock_now_local(&t)) {
         rtc_day_ = t.day; rtc_month_ = t.month; rtc_year_ = static_cast<uint8_t>(t.year - 1980);
         rtc_h_ = t.hour; rtc_m_ = t.min; rtc_s_ = t.sec;
     }
 #endif
+}
+
+void UnicardDevice::cmdRtcGet(bool date) {
+    refreshRtc();
     uint8_t o[3];
     if (date) { o[0] = rtc_day_; o[1] = rtc_month_; o[2] = rtc_year_; }
     else      { o[0] = rtc_h_;   o[1] = rtc_m_;     o[2] = rtc_s_; }
@@ -1312,16 +1319,23 @@ void UnicardDevice::cmdRtcGet(bool date) {
 }
 
 void UnicardDevice::cmdRtcSet(bool date) {
-    if (date) { rtc_day_ = buf_[0]; rtc_month_ = buf_[1]; rtc_year_ = buf_[2]; }
-    else      { rtc_h_ = buf_[0];   rtc_m_ = buf_[1];     rtc_s_ = buf_[2]; }
+    // the half that is not being set comes from the running clock, so a
+    // date alone does not rewind the time (or a time alone the date)
+    refreshRtc();
+    tz_tm t = {static_cast<int16_t>(1980 + rtc_year_), static_cast<int8_t>(rtc_month_), static_cast<int8_t>(rtc_day_),
+               static_cast<int8_t>(rtc_h_), static_cast<int8_t>(rtc_m_), static_cast<int8_t>(rtc_s_), 0};
+    if (date) { t.day = static_cast<int8_t>(buf_[0]); t.month = static_cast<int8_t>(buf_[1]); t.year = static_cast<int16_t>(1980 + buf_[2]); }
+    else      { t.hour = static_cast<int8_t>(buf_[0]); t.min = static_cast<int8_t>(buf_[1]); t.sec = static_cast<int8_t>(buf_[2]); }
+    // real days per month, 1980..2107 (what a FAT date holds); a refused
+    // set leaves the cached fields as they were
+    const bool ok = buf_[0] < 128 && buf_[1] < 128 && buf_[2] < 128 && tz_valid_local(&t);
 #ifndef UNICARD_HOST_SIM
-    clock_ensure();                   // the RTC starts at its first use
-    datetime_t t = {};
-    t.year = static_cast<int16_t>(1980 + rtc_year_); t.month = rtc_month_; t.day = rtc_day_;
-    t.dotw = 0; t.hour = rtc_h_; t.min = rtc_m_; t.sec = rtc_s_;
-    if (!rtc_set_datetime(&t)) { setError(uc::errBAD_PARAM); return; }
-    clock_mark_manual();
+    if (!ok || !clock_set_local(&t)) { setError(uc::errBAD_PARAM); return; }
+#else
+    if (!ok) { setError(uc::errBAD_PARAM); return; }
 #endif
+    rtc_day_ = t.day; rtc_month_ = t.month; rtc_year_ = static_cast<uint8_t>(t.year - 1980);
+    rtc_h_ = t.hour; rtc_m_ = t.min; rtc_s_ = t.sec;
     ff_res_ = FR_OK;                  // status byte 3: no stale FatFS code
     setOk();
     phase_ = Phase::DONE;

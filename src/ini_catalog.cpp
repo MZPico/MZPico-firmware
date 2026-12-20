@@ -13,7 +13,7 @@ static const IniSection SECTIONS[] = {
     { "psg",      1, 1, "SN76489 sound" },
     { "ctc",      1, 1, "8253 beeper" },
     { "cloud",    2, 0, "WiFi, cloud:/" },
-    { "clock",    0, 0, "Date, time zone, NTP" },   // clock.cpp, every board
+    { "clock",    0, 0, "Date and time" },   // clock.cpp, every board
     { "menu",     0, 0, "Boot menu entries" },
 };
 
@@ -82,7 +82,9 @@ static const IniKey KEYS[] = {
     I("cloud", "net_port", 1, 65535, "80", "NET relay port"),
     // clock.cpp (every board: the zone also dates files; NTP on Pico W)
     S("clock", "timezone", "", "POSIX TZ, empty: Central EU"),
+#ifdef USE_PICO_W   // NTP needs WiFi: offered on Pico W builds only
     S("clock", "ntp_server", "pool.ntp.org", "NTP server, off = no sync"),
+#endif
     // device.cpp: every device section
     B("*", "enabled", "true", "Device switched on"),
     { "*", "base_port", INI_PORT, 0, 255, "", "", "First I/O port (hex)" },

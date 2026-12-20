@@ -293,6 +293,13 @@ int main() {
     cmd(uc::cmdRTCSETT); wr(22); wr(41); wr(7); st_is(0x00, uc::cmdRTCSETT, 0x00, 0x00, "RTCSETT");
     cmd(uc::cmdRTCGETD); { uint8_t s[4]; st4(s); uint8_t d0 = rd(), d1 = rd(), d2 = rd(); CHECK(s[2] == 3 && d0 == 20 && d1 == 12 && d2 == 46, "RTCGETD %d.%d.%d", d0, d1, d2); }
     cmd(uc::cmdRTCGETT); { uint8_t s[4]; st4(s); uint8_t t0 = rd(), t1 = rd(), t2 = rd(); CHECK(s[2] == 3 && t0 == 22 && t1 == 41 && t2 == 7, "RTCGETT %d:%d:%d", t0, t1, t2); }
+    // refused sets (no 30 February 2026, no 25:00) leave the clock as it was
+    cmd(uc::cmdRTCSETD); wr(30); wr(2); wr(46); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "RTCSETD 30.2.2026 refused"); }
+    cmd(uc::cmdRTCSETD); wr(29); wr(2); wr(47); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "RTCSETD 29.2.2027 refused"); }
+    cmd(uc::cmdRTCSETT); wr(25); wr(0); wr(0); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "RTCSETT 25:00 refused"); }
+    cmd(uc::cmdRTCGETD); { uint8_t s[4]; st4(s); uint8_t d0 = rd(), d1 = rd(), d2 = rd(); CHECK(d0 == 20 && d1 == 12 && d2 == 46, "date kept after refusals (%d.%d.%d)", d0, d1, d2); }
+    cmd(uc::cmdRTCSETD); wr(29); wr(2); wr(48); st_is(0x00, uc::cmdRTCSETD, 0x00, 0x00, "RTCSETD 29.2.2028 (leap year)");
+    cmd(uc::cmdRTCGETT); { uint8_t s[4]; st4(s); uint8_t t0 = rd(), t1 = rd(); CHECK(t0 == 22 && t1 == 41, "a date alone keeps the time (%d:%d)", t0, t1); }
     // --- 12f. RESTART flushes and reboots (stubbed); INIDEFAULT takes a volume
     cmd(uc::cmdX_RESTART); CHECK(g_restarts == 0, "RESTART waits for its status read");
     st_is(0x00, uc::cmdX_RESTART, 0x00, 0x00, "RESTART answered"); CHECK(g_restarts == 1, "RESTART starts after the 4th status byte");

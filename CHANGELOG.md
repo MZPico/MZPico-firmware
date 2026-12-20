@@ -86,16 +86,23 @@ All notable changes to the MZPico firmware.
 - **Real date and time** (the clock): the RP2040 RTC is the card's clock,
   for the Unicard RTC commands (Unicard software on the MZ-800 now reads
   the real time) and for **file dates**: files the MZ-800 saves on sd:/
-  and flash:/ get the current date instead of none. On Pico W boards it
-  is set by **NTP as soon as WiFi connects** (first connect, reconnects,
-  a network change from Settings) and re-synced every 6 hours; elsewhere
-  set it once in Settings (an RTC without a battery: it starts again from
-  "not set" after a power cycle). A new `[clock]` section, on every board:
-  `timezone` (a POSIX TZ string, empty = Central Europe
-  `CET-1CEST,M3.5.0,M10.5.0/3`; summer time switches by itself) and
-  `ntp_server` (Pico W; default `pool.ntp.org`, `off` = no sync). A zone
-  change from Settings applies at once, a new NTP server at the next
-  restart.
+  and flash:/ get the current date instead of none. The RTC keeps UTC and
+  every read is converted to local time by the zone rules (a small POSIX
+  TZ evaluator, `src/tz.c` - no newlib time functions), so summer time
+  switches by itself. On Pico W boards the clock is set by **NTP as soon
+  as WiFi connects** (first connect, reconnects, a network change from
+  Settings) and re-synced every 6 hours, to within half a second;
+  elsewhere set it in Settings. The RTC has no battery: the time is **lost
+  when the card restarts** (power-off, "Restart the card", any reboot -
+  NTP sets it again on Pico W); a Z80 reset keeps it. A new `[clock]`
+  section, on every board: `timezone` (a POSIX TZ string, empty = Central
+  Europe `CET-1CEST,M3.5.0,M10.5.0/3`; a zone the card cannot read falls
+  back to it, shown on the Clock page) and `ntp_server` (Pico W; default
+  `pool.ntp.org`, `off` = no sync). A zone change from Settings applies at
+  once; a new NTP server, or a zone changed by switching or restoring the
+  config file, at the next restart. RTCSET refuses a date that does not
+  exist (30 February) or a FAT date cannot hold, and setting only the date
+  keeps the running time (and only the time the date).
 
 ### Fixed
 
