@@ -103,10 +103,10 @@ int PicoRD::readConfig(dictionary *ini) {
        FILINFO fno;
        const bool creating =
            (f_stat(image.c_str(), &fno) != FR_OK || fno.fsize < size);
-       if (creating) set_exwait();
+       if (creating) boot_create_exwait(true);
        const int ret = ByteSourceFactory::from_file(image, size, 128,
                                                     /* wrap =*/true, bs);
-       if (creating) release_exwait();
+       if (creating) boot_create_exwait(false);
        if (ret != 0) {
            bs.reset();
            return E_DEVICE_NO_MEMORY;

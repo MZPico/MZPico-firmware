@@ -28,6 +28,15 @@ static bool volume_kb(const char* vol, uint32_t* total, uint32_t* freek) {
     return true;
 }
 
+static FILINFO fno;   // shared, ~280 bytes with LFN: never on the ~2 KB core stack
+
+// Watchdog scratch registers survive a watchdog reboot and are cleared at
+// power-on (the SDK and bootrom use 4-7)
+#define RESTART_COUNT watchdog_hw->scratch[1]
+#define RESTART_MARK  watchdog_hw->scratch[2]
+static const uint32_t RESTART_MAGIC = 0x52535452;   // "RSTR"
+extern volatile bool restart_requested;             // device.cpp
+
 void card_info(uint8_t out[CARD_INFO_SIZE]) {
     memset(out, 0, CARD_INFO_SIZE);
     out[0] = 2;
@@ -67,37 +76,55 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
     }
     out[53] = (uint8_t)(clock_get_hz(clk_sys) / 1000000);
     static const char* const cfg[4] = { "sd:/mzpico.ini", "flash:/mzpico.ini", "sd:/mzpico.bak", "flash:/mzpico.bak" };
-    static FILINFO fno;   // ~280 bytes with LFN: never on the ~2 KB core stack
     for (int i = 0; i < 4; i++)
         if (f_stat(cfg[i], &fno) == FR_OK) out[54] |= (uint8_t)(1u << i);
+    out[55] = (uint8_t)RESTART_COUNT;
 }
 
-void card_restart(void) {
-    // Runs on core 1 inside a port handler (EXWAIT holds the Z80). Not via
-    // shutting_down: flash_guard_enter would park this core at the flush.
+void card_restart(void) { restart_requested = true; }
+
+void card_restart_now(void) {
+    // Not via shutting_down: flash_guard_enter would park this core at the
+    // flush. Core 0 does no flash work, so a plain flush is safe here.
     MZDeviceManager::flushAll();
-    watchdog_reboot(0, 0, 50);
+    RESTART_COUNT = RESTART_COUNT + 1;
+    RESTART_MARK = RESTART_MAGIC;
+    watchdog_reboot(0, 0, 0);
+    for (;;) tight_loop_contents();
 }
 
-int card_write_default_ini(const char* vol) {
+bool card_restart_marker_take(void) {
+    bool m = RESTART_MARK == RESTART_MAGIC;
+    RESTART_MARK = 0;
+    return m;
+}
+
+int card_write_default_ini(const char* vol, FIL& f) {
     char ini[16], bak[16];
     if (strcmp(vol, "sd:") && strcmp(vol, "flash:")) return FR_INVALID_NAME;
     strcpy(ini, vol); strcat(ini, "/mzpico.ini");
     strcpy(bak, vol); strcat(bak, "/mzpico.bak");
-    static FILINFO fno;
-    if (f_stat(ini, &fno) == FR_OK) {
+    bool had = f_stat(ini, &fno) == FR_OK;
+    if (had) {
         FRESULT r = f_unlink(bak);
         if (r != FR_OK && r != FR_NO_FILE) return r;
         r = f_rename(ini, bak);
         if (r != FR_OK) return r;
     }
-    static FIL f;   // ~600 bytes: never on the ~2 KB core stack
     FRESULT r = f_open(&f, ini, FA_WRITE | FA_CREATE_ALWAYS);
-    if (r != FR_OK) return r;
-    UINT bw = 0;
-    const UINT n = (UINT)strlen(mzpico_default_ini);
-    r = f_write(&f, mzpico_default_ini, n, &bw);
-    FRESULT rc = f_close(&f);
-    if (r == FR_OK && bw != n) r = FR_DENIED;   // volume full
-    return r != FR_OK ? r : rc;
+    if (r == FR_OK) {
+        UINT bw = 0;
+        const UINT n = (UINT)strlen(mzpico_default_ini);
+        r = f_write(&f, mzpico_default_ini, n, &bw);
+        FRESULT rc = f_close(&f);
+        if (r == FR_OK && bw != n) r = FR_DENIED;   // volume full
+        if (r == FR_OK) r = rc;
+    }
+    if (r != FR_OK) {
+        // A missing or cut-short mzpico.ini can halt the next boot (or
+        // drop [pico_mgr] - no menu): put the old one back
+        f_unlink(ini);
+        if (had) f_rename(bak, ini);
+    }
+    return r;
 }

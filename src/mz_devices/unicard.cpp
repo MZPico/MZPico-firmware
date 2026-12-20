@@ -302,7 +302,7 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdX_WIFISET:   cmdWifiSet(); break;
     case uc::cmdX_INIDEFAULT:
         if (file_open_) { setError(uc::errBUSY); break; }
-        ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_))));
+        ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_), fil_)));
         break;
     case uc::cmdX_COPY:      cmdCopy(); break;
     default:
@@ -1324,6 +1324,9 @@ void UnicardDevice::cmdCopy() {
             }
             FRESULT rc = f_close(&fil_);
             if (r == FR_OK) r = rc;
+            // a partial copy is worse than none (a cut mzpico.ini on sd:/
+            // would win at the next boot): remove it
+            if (r != FR_OK) f_unlink(dst);
         }
         f_close(in);
     }
