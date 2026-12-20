@@ -300,6 +300,10 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdX_SETSORT:   sort_flags_ = buf_[0]; setOk(); break;
     case uc::cmdX_SETCONFIG: cmdSetConfig(); break;
     case uc::cmdX_WIFISET:   cmdWifiSet(); break;
+    case uc::cmdX_INIDEFAULT:
+        if (file_open_) { setError(uc::errBUSY); break; }
+        ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_))));
+        break;
     case uc::cmdX_COPY:      cmdCopy(); break;
     default:
         if (UnicardNet::isCmd(cmd_)) { netExec(); break; }
@@ -419,6 +423,14 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     }
     case uc::cmdX_INFO:       cmdInfo(); break;
     case uc::cmdX_WIFISCAN:   cmdWifiScan(); break;
+    case uc::cmdX_RESTART:                     // see card_info.hpp
+        closeFile();
+        closeDir();
+        card_restart();
+        ff_res_ = FR_OK;
+        setOk();
+        break;
+    case uc::cmdX_INIDEFAULT: beginParams("S"); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
         uint8_t o[CARD_INFO_SIZE];
         card_info(o);

@@ -8,6 +8,9 @@
 #include "config.hpp"
 #include "heap_diag.h"
 #include "board.h"
+#include "hardware/watchdog.h"
+#include "mz_devices.hpp"
+#include "fatfs_disk.h"
 #include "hw_config.h"   // sd_get_by_num (C++-guarded header)
 
 static void put32(uint8_t* p, uint32_t v) {
@@ -27,7 +30,7 @@ static bool volume_kb(const char* vol, uint32_t* total, uint32_t* freek) {
 
 void card_info(uint8_t out[CARD_INFO_SIZE]) {
     memset(out, 0, CARD_INFO_SIZE);
-    out[0] = 1;
+    out[0] = 2;
 #ifdef BOARD_DELUXE
     out[1] |= 0x01;
 #endif
@@ -63,4 +66,38 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
         }
     }
     out[53] = (uint8_t)(clock_get_hz(clk_sys) / 1000000);
+    static const char* const cfg[4] = { "sd:/mzpico.ini", "flash:/mzpico.ini", "sd:/mzpico.bak", "flash:/mzpico.bak" };
+    static FILINFO fno;   // ~280 bytes with LFN: never on the ~2 KB core stack
+    for (int i = 0; i < 4; i++)
+        if (f_stat(cfg[i], &fno) == FR_OK) out[54] |= (uint8_t)(1u << i);
+}
+
+void card_restart(void) {
+    // Runs on core 1 inside a port handler (EXWAIT holds the Z80). Not via
+    // shutting_down: flash_guard_enter would park this core at the flush.
+    MZDeviceManager::flushAll();
+    watchdog_reboot(0, 0, 50);
+}
+
+int card_write_default_ini(const char* vol) {
+    char ini[16], bak[16];
+    if (strcmp(vol, "sd:") && strcmp(vol, "flash:")) return FR_INVALID_NAME;
+    strcpy(ini, vol); strcat(ini, "/mzpico.ini");
+    strcpy(bak, vol); strcat(bak, "/mzpico.bak");
+    static FILINFO fno;
+    if (f_stat(ini, &fno) == FR_OK) {
+        FRESULT r = f_unlink(bak);
+        if (r != FR_OK && r != FR_NO_FILE) return r;
+        r = f_rename(ini, bak);
+        if (r != FR_OK) return r;
+    }
+    static FIL f;   // ~600 bytes: never on the ~2 KB core stack
+    FRESULT r = f_open(&f, ini, FA_WRITE | FA_CREATE_ALWAYS);
+    if (r != FR_OK) return r;
+    UINT bw = 0;
+    const UINT n = (UINT)strlen(mzpico_default_ini);
+    r = f_write(&f, mzpico_default_ini, n, &bw);
+    FRESULT rc = f_close(&f);
+    if (r == FR_OK && bw != n) r = FR_DENIED;   // volume full
+    return r != FR_OK ? r : rc;
 }
