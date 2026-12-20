@@ -418,6 +418,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         break;
     }
     case uc::cmdX_INFO:       cmdInfo(); break;
+    case uc::cmdX_WIFISCAN:   cmdWifiScan(); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
         uint8_t o[CARD_INFO_SIZE];
         card_info(o);
@@ -725,6 +726,21 @@ void UnicardDevice::streamNext() {
         setOk();
         return;
     }
+    case Stream::WIFI_SCAN: {
+        // ssid[33] NUL-padded, rssi (int8 dBm), auth bits (0 = open), channel
+        const CloudScanResult* r;
+        int n = cloud_wifi_scan_results(&r);
+        if (!r || scan_i_ >= n) { streamStop(); setOk(); return; }
+        const CloudScanResult& e = r[scan_i_++];
+        memset(rec_, 0, WIFI_SCAN_RECORD_SIZE);
+        memcpy(rec_, e.ssid, 33);
+        rec_[33] = static_cast<uint8_t>(e.rssi);
+        rec_[34] = e.auth;
+        rec_[35] = e.channel;
+        rec_count_ = WIFI_SCAN_RECORD_SIZE;
+        setOk();
+        return;
+    }
     default:
         streamStop();
         setOk();
@@ -893,6 +909,26 @@ void UnicardDevice::cmdWifiSet() {
     if (r == FR_OK) { ini_quote(q, pass); r = setConfigKey("cloud", "wifi_password", pass, q); }
     free(q);
     ffDone(r);
+#else
+    setError(uc::errNOT_IMPLEMENTED);
+#endif
+}
+
+// WIFISCAN (MZPico extension): scan for networks on core 0 (async: the
+// Z80 polls IN_PROGRESS), then stream one 36-byte record per network,
+// strongest first (Stream::WIFI_SCAN). Up to CLOUD_SCAN_MAX networks.
+void UnicardDevice::cmdWifiScan() {
+#ifdef USE_PICO_W
+    closeDir();
+    async_done_ = false;
+    async_kind_ = AsyncKind::SCAN;
+    if (!cloud_wifi_scan(cloudDone, this)) {
+        async_kind_ = AsyncKind::NONE;
+        ff_res_ = static_cast<FRESULT>(CLOUD_ERR_BUSY); setError(uc::errCLOUD);
+        return;
+    }
+    setOk();
+    phase_ = Phase::ASYNC;
 #else
     setError(uc::errNOT_IMPLEMENTED);
 #endif
@@ -1172,14 +1208,14 @@ void UnicardDevice::finishAsync() {
         cow_reap_abandoned();         // before async_done_ can be reused
 #endif
         if (async_kind_ == AsyncKind::DIR) freeSorted();
-        else releaseCloudBuf();
+        else if (async_kind_ != AsyncKind::SCAN) releaseCloudBuf();
         copy_dst_.clear();
         async_kind_ = AsyncKind::NONE;
         return;
     }
     if (result) {
         if (async_kind_ == AsyncKind::DIR) freeSorted();
-        else releaseCloudBuf();
+        else if (async_kind_ != AsyncKind::SCAN) releaseCloudBuf();
         // A file that only overflowed a heap-reduced buffer is a memory
         // shortage, not a file over the cloud limit
         if (async_kind_ == AsyncKind::FILE && result == CLOUD_ERR_TOO_LARGE &&
@@ -1189,6 +1225,14 @@ void UnicardDevice::finishAsync() {
         async_kind_ = AsyncKind::NONE;
         ff_res_ = static_cast<FRESULT>(result);
         setError(uc::errCLOUD);
+        return;
+    }
+    if (async_kind_ == AsyncKind::SCAN) {
+        scan_i_ = 0;
+        stream_ = Stream::WIFI_SCAN;
+        ff_res_ = FR_OK;
+        streamNext();
+        async_kind_ = AsyncKind::NONE;
         return;
     }
     if (async_kind_ == AsyncKind::DIR) {

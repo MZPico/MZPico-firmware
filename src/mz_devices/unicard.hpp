@@ -37,7 +37,7 @@ enum : uint8_t {
     cmdRTCSETD = 0x60, cmdRTCSETT = 0x61, cmdRTCGETD = 0x62, cmdRTCGETT = 0x63,
     // MZPico extensions (docs/unicard-migration-plan.md)
     cmdX_LISTVOL = 0x90, cmdX_GETCONFIG = 0x92, cmdX_WIFISTATUS = 0x93,
-    cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B, cmdX_WIFISET = 0x9C, cmdX_CARDINFO = 0x9D,
+    cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B, cmdX_WIFISET = 0x9C, cmdX_CARDINFO = 0x9D, cmdX_WIFISCAN = 0x9E,
     // Internal: reported in status byte 1 while streaming a file
     cmdINTGETC = 0xF0, cmdINTPUTC = 0xF1
 };
@@ -74,11 +74,12 @@ public:
 
 private:
     enum class Phase : uint8_t { DONE, PARAMRQ, DOUTRQ, ASYNC };
-    enum class Stream : uint8_t { NONE, DIR_BIN, DIR_TXT, DIR_SORTED, CONFIG };
+    enum class Stream : uint8_t { NONE, DIR_BIN, DIR_TXT, DIR_SORTED, CONFIG, WIFI_SCAN };
 
     static constexpr uint16_t PARAM_BUFFER_SIZE = 255;
     static constexpr uint16_t REC_BUFFER_SIZE = 96;   // FILINFO 55, config record 80
     static constexpr uint8_t FILINFO_RECORD_SIZE = 55; // 23 + _MAX_LFN(32)
+    static constexpr uint8_t WIFI_SCAN_RECORD_SIZE = 36; // ssid[33], rssi, auth, channel
     static constexpr uint8_t UC_MAX_LFN = 32;
 
     // --- command / parameter machinery
@@ -120,6 +121,7 @@ private:
     void cmdSetConfig();
     FRESULT setConfigKey(const char* sec, const char* key, const char* val, const char* fileval);
     void cmdWifiSet();
+    void cmdWifiScan();
     void cmdCopy();
     FRESULT writeBuffer(const char* path, const uint8_t* data, uint32_t len);
     void mountEmbedded(const std::string& path, bool& handled);
@@ -157,6 +159,7 @@ private:
     DIR dir_{};
     FILINFO fno_{};                    // member: FF_MAX_LFN makes it too big for the core-1 stack
     uint16_t cfg_idx_ = 0;
+    uint8_t scan_i_ = 0;      // WIFISCAN stream position
     bool dir_dotdot_pending_ = false;
     // SETSORT extension (explorer listings): sort directories first, names
     // case-insensitively, optionally keep only launchable files. Records are
@@ -177,7 +180,7 @@ private:
     uint32_t mem_size_ = 0, mem_pos_ = 0;
     uint16_t served_sum_ = 0;          // 16-bit sum of file bytes served since OPEN (SERVEDSUM)
 
-    enum class AsyncKind : uint8_t { NONE, DIR, FILE, NET };
+    enum class AsyncKind : uint8_t { NONE, DIR, FILE, NET, SCAN };
     // MZPico NET extension (unicard_net.hpp): rooms and lockstep input vectors
     UnicardNet net_;
     void netExec();
