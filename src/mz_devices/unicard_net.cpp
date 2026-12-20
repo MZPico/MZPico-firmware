@@ -139,10 +139,14 @@ void UnicardNet::pump() {
         // A DESYNC or DROPPED already said stays as it is.
         lost_seen_ = lost;
         bool room = state_ == stINROOM || state_ == stRUNNING || state_ == stSPECTATOR;
-        if (room || pending_cmd_) last_error_ = errFULL;
-        if (room) {
+        if (room || pending_cmd_) {
+            // (a CREATE or JOIN failing: its socket closes too, or the relay
+            // might still make the room or the member, a ghost until it times out)
+            last_error_ = errFULL;
             net_relay_close();
             lost_seen_ = 0;
+        }
+        if (room) {
             state_ = stDROPPED;
             started_ = false;
         }

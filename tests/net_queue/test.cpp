@@ -269,6 +269,25 @@ static void races() {
     for (int i = 0; i < 65536; i++) { net_relay_open("/w"); net_relay_test_mark(); }
     CHECK(net_relay_lost() == 0, "a loss 65536 opens ago is not this socket's (%u)", net_relay_lost());
 
+    // 2d. a loss while CREATE is pending (no room yet): error 11, and its
+    // socket closed (else the relay may still make the room: a ghost)
+    net.reset();
+    cmd_create();
+    net_relay_test_mark();
+    fill_ring();
+    feed_input(999, 0, 0, false);
+    {
+        uint32_t closed0 = net_relay_test_closed();
+        int r = net.asyncPoll(out, &outLen);
+        net_relay_test_poll(nullptr);
+        CHECK(r == errFULL && net_relay_test_closed() == closed0 + 1,
+              "a loss before the room: CREATE fails with 11 (r=%d), its socket closed (%u)", r, net_relay_test_closed() - closed0);
+        net_relay_test_feed("{\"op\":\"room\",\"code\":\"GHST\",\"slot\":0}");
+        uint8_t st[8];
+        status(st);
+        CHECK(st[0] != stINROOM, "... and the relay's late room line is not read (state %d)", st[0]);
+    }
+
     // 2c. a loss of the current socket still counts
     in_a_match();
     fill_ring();
