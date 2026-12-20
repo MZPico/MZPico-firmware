@@ -32,7 +32,8 @@ All notable changes to the MZPico firmware.
 - A line that still does not fit is no longer lost silently: the card
   reports the match DROPPED with error 11 at once and closes its socket.
   Only the current socket's losses count, and a DESYNC already reported
-  stays DESYNC.
+  stays DESYNC. A NETCREATE or NETJOIN that fails so (error 11) closes its
+  socket too, leaving no room or member behind at the relay.
 - **NET: CONNECTION LOST in the middle of a match** (Pico W). A line went to
   the socket in two writes, the WebSocket header and then the payload, and a
   failed write was ignored. When the link stalled for a moment (Wi-Fi, a
