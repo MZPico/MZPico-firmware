@@ -12,6 +12,7 @@
 #include "file.hpp"
 #include "config.hpp"
 #include "cloud_fs.hpp"
+#include "card_info.hpp"
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
 #endif
@@ -417,6 +418,12 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         break;
     }
     case uc::cmdX_INFO:       cmdInfo(); break;
+    case uc::cmdX_CARDINFO: {                  // see card_info.hpp
+        uint8_t o[CARD_INFO_SIZE];
+        card_info(o);
+        setOutput(o, sizeof(o), false);
+        break;
+    }
     // Sum of every data byte served from the open file since OPEN: lets a
     // loader verify what the Z80 actually received against what was sent
     case uc::cmdX_SERVEDSUM:  { uint8_t s[2] = {static_cast<uint8_t>(served_sum_), static_cast<uint8_t>(served_sum_ >> 8)}; setOutput(s, 2, false); break; }

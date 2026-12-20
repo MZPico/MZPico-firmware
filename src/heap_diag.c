@@ -95,6 +95,14 @@ static uint32_t sample(void) {
     return h.total_free;
 }
 
+uint32_t heap_diag_free(void) {
+    heap_now_t h;
+    uint32_t irq = heap_lock();
+    heap_read_locked(&h);
+    heap_unlock(irq);
+    return h.total_free;
+}
+
 void heap_diag_poll(void) {
     uint32_t now = to_ms_since_boot(get_absolute_time());
     if (g_samples && (int32_t)(now - g_next_sample_ms) < 0) return;
@@ -167,3 +175,17 @@ int heap_diag_json(char *buf, size_t len) {
 }
 
 #endif // USE_PICO_W
+
+#ifndef USE_PICO_W
+// Non-W builds have no heap lock (core 0 only renders audio and does not
+// allocate after start-up), so a plain mallinfo() is consistent here.
+#include <malloc.h>
+#include <unistd.h>
+extern char __StackLimit;
+uint32_t heap_diag_free(void) {
+    struct mallinfo mi = mallinfo();
+    char *brk = (char *)sbrk(0);
+    uint32_t tail = (brk && brk < &__StackLimit) ? (uint32_t)(&__StackLimit - brk) : 0;
+    return (uint32_t)mi.fordblks + tail;
+}
+#endif

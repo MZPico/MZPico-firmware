@@ -270,6 +270,9 @@ int main() {
     cmd(uc::cmdX_WIFISTATUS); { uint8_t s[4]; st4(s); CHECK(s[2] == 6, "WIFISTATUS 6 bytes (%d)", s[2]); uint8_t b[6]; for (int i = 0; i < 6; i++) b[i] = rd(); CHECK(b[0] == (uint8_t)CloudWifiState::NOT_SUPPORTED && b[5] == 0, "WIFISTATUS state + empty SSID"); }
     cmd(uc::cmdX_WIFISET); wstr("Net"); wstr("password1"); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errNOT_IMPLEMENTED, "WIFISET without W"); }
 
+    // --- 12e. CARDINFO: fixed 64-byte record, layout version 1
+    cmd(uc::cmdX_CARDINFO); { uint8_t s[4]; st4(s); CHECK(!(s[0] & 0x80) && s[2] == 64, "CARDINFO 64 bytes (%d)", s[2]); uint8_t b[64]; for (int i = 0; i < 64; i++) b[i] = rd(); CHECK(b[0] == 1 && b[3] == 1, "CARDINFO layout 1, ini on sd"); }
+
     // --- 13. RESET closes everything and returns to the root
     cmd(uc::cmdCHDIR); wstr("games"); cmd(uc::cmdOPEN); wr(FA_READ); wstr("a.dsk"); cmd(uc::cmdRESET);
     st_is(0x00, 0x00, 0x00, 0x00, "RESET status"); cmd(uc::cmdGETCWD); CHECK(rstr() == "sd:/", "RESET returns to root");

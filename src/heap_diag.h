@@ -23,6 +23,10 @@ void heap_diag_poll(void);
 // Records the free heap at the moment the WiFi link came up.
 void heap_diag_mark_wifi_up(void);
 
+// Free heap now (free blocks + the untouched tail), in bytes. Takes the
+// heap lock: callable from either core.
+uint32_t heap_diag_free(void);
+
 // Writes the heap object as JSON ("{...}") into buf, running the block
 // probe now. Returns the snprintf length.
 int heap_diag_json(char *buf, size_t len);
