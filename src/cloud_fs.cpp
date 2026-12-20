@@ -668,7 +668,7 @@ static err_t cloud_download_fn(void *arg, struct altcp_pcb *conn, struct pbuf *p
                 
                 // Only copy if buffer has space
                 if (!ctx->overflow) {
-                    if (ctx->offset + to_copy < ctx->capacity) {
+                    if (ctx->offset + to_copy <= ctx->capacity) {
                         download_put(ctx, data + i, to_copy);
                     } else {
                         // Fill remaining space

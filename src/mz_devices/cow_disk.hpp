@@ -38,12 +38,17 @@ public:
     ALWAYS_INLINE void write(uint32_t pos, uint8_t v) { store.write(pos, v); }
     ALWAYS_INLINE void touch() {
         active_ = true;
-        if (__builtin_expect(persist_due_ || store.syncPending(), 0)) touchSlow();
+        if (__builtin_expect(persist_due_ || store.syncPending() || ab_n_, 0)) touchSlow();
     }
     uint32_t size() const { return store.stats.size; }
     void softReset();
 
     const char* device() const { return dev_; }
+    // A loan whose borrower was reset mid-transfer (core 0 still writing
+    // into it): given back here, at the first RAM-disk access or loan
+    // after *done turns true - the borrower may never run again
+    bool abandonLoan(uint8_t* const* seg, uint32_t n, const volatile bool* done);
+    void reapAbandoned();
     CowStore store;
     CowImage image;
 
@@ -57,6 +62,10 @@ private:
     bool active_ = false;       // addressed this session (learn's convergence)
     bool persist_due_ = false;  // learn: the trailer / map sync deferred from a reset
     char dev_[16] = "";
+    static constexpr uint32_t AB_MAX = 64;
+    uint8_t* ab_seg_[AB_MAX] = {};
+    uint32_t ab_n_ = 0;
+    const volatile bool* ab_done_ = nullptr;
     friend int cow_disk_json(char*, size_t, bool);
 };
 
@@ -67,6 +76,11 @@ uint32_t cow_parse_size(const char* s);
 // nothing, false without a COW disk) / give them back. Core 1 only.
 bool cow_loan(uint8_t** seg, uint32_t n);
 void cow_unloan(uint8_t* const* seg, uint32_t n);
+// The borrower was reset while core 0 still fills the loan: the RAM disk
+// gives it back itself once *done is true (false: not taken, n > 64 or
+// another abandoned loan pending). cow_reap_abandoned(): do it now if done.
+bool cow_abandon_loan(uint8_t* const* seg, uint32_t n, const volatile bool* done);
+void cow_reap_abandoned(void);
 uint32_t cow_lendable(void);   // slots cow_loan() could lend now (0 without a COW disk)
 
 // REST / diagnostics (core 0). The JSON is the cow disk's state, whichever
