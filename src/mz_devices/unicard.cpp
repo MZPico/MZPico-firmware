@@ -320,6 +320,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         return;
     }
     cmd_ = cmd;
+    restart_armed_ = false;           // a new command cancels an unread RESTART
     sts_err_ = true; err_code_ = uc::errNONE;
     phase_ = Phase::DONE;
 
@@ -424,11 +425,15 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     case uc::cmdX_INFO:       cmdInfo(); break;
     case uc::cmdX_WIFISCAN:   cmdWifiScan(); break;
     case uc::cmdX_RESTART:                     // see card_info.hpp
+        // The restart (flush, reboot) starts only once the Z80 has read the
+        // whole status of this command (status read, sts_pos_ reaching 4):
+        // started at once, the flush stops core 1 serving, and the Z80's
+        // status read meets a floating bus ("Error 178/178")
         closeFile();
         closeDir();
-        card_restart();
         ff_res_ = FR_OK;
         setOk();
+        restart_armed_ = true;
         break;
     case uc::cmdX_INIDEFAULT: beginParams("S"); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
@@ -1449,6 +1454,10 @@ RAM_FUNC int UnicardDevice::readStatus(MZDevice* self, uint8_t, uint8_t* dt, uin
         ret = 0x00; // parked
     }
     if (d->sts_pos_ < 4) d->sts_pos_++;
+    if (d->restart_armed_ && d->sts_pos_ == 4 && d->cmd_ == uc::cmdX_RESTART) {
+        d->restart_armed_ = false;
+        card_restart();
+    }
     TRACE('S', hi, ret);
     *dt = ret;
     return 0;

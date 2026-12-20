@@ -160,6 +160,7 @@ private:
     FILINFO fno_{};                    // member: FF_MAX_LFN makes it too big for the core-1 stack
     uint16_t cfg_idx_ = 0;
     uint8_t scan_i_ = 0;      // WIFISCAN stream position
+    bool restart_armed_ = false;  // RESTART answered: restart once its status is read
     bool dir_dotdot_pending_ = false;
     // SETSORT extension (explorer listings): sort directories first, names
     // case-insensitively, optionally keep only launchable files. Records are
