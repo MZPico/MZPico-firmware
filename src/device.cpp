@@ -404,11 +404,11 @@ void device_main1(void) {
     if (!ini) {
         halt();
     }
-    // The calendar clock: RTC, time zone (file dates, Unicard RTC commands)
-    // and the NTP server; read on every board (the zone also dates files on
-    // boards without WiFi). Microseconds: no cost to the boot race.
-    clock_boot_init(iniparser_getstring(ini, "cloud:timezone", ""),
-                    iniparser_getstring(ini, "cloud:ntp_server", ""));
+    // [clock] timezone and ntp_server (every board: the zone also dates
+    // files). Only two dictionary lookups and two string copies here - the
+    // RTC start and tzset wait for the first use (clock_ensure, core 1)
+    clock_boot_init(iniparser_getstring(ini, "clock:timezone", ""),
+                    iniparser_getstring(ini, "clock:ntp_server", ""));
     int sectionNumber = iniparser_getnsec(ini);
 
     for (int i=0; i < sectionNumber; i++) {

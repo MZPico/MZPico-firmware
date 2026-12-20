@@ -14,12 +14,14 @@ All notable changes to the MZPico firmware.
   - **Card** (every board): firmware, board, flash and CPU clock, the
     Pico's unique ID, uptime, free RAM, which `mzpico.ini` is in use, the
     flash:/ and sd:/ sizes and free space, and the SD card's identity from
-    its CID register (maker, product, type, revision, serial, date). It
-    also shows the **clock** and where the time came from (NTP with its
-    age, set by hand, not set); `T` sets the date and time by hand, `Z`
-    picks the time zone from a list (Central Europe, UK/Ireland, Western
-    and Eastern Europe, Moscow, US Eastern/Central/Mountain/Pacific, Japan,
-    UTC) or takes a typed POSIX TZ string.
+    its CID register (maker, product, type, revision, serial, date).
+  - **Clock** (every board): the date, time, time zone and where the time
+    came from (NTP with its age, set by hand, not set), plus the NTP
+    server on Pico W. CR enters the page, Up/Down picks an action, CR runs
+    it: set the date and time (`YYYY-MM-DD HH:MM`), pick the time zone from
+    a list (Central Europe, UK/Ireland, Western and Eastern Europe, Moscow,
+    US Eastern/Central/Mountain/Pacific, Japan, UTC) or type a POSIX TZ
+    string, and (Pico W) the NTP server.
   - **Config** (every board): which `mzpico.ini` is in use and which
     `mzpico.ini`/`mzpico.bak` files exist on sd:/ and flash:/. CR enters
     the page, Up/Down picks an action, CR runs it after a Y/N question:
@@ -74,9 +76,9 @@ All notable changes to the MZPico firmware.
     control 0 = volume, then the device's pans: psg tone0..tone2, noise;
     ctc pan) for the Sound page - the MZPico extension codes continue at
     0xB0 (0x90-0x9F are full, NET uses 0xA0-0xA9).
-  - Page order: Card, WiFi (Pico W), Sound (Deluxe), Config, Options -
-    built at start from what the board has.
-    `CARDINFO` layout 3 adds the clock source
+  - Page order: Card, WiFi (Pico W), Sound (Deluxe), Clock, Config,
+    Options - built at start from what the board has.
+  - `CARDINFO` layout 3 adds the clock source
     (offset 56) and the seconds since the NTP sync (57); the date and time
     themselves go through the Unicard `RTCGETD/T` and `RTCSETD/T` commands
     only, byte for byte as the Unicard defines them (D,M,Y-1980 / H,M,S,
@@ -88,11 +90,12 @@ All notable changes to the MZPico firmware.
   is set by **NTP as soon as WiFi connects** (first connect, reconnects,
   a network change from Settings) and re-synced every 6 hours; elsewhere
   set it once in Settings (an RTC without a battery: it starts again from
-  "not set" after a power cycle). New `[cloud]` keys, read on every board:
+  "not set" after a power cycle). A new `[clock]` section, on every board:
   `timezone` (a POSIX TZ string, empty = Central Europe
   `CET-1CEST,M3.5.0,M10.5.0/3`; summer time switches by itself) and
-  `ntp_server` (default `pool.ntp.org`, `off` = no sync). A zone change
-  from Settings applies at once.
+  `ntp_server` (Pico W; default `pool.ntp.org`, `off` = no sync). A zone
+  change from Settings applies at once, a new NTP server at the next
+  restart.
 
 ### Fixed
 

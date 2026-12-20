@@ -115,7 +115,7 @@ int UnicardDevice::readConfig(dictionary*) {
         snprintf(vol, sizeof(vol), "%s:", devices[0].name);
         f_chdrive(vol);
     }
-    return 0;   // the RTC is started by clock_boot_init (device_main1)
+    return 0;   // the RTC starts at its first use (clock_ensure)
 }
 
 int UnicardDevice::flush() {
@@ -983,7 +983,7 @@ void UnicardDevice::cmdSetConfig() {
     free(q);
 #ifndef UNICARD_HOST_SIM
     // the zone applies at once (file dates, RTC commands, the next NTP sync)
-    if (r == FR_OK && !strcasecmp(sec, "cloud") && !strcasecmp(key, "timezone")) clock_set_tz(val);
+    if (r == FR_OK && !strcasecmp(sec, "clock") && !strcasecmp(key, "timezone")) clock_set_tz(val);
 #endif
     ffDone(r);
 }
@@ -1315,6 +1315,7 @@ void UnicardDevice::cmdRtcSet(bool date) {
     if (date) { rtc_day_ = buf_[0]; rtc_month_ = buf_[1]; rtc_year_ = buf_[2]; }
     else      { rtc_h_ = buf_[0];   rtc_m_ = buf_[1];     rtc_s_ = buf_[2]; }
 #ifndef UNICARD_HOST_SIM
+    clock_ensure();                   // the RTC starts at its first use
     datetime_t t = {};
     t.year = static_cast<int16_t>(1980 + rtc_year_); t.month = rtc_month_; t.day = rtc_day_;
     t.dotw = 0; t.hour = rtc_h_; t.min = rtc_m_; t.sec = rtc_s_;

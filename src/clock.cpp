@@ -27,21 +27,39 @@ static char g_tz[64];
 static char g_ntp_server[64];
 static bool g_ntp_off = false;
 
-void clock_set_tz(const char* tz) {
+static bool g_inited = false;                   // core 1: RTC started, TZ applied
+static char g_boot_tz[64];                     // [clock] timezone from the boot ini
+
+static void apply_tz(const char* tz) {
     if (!tz || !*tz) tz = CLOCK_DEFAULT_TZ;
-    // the RTC holds wall time: the same moment, re-expressed in the new zone
-    struct timespec ts;
-    const bool have = g_rtc_up && aon_timer_is_running() && aon_timer_get_time(&ts);
     strncpy(g_tz, tz, sizeof(g_tz) - 1);
     g_tz[sizeof(g_tz) - 1] = 0;
     setenv("TZ", g_tz, 1);
     tzset();
+}
+
+// First use (core 1, never before listen_loop on the boot path unless a
+// device writes a file there): start the RTC, apply the boot zone
+void clock_ensure(void) {
+    if (g_inited) return;
+    g_inited = true;
+    if (!g_rtc_up) { rtc_init(); g_rtc_up = true; }   // once: a second rtc_init would stop it
+    apply_tz(g_boot_tz);
+}
+
+void clock_set_tz(const char* tz) {
+    clock_ensure();
+    // the RTC holds wall time: the same moment, re-expressed in the new zone
+    struct timespec ts;
+    const bool have = aon_timer_is_running() && aon_timer_get_time(&ts);
+    apply_tz(tz);
     if (have) aon_timer_set_time(&ts);
 }
 
+// Boot (core 1, before listen_loop): copies two strings, nothing else -
+// the power-up race budget (CLAUDE.md) has no room for rtc_init/tzset
 void clock_boot_init(const char* tz, const char* ntp_server) {
-    if (!g_rtc_up) { rtc_init(); g_rtc_up = true; }   // once: a second rtc_init would stop it
-    clock_set_tz(tz);
+    strncpy(g_boot_tz, tz ? tz : "", sizeof(g_boot_tz) - 1);
     if (!ntp_server || !*ntp_server) ntp_server = "pool.ntp.org";
     g_ntp_off = !strcasecmp(ntp_server, "off");
     strncpy(g_ntp_server, ntp_server, sizeof(g_ntp_server) - 1);
@@ -62,7 +80,7 @@ void clock_apply_pending(void) {
     struct timespec ts;
     ts.tv_sec = (time_t)(t_us / 1000000u);
     ts.tv_nsec = (long)(t_us % 1000000u) * 1000;
-    if (!g_rtc_up) { rtc_init(); g_rtc_up = true; }
+    clock_ensure();
     aon_timer_set_time(&ts);                   // UTC -> local fields via the TZ rules
     g_source = CLOCK_NTP;
     g_ntp_applied_us = now;
