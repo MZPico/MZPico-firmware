@@ -68,9 +68,9 @@ Press RESET once: the card has restarted by then and the menu appears.
 
 ## The time is wrong
 
-- Without WiFi, the clock has to be set by hand after every power-up
-  (Settings → Date/Time): the card has no battery for it.
-- An hour off: pick your time zone in Settings → Date/Time.
+- Without WiFi, set the date and time by hand after every power-up
+  (Settings → Clock): the card has no battery for its clock.
+- An hour off: pick your time zone in Settings → Clock.
 
 ## Writing to the internal flash is slow
 

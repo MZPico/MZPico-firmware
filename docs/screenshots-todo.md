@@ -16,7 +16,7 @@ exists, the docs show its alt text.
 | `settings-wifi.png` | [settings](settings.md#wifi) | WiFi page: network, state `connected`, IP, REST API port |
 | `settings-wifi-scan.png` | [settings](settings.md#wifi) | The network list after a scan: names, signal bars, `open`, *Other network…* |
 | `settings-sound.png` | [settings](settings.md#sound) | Sound page (Deluxe): PSG Volume, Tone 1–3, Noise, Beeper and Bp pan sliders, one selected |
-| `settings-datetime.png` | [settings](settings.md#datetime) | Date/Time page: date and time, time zone, NTP server, source |
+| `settings-clock.png` | [settings](settings.md#clock) | Clock page: date, time, zone name, source (e.g. `NTP, 5 min ago`), NTP server |
 | `settings-config.png` | [settings](settings.md#config) | Config page with the cursor in the action list |
 | `settings-options-sections.png` | [settings](settings.md#options) | Options: the section list with a "(switched off)" mark and *Add a section…* |
 | `settings-options-keys.png` | [settings](settings.md#options) | Options: an open section (e.g. `fdc`), keys with values and dimmed defaults, the description line |

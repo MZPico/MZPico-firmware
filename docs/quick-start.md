@@ -41,7 +41,7 @@ Only the steps you really need. Details are linked at the end.
    `CR`, pick your network from the list, type its password (SHIFT for
    uppercase), `CR`. From now on the card connects by itself: the explorer
    shows the `cloud` device with downloadable software, and the clock is set
-   automatically (Settings → Date/Time).
+   automatically (Settings → Clock).
 
 7. **If something goes wrong:** press RESET on the MZ-800 **twice within a
    few seconds** to restart the card completely (press once more if the menu
