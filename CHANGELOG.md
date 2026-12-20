@@ -15,6 +15,16 @@ All notable changes to the MZPico firmware.
     Pico's unique ID, uptime, free RAM, which `mzpico.ini` is in use, the
     flash:/ and sd:/ sizes and free space, and the SD card's identity from
     its CID register (maker, product, type, revision, serial, date).
+  - **Config** (every board): which `mzpico.ini` is in use and which
+    `mzpico.ini`/`mzpico.bak` files exist on sd:/ and flash:/. CR enters
+    the page, Up/Down picks an action, CR runs it after a Y/N question:
+    copy the config in use to the other volume (a copy already there is
+    kept as `mzpico.bak`), swap `mzpico.ini` and `mzpico.bak` (undoable),
+    write the built-in default settings (the current file kept as
+    `mzpico.bak`), and **restart the card**: it flushes everything and
+    reboots, reads `mzpico.ini` again, and the Z80 reloads the boot menu
+    after ~2 s without a power cycle (if the screen freezes, RESET
+    recovers: the card is up by then).
   - **WiFi** (Pico W): network, state, IP and REST port. CR scans and
     lists the networks heard (strongest first, signal bars, `open` for
     networks without a password; "Other network..." types a hidden one's
@@ -28,7 +38,9 @@ All notable changes to the MZPico firmware.
     (64-byte record, layout in `src/card_info.hpp`) and `WIFISCAN` 0x9E
     (async; then one 36-byte record per network: SSID, RSSI, auth bits,
     channel); `WIFISTATUS` appends
-    the configured SSID after the IP address.
+    the configured SSID after the IP address; `RESTART` 0x91 and
+    `INIDEFAULT` 0x94 (volume) for the Config page, whose file presence
+    comes in `CARDINFO` layout 2 (offset 54).
 
 ### Fixed
 
