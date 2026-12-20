@@ -1,0 +1,13 @@
+# Design notes
+
+Internal documents for developers: how parts of the firmware work and why.
+User documentation starts at the [README](../../README.md).
+
+| Document | Topic |
+|----------|-------|
+| [unicard-migration-plan.md](unicard-migration-plan.md) | The Unicard file interface: protocol contract, MZPico extensions, migration history. The extension table there is historical — the current list is in [../unicard.md](../unicard.md#mzpico-extensions) |
+| [net-extension.md](net-extension.md) | NET multiplayer: commands 0xA0–0xA9, relay link, queues |
+| [ramdisk-cow-learn.md](ramdisk-cow-learn.md) | COW RAM disk and learn in full detail: write-back, stalls, hot blocks, convergence, wear cap, counters |
+| [manager-cleanup-plan.md](manager-cleanup-plan.md) | Clean-up plan for the Z80 manager programs |
+
+See also [Building from source](../building.md).
