@@ -376,7 +376,7 @@ Options:
 - `image` — optional backing file; omitted = volatile RAM
 - `mode` — `file` (default: RAM, or the `image` file behind a 128-byte window) or `cow` (see below)
 - `cow_pool` — `mode=cow` only: the SRAM pool in KB (1 KB blocks), `1`–`255`, default `72`
-- `learn` — `mode=cow` only: the card builds and refreshes the image itself (see *learn* below). `true`, `false`, `frozen`; omitted = on for an image the card created, off for one prepared elsewhere
+- `learn` — `mode=cow` only: the card builds and refreshes the image itself (see *learn* below). `true`, `false`, `frozen`; omitted = on (since v0.6.1; before, only for an image the card created). `learn=false` keeps a prepared image untouched; a file longer than `size` stays plain cow unless `learn=true`
 - `learn_batch` (`4` blocks), `learn_cap` (`1024` blocks an hour), `learn_converge` (`2` sessions), `learn_sync` (`64` blocks), `learn_sync_ms` (`2000`), `learn_freeze_after` (`0` = never), `learn_reserve` (`0`) — learn tuning, see below
 - `read_only` — `true`/`false` (default `false`)
 
@@ -409,9 +409,12 @@ size=512K
 - **The image**: a raw RAM-disk dump, page 0 first, 64 KB a page, on the
   `flash:` volume (copy it there over USB: power the MZPico from USB with
   the MZ-800 off, and it appears as the `MZ800PICO` drive), at least
-  `size` bytes — or none at all, see *learn*. Without learn it is never
-  written: the pool starts empty at every card power-up, i.e. the disk then
-  holds exactly the image.
+  `size` bytes — or none at all, see *learn*. **Learn is on by default
+  (v0.6.1)**: the card appends a 512-byte trailer to the file and writes
+  changed blocks back into it when the pool runs full, so the image
+  changes. To keep a prepared image exactly as copied, set `learn=false`:
+  the file is then never written, the pool starts empty at every card
+  power-up, and the disk holds exactly the image.
 - **Writes** compare with the image first: a byte equal to what the block
   already holds changes nothing and costs no pool space (an MZ-800 program
   that copies its data onto the disk from floppy uses almost none).

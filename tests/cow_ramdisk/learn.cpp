@@ -237,20 +237,30 @@ static void test_create() {
     CHECK(d2.st.stats.size == 512 * 1024);
     d2.close();
 
-    // A prepared image (no trailer): auto = plain cow; learn=true adds the trailer
+    // A prepared image (no trailer): learn=false = plain cow, untouched;
+    // auto (v0.6.1) = learn, the trailer appended
     write_file("flash:/PREP.IMG", 128 * 1024, 7);
     LDisk p;
-    CHECK(p.open("flash:/PREP.IMG", 0, 16, -1) == 0);
+    CHECK(p.open("flash:/PREP.IMG", 0, 16, 0) == 0);
     CHECK(p.im.mode() == COW_LEARN_OFF && !p.st.writeBackOn());
     std::vector<uint8_t> prep(128 * 1024);
     for (uint32_t i = 0; i < prep.size(); i++) prep[i] = pat(i, 7);
     CHECK(mismatches(p.st, prep) == 0);
     p.close();
-    CHECK(p.open("flash:/PREP.IMG", 0, 16, 1) == 0);
+    CHECK(f_stat("flash:/PREP.IMG", &fno) == FR_OK && fno.fsize == 128 * 1024);
+    CHECK(p.open("flash:/PREP.IMG", 0, 16, -1) == 0);
     CHECK(p.im.mode() == COW_LEARN_LEARNING && p.im.hasTrailer() && !p.im.created());
     CHECK(mismatches(p.st, prep) == 0);
     p.close();
     CHECK(f_stat("flash:/PREP.IMG", &fno) == FR_OK && fno.fsize == 128 * 1024 + 512);
+    // Data past size= (a 192 KB file served as 128 KB): auto stays plain cow
+    // - the trailer would overwrite it - and the file is untouched; only
+    // learn=true adds the trailer there
+    write_file("flash:/LONG.IMG", 192 * 1024, 9);
+    CHECK(p.open("flash:/LONG.IMG", 128 * 1024, 16, -1) == 0);
+    CHECK(p.im.mode() == COW_LEARN_OFF && !p.im.hasTrailer());
+    p.close();
+    CHECK(file_ok("flash:/LONG.IMG", 192 * 1024, 9));
     // A short prepared image: kept (an error) unless learn=true recreates it
     write_file("flash:/SHORT.IMG", 40 * 1024, 8);
     CHECK(p.open("flash:/SHORT.IMG", 64 * 1024, 16, -1) != 0);
