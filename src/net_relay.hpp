@@ -69,6 +69,16 @@ void net_relay_poll();                       // call from the core-0 loop while 
 int net_ws_request(char* buf, unsigned cap, const char* path, const char* host, const char* key);
 extern const unsigned NET_REQ_MAX;
 
+// One client WebSocket frame (FIN, opcode op, masked with mask) of n payload
+// bytes into out (cap bytes): its length, 0 if it does not fit. A frame goes
+// to the socket in one piece or not at all (net_relay_drain).
+constexpr unsigned NET_WS_FRAME_MAX = 8 + NET_LINE_MAX;
+unsigned net_ws_frame(uint8_t* out, unsigned cap, uint8_t op, const char* payload, uint16_t n, uint32_t mask);
+// Core 0: the queued outbound lines, oldest first, each as one frame handed to
+// send. send returns false when the socket has no room for the whole frame
+// now: that line stays queued, the rest behind it, for the next call.
+void net_relay_drain(bool (*send)(const uint8_t* frame, unsigned len));
+
 #ifdef NET_RELAY_HOST_TEST
 void net_relay_test_feed(const char* line);  // host tests: a text frame as core 0 receives it
 void net_relay_test_mark();                  // host tests: core 0 starting the socket of the last open

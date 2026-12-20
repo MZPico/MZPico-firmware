@@ -40,13 +40,16 @@ struct LineQueue {
         head = h + 1;
         return true;
     }
-    const char* pop() {
+    // the oldest line, left in the queue (drop() takes it out once it is sent)
+    const char* peek() {
         uint32_t h = head, t = tail;
         if (h == t) return nullptr;
-        const char* l = lines[t % NET_QUEUE_LEN];
         NET_BARRIER();
-        tail = t + 1;
-        return l;
+        return lines[t % NET_QUEUE_LEN];
+    }
+    void drop() {
+        NET_BARRIER();
+        tail = tail + 1;
     }
     void clear() { tail = head; }
 };
@@ -167,6 +170,32 @@ int net_ws_request(char* buf, unsigned cap, const char* path, const char* host, 
     return (n < 0 || (unsigned)n >= cap) ? -1 : n;
 }
 
+static uint32_t g_rand = 0x2545F491;   // the frames' masks and the handshake key
+static uint32_t xr() { g_rand ^= g_rand << 13; g_rand ^= g_rand >> 17; g_rand ^= g_rand << 5; return g_rand; }
+
+unsigned net_ws_frame(uint8_t* out, unsigned cap, uint8_t op, const char* payload, uint16_t n, uint32_t mask) {
+    unsigned h = 0, len = (n < 126 ? 6u : 8u) + n;
+    if (len > cap) return 0;
+    out[h++] = 0x80 | op;
+    if (n < 126) out[h++] = 0x80 | n;
+    else { out[h++] = 0x80 | 126; out[h++] = n >> 8; out[h++] = n & 0xff; }
+    uint8_t m[4] = {(uint8_t)mask, (uint8_t)(mask >> 8), (uint8_t)(mask >> 16), (uint8_t)(mask >> 24)};
+    memcpy(out + h, m, 4); h += 4;
+    for (uint16_t i = 0; i < n; i++) out[h + i] = (uint8_t)payload[i] ^ m[i & 3];
+    return len;
+}
+
+
+void net_relay_drain(bool (*send)(const uint8_t* frame, unsigned len)) {
+    static uint8_t f[NET_WS_FRAME_MAX];
+    const char* l;
+    while ((l = g_out.peek()) != nullptr) {
+        unsigned n = net_ws_frame(f, sizeof(f), 0x1, l, (uint16_t)strlen(l), xr());
+        if (n && !send(f, n)) return;            // no room now: this line first, next time
+        g_out.drop();
+    }
+}
+
 bool net_relay_pop(NetIn* out) {
     uint8_t p[NET_LINE_MAX];
     uint32_t n;
@@ -264,9 +293,6 @@ constexpr uint32_t NET_CONNECT_TIMEOUT_MS = 15000;
 static char g_frame[NET_LINE_MAX];        // payload of the frame being read
 static uint32_t g_frame_len = 0, g_frame_need = 0;
 static uint8_t g_frame_op = 0, g_frame_hdr = 0;   // 0 = expecting a header
-static uint32_t g_rand = 0x2545F491;
-
-static uint32_t xr() { g_rand ^= g_rand << 13; g_rand ^= g_rand >> 17; g_rand ^= g_rand << 5; return g_rand; }
 
 static void ws_reset(bool notify) {
     if (g_pcb) {
@@ -281,27 +307,30 @@ static void ws_reset(bool notify) {
     if (notify && was_open) in_line("{\"op\":\"link\",\"linked\":0}");
 }
 
-static void ws_send_frame(uint8_t op, const char* payload, uint16_t n) {
-    if (!g_pcb) return;
-    uint8_t hdr[8];
-    int h = 0;
-    hdr[h++] = 0x80 | op;
-    if (n < 126) hdr[h++] = 0x80 | n;
-    else { hdr[h++] = 0x80 | 126; hdr[h++] = n >> 8; hdr[h++] = n & 0xff; }
-    uint32_t m = xr();
-    uint8_t mask[4] = {(uint8_t)m, (uint8_t)(m >> 8), (uint8_t)(m >> 16), (uint8_t)(m >> 24)};
-    memcpy(hdr + h, mask, 4); h += 4;
-    static uint8_t body[NET_LINE_MAX];
-    for (uint16_t i = 0; i < n; i++) body[i] = (uint8_t)payload[i] ^ mask[i & 3];
-    if (tcp_write(g_pcb, hdr, h, TCP_WRITE_FLAG_COPY) != ERR_OK) return;
-    if (n) tcp_write(g_pcb, body, n, TCP_WRITE_FLAG_COPY);
-    tcp_output(g_pcb);
+// One frame to the socket in a single tcp_write, or nothing: two writes (the
+// header, then the payload) could leave the header alone in the stream when
+// the second ran out of room (TCP_SND_QUEUELEN, MEM_SIZE: a Wi-Fi stall with
+// a window of lines unacked), and the relay, reading the next line as that
+// payload, closed the socket: CONNECTION LOST. tcp_write takes all or nothing.
+static bool ws_write(const uint8_t* f, unsigned len) {
+    if (!g_pcb) return true;          // (no socket: the line goes, as it always did)
+    if (tcp_sndbuf(g_pcb) < len || tcp_sndqueuelen(g_pcb) + 2 > TCP_SND_QUEUELEN) return false;
+    err_t e = tcp_write(g_pcb, f, (u16_t)len, TCP_WRITE_FLAG_COPY);
+    return e != ERR_MEM;              // (another error: the socket is failing; its err callback says so)
 }
 
+static void ws_send_frame(uint8_t op, const char* payload, uint16_t n) {   // a pong or a close
+    static uint8_t f[NET_WS_FRAME_MAX];
+    unsigned len = net_ws_frame(f, sizeof(f), op, payload, n, xr());
+    if (len && g_pcb && ws_write(f, len)) tcp_output(g_pcb);
+}
+
+// The queued lines, in order; one that does not fit now waits, with those
+// behind it, for the next poll (core 0 polls continuously; the ACKs make room)
 static void ws_flush_out() {
-    if (g_ws != Ws::OPEN) return;
-    const char* l;
-    while ((l = g_out.pop()) != nullptr) ws_send_frame(0x1, l, (uint16_t)strlen(l));
+    if (g_ws != Ws::OPEN || !g_pcb) return;
+    net_relay_drain(ws_write);
+    if (g_pcb) tcp_output(g_pcb);
 }
 
 // one payload byte at a time: frames are small (< 320 bytes) and rare
