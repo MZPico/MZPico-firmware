@@ -6,18 +6,25 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
-- **Settings** (`S` in the boot menu, Pico W): a new embedded program,
-  `@setup` (like the explorer, so it can grow without slowing the menu's
-  boot), that shows the configured network, the WiFi state and the IP; `W`
-  asks for the network name and
-  password, the card leaves its network and joins the new one at once (no
-  reboot), saves both into `[cloud]` of the `mzpico.ini` it booted from
-  (sd:/ or flash:/), and the screen waits for the outcome (the IP, `Failed`,
-  or `Still connecting`; ESC stops waiting). An ini `[menu]` entry
-  `key_s` keeps the S key (Settings is then not shown). Values with `;`,
-  `#`, quotes or edge blanks are written quoted so they read back exactly.
-  Protocol: new `WIFISET` 0x9C (SSID, password); `WIFISTATUS` appends the
-  configured SSID after the IP address.
+- **Settings** (`S` in the boot menu): a new embedded program, `@setup`
+  (like the explorer, so it can grow without slowing the menu's boot),
+  in the explorer's style: page list on the left, the page on the right,
+  its keys in the footer, ESC back to the menu. An ini `[menu]` entry
+  `key_s` keeps the S key (Settings is then not shown).
+  - **Card** (every board): firmware, board, flash and CPU clock, the
+    Pico's unique ID, uptime, free RAM, which `mzpico.ini` is in use, the
+    flash:/ and sd:/ sizes and free space, and the SD card's identity from
+    its CID register (maker, product, type, revision, serial, date).
+  - **WiFi** (Pico W): network, state, IP and REST port. CR asks for the
+    network name and password; the card leaves its network and joins the
+    new one at once (no reboot), saves both into `[cloud]` of the
+    `mzpico.ini` it booted from (sd:/ or flash:/), and the page waits for
+    the outcome (the IP, `Failed`, or `Still connecting`; ESC stops
+    waiting). Values with `;`, `#`, quotes or edge blanks are written
+    quoted so they read back exactly.
+  - Protocol: new `WIFISET` 0x9C (SSID, password) and `CARDINFO` 0x9D
+    (64-byte record, layout in `src/card_info.hpp`); `WIFISTATUS` appends
+    the configured SSID after the IP address.
 
 ### Fixed
 
