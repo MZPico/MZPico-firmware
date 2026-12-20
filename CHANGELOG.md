@@ -23,6 +23,16 @@ All notable changes to the MZPico firmware.
 
 ### Changed
 
+- **`[ramdisk] mode=cow`: learn is on by default**, also for an image
+  prepared elsewhere (before, only for one the card created). At the first
+  boot the card appends its 512-byte trailer to the image file, and when
+  the pool runs full it writes changed blocks back into the image instead
+  of dropping the write — so software that fills the pool (Prince of Persia
+  run twice across a reset reported "needs a 512 KB RAM disk") keeps
+  working. **The image file changes**: set `learn=false` to keep a prepared
+  image exactly as copied (the old behavior). A file longer than `size`
+  stays plain cow unless `learn=true` (the trailer would overwrite the data
+  past `size`).
 - Pico W: the lwIP receive pool shrinks from 24 to 8 buffers and the TCP
   receive window from 8 to 4 segments, giving the heap 23 KB more (151 →
   174 KB on Deluxe W). Downloads may be slightly slower.

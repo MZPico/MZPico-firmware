@@ -276,11 +276,14 @@ int CowImage::open(const CowImageCfg& cfg, CowStore& store, char* err, size_t er
                 memcpy(hot, chk + COW_TR_HOT, 3 * COW_HOT_BYTES);
         }
     }
-    // learn: auto = a learn image (created now or earlier); on/off as given
+    // learn: on unless learn=false (v0.6.1; before, auto meant "only an
+    // image the card created"). An image prepared elsewhere gets the
+    // trailer appended at `size` - automatically only when nothing lies
+    // past `size` (it would be overwritten): a longer file needs learn=true
     if (cfg.learn == 0) mode_ = COW_LEARN_OFF;
     else if (has_trailer_) mode_ = tr_.mode;
-    else if (cfg.learn == 1) {
-        // An image prepared elsewhere, learn=true: add the trailer
+    else if (cfg.learn == 1 || fsize == size) {
+        // An image prepared elsewhere: add the trailer
         cow_trailer_init(tr_, size);
         f_close(f);
         if (fatfs_write_trailer(cfg.path, size, tr_)) has_trailer_ = true;
