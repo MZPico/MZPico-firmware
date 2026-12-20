@@ -142,7 +142,13 @@ static OpenReq g_req[2];
 static volatile uint32_t g_open_req = 0;    // bumped by core 1 for every open
 static volatile uint32_t g_open_ack = 0;    // core 0's copy
 static bool g_first_due = false;            // core 0: the current socket's first line not sent yet
-static volatile bool g_close_req = false;
+// A close: core 1 writes the open it closes (its last), core 0 the open whose
+// socket it closed. Each word has one writer: a flag that core 1 set and
+// core 0 cleared could lose a close (an open and a close between core 0's
+// two looks, or core 0's clear over a newer close) and start a socket for a
+// room the player had left.
+static volatile uint32_t g_close_req = 0;
+static uint32_t g_close_ack = 0;            // core 0 only
 static volatile bool g_socket_open = false;
 
 void net_relay_set_config(const char* host, uint16_t port) {
@@ -160,6 +166,7 @@ static bool g_lost_live = false;            // losses count (an open, no close s
 
 bool net_relay_open(const char* path, const char* first) {
     if (first && strlen(first) > NET_LINE_MAX - 1) return false;
+    NET_BARRIER();                          // the last open's g_open_req store before this one's buffer
     uint32_t gen = g_open_req + 1;
     OpenReq& r = g_req[gen & 1];
     strncpy(r.path, path, sizeof(r.path) - 1);
@@ -168,15 +175,14 @@ bool net_relay_open(const char* path, const char* first) {
     g_in.clear();
     g_want_mark = gen;                      // (also the generation of the lines pushed from now on)
     g_in_synced = false;
-    g_lost_live = true;
-    g_close_req = false;                    // (a close still pending: the open resets that socket anyway)
+    g_lost_live = true;                     // (a close still pending: core 0 closes that socket first)
     NET_BARRIER();
     g_open_req = gen;
     return true;
 }
 
 void net_relay_close() {
-    g_close_req = true;                     // first: core 0 stores nothing more of this socket
+    g_close_req = g_want_mark;              // first: core 0 stores nothing more of this socket
     NET_BARRIER();
     g_in.clear();                           // consumer side: the producer only reads tail
     g_in_synced = false;
@@ -236,8 +242,11 @@ unsigned net_ws_frame(uint8_t* out, unsigned cap, uint8_t op, const char* payloa
 // Core 0 takes the open core 1 asked for: the lines of the sockets before
 // it are dropped (they did not fit in time; their socket is gone), and the
 // new socket's first line is due once it is open.
-[[maybe_unused]] static void out_take_open() {
-    g_open_ack = g_open_req;
+// The lost word restarts at the new generation (core 0 is its only writer),
+// so a word 65536 opens old cannot pass for the new socket's.
+[[maybe_unused]] static void out_take_open(uint32_t req) {
+    g_open_ack = req;
+    g_in.lost = (req & 0xffff) << 16;
     NET_BARRIER();
     g_first_due = g_req[g_open_ack & 1].first[0] != 0;
     const OutLine* l;
@@ -250,6 +259,9 @@ void net_relay_drain(bool (*send)(const uint8_t* frame, unsigned len)) {
         uint32_t gen = g_open_ack;
         const char* l = g_req[gen & 1].first;
         unsigned n = net_ws_frame(f, sizeof(f), 0x1, l, (uint16_t)strnlen(l, NET_LINE_MAX - 1), xr());
+#ifdef NET_RELAY_HOST_TEST
+        if (net_relay_test_frame_hook) net_relay_test_frame_hook();
+#endif
         NET_BARRIER();
         if (g_open_req != gen) return;           // another open since: this socket is gone (and the copy maybe torn)
         if (n && !send(f, n)) return;            // no room now: first, next time
@@ -303,7 +315,7 @@ bool net_relay_pop(NetIn* out) {
 // core 1 waits for a new socket (open requested, not yet started) the old
 // socket's lines are moot and not stored, so they cannot fill the ring.
 [[maybe_unused]] static void in_line(const char* l) {
-    if (g_open_req != g_open_ack || g_close_req) return;   // (and nothing of a socket being closed)
+    if (g_open_req != g_open_ack || (int32_t)(g_close_req - g_open_ack) >= 0) return;   // (nor of a socket closed)
     uint32_t gen = g_open_ack;
     char op[8], hex[2 * 4 + 1];
     long frame, slot;
@@ -329,9 +341,44 @@ bool net_relay_pop(NetIn* out) {
     g_in.put(REC_MARK, r, 4, gen);
 }
 
+// Core 0 takes core 1's requests: a close of its socket (or of a later
+// open: its socket is gone either way) first, so that a LEAVE's line goes
+// out even when a CREATE or JOIN follows before this poll; then the open,
+// whose socket starts unless it was closed already.
+[[maybe_unused]] static void link_control(void (*start)(), void (*close_socket)()) {
+    uint32_t req = g_open_req;
+    NET_BARRIER();
+    uint32_t cl = g_close_req;
 #ifdef NET_RELAY_HOST_TEST
+    if (net_relay_test_poll_hook) net_relay_test_poll_hook();
+#endif
+    if (g_close_ack != g_open_ack && (int32_t)(cl - g_open_ack) >= 0) {
+        close_socket();
+        g_first_due = false;
+        g_close_ack = g_open_ack;
+    }
+    if (req != g_open_ack) {
+        out_take_open(req);
+        if (cl == req) { g_first_due = false; g_close_ack = req; }   // closed before it started
+        else start();
+    }
+}
+
+#ifdef NET_RELAY_HOST_TEST
+void (*net_relay_test_frame_hook)() = nullptr;
+void (*net_relay_test_poll_hook)() = nullptr;
+static bool (*g_test_send)(const uint8_t*, unsigned);
+static uint32_t g_test_started, g_test_closed;
+static void test_start() { g_test_started++; in_mark(g_open_ack); }
+static void test_close() { g_test_closed++; if (g_test_send) net_relay_drain(g_test_send); }
+void net_relay_test_poll(bool (*send)(const uint8_t*, unsigned)) {
+    g_test_send = send;
+    link_control(test_start, test_close);
+}
+uint32_t net_relay_test_started() { return g_test_started; }
+uint32_t net_relay_test_closed() { return g_test_closed; }
 void net_relay_test_feed(const char* line) { in_line(line); }
-void net_relay_test_mark() { out_take_open(); g_close_req = false; in_mark(g_open_ack); }
+void net_relay_test_mark() { net_relay_test_poll(nullptr); }
 uint32_t net_relay_ring_used() { return g_in.head - g_in.tail; }
 uint32_t net_relay_ring_head() { return g_in.head; }
 #endif
@@ -498,7 +545,16 @@ static err_t ws_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
     key[22] = '='; key[23] = '='; key[24] = 0;
     static char req[NET_REQ_MAX + 1];
     // (another open since: a path being rewritten; this socket is reset at the next poll anyway)
-    int n = net_ws_request(req, sizeof(req), g_req[g_open_ack & 1].path, g_host, key);
+    uint32_t gen = g_open_ack;
+    int n = net_ws_request(req, sizeof(req), g_req[gen & 1].path, g_host, key);
+    NET_BARRIER();
+    if (g_open_req != gen) {          // another open since: the path maybe torn; the next poll starts its socket
+        tcp_arg(pcb, nullptr); tcp_recv(pcb, nullptr); tcp_err(pcb, nullptr);
+        tcp_abort(pcb);
+        g_pcb = nullptr;
+        g_ws = Ws::IDLE;
+        return ERR_ABRT;
+    }
     if (n < 0) {                      // (cannot happen: req holds the longest; never write a cut request)
         tcp_arg(pcb, nullptr); tcp_recv(pcb, nullptr); tcp_err(pcb, nullptr);
         tcp_abort(pcb);
@@ -546,22 +602,18 @@ static void ws_start() {
     cyw43_arch_lwip_end();
 }
 
+static void ws_close() {
+    cyw43_arch_lwip_begin();
+    if (g_ws == Ws::OPEN) {
+        ws_flush_out();               // a LEAVE's {"op":"leave"} goes out before the close
+        ws_send_frame(0x8, "", 0);
+    }
+    ws_reset(false);
+    cyw43_arch_lwip_end();
+}
+
 void net_relay_poll() {
-    if (g_open_req != g_open_ack) {
-        out_take_open();
-        ws_start();
-    }
-    if (g_close_req) {
-        g_close_req = false;
-        cyw43_arch_lwip_begin();
-        if (g_ws == Ws::OPEN) {
-            ws_flush_out();           // a LEAVE's {"op":"leave"} goes out before the close
-            ws_send_frame(0x8, "", 0);
-        }
-        ws_reset(false);
-        g_first_due = false;          // (its socket is gone)
-        cyw43_arch_lwip_end();
-    }
+    link_control(ws_start, ws_close);
     if ((g_ws == Ws::RESOLVING || g_ws == Ws::CONNECTING || g_ws == Ws::HANDSHAKE) &&
         to_ms_since_boot(get_absolute_time()) - g_started_ms > NET_CONNECT_TIMEOUT_MS) {
         cyw43_arch_lwip_begin();
