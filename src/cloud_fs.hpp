@@ -55,6 +55,21 @@ struct CloudFileSink {
 };
 typedef void (*CloudCompleteFn)(void *ctx, int result, const char *msg);
 
+// WiFi scan (the setup program's network list). Results: strongest first,
+// one entry per network name (the strongest access point), hidden networks
+// left out. Valid from completion until the next scan.
+struct CloudScanResult {
+    char ssid[33];
+    int8_t rssi;        // dBm
+    uint8_t auth;       // cyw43 scan auth bits: 0 = open
+    uint8_t channel;
+};
+constexpr int CLOUD_SCAN_MAX = 16;
+// Starts a scan on core 0; done(ctx, result, msg) runs on core 0 when it
+// ends (0 = OK, else CLOUD_ERR_*). False while a scan is pending or without WiFi.
+bool cloud_wifi_scan(CloudCompleteFn done, void *done_ctx);
+int cloud_wifi_scan_results(const CloudScanResult **out);
+
 #ifdef USE_PICO_W
 
 // Configuration for WiFi; may be extended with static IP, cert pinning, etc.

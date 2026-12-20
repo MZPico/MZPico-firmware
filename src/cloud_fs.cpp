@@ -28,6 +28,8 @@ void cloud_wifi_ip(uint8_t out[4]) {
 #ifndef USE_PICO_W
 void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
 bool cloud_wifi_change(const char *, const char *) { return false; }
+bool cloud_wifi_scan(CloudCompleteFn, void *) { return false; }
+int cloud_wifi_scan_results(const CloudScanResult **out) { *out = nullptr; return 0; }
 #endif
 
 
@@ -349,12 +351,106 @@ static void handle_credentials_change(void) {
     wifi_state.next_attempt_ms = to_ms_since_boot(get_absolute_time());
 }
 
+// ---- WiFi scan (core 0) ----
+// Core 1 sets g_scan_req (with done/ctx written first); core 0 runs the
+// scan, fills g_scan[], sorts it and calls done. g_scan_busy covers the
+// whole request on core 0 so a second request is refused, not queued.
+static CloudScanResult g_scan[CLOUD_SCAN_MAX];
+static int g_scan_n = 0;
+static volatile bool g_scan_req = false;
+static volatile bool g_scan_busy = false;
+static bool g_scan_running = false;
+static uint32_t g_scan_start_ms = 0;
+static CloudCompleteFn g_scan_done = nullptr;
+static void *g_scan_ctx = nullptr;
+static const uint32_t SCAN_TIMEOUT_MS = 15000;
+
+bool cloud_wifi_scan(CloudCompleteFn done, void *done_ctx) {
+    if (g_scan_req || g_scan_busy) return false;
+    g_scan_done = done;
+    g_scan_ctx = done_ctx;
+    __asm volatile("" ::: "memory");
+    g_scan_busy = true;
+    g_scan_req = true;
+    return true;
+}
+
+int cloud_wifi_scan_results(const CloudScanResult **out) {
+    *out = g_scan;
+    return g_scan_n;
+}
+
+// One access point heard (runs inside cyw43_arch_poll on core 0)
+static int scan_result_cb(void *env, const cyw43_ev_scan_result_t *r) {
+    (void)env;
+    if (!r || !r->ssid_len || r->ssid_len > 32) return 0;   // hidden network
+    char name[33];
+    memcpy(name, r->ssid, r->ssid_len);
+    name[r->ssid_len] = 0;
+    int8_t rssi = r->rssi < -127 ? -127 : (r->rssi > 0 ? 0 : (int8_t)r->rssi);
+    int i, weakest = -1;
+    for (i = 0; i < g_scan_n; i++) {
+        if (!strcmp(g_scan[i].ssid, name)) {           // same network: keep the strongest AP
+            if (rssi > g_scan[i].rssi) { g_scan[i].rssi = rssi; g_scan[i].auth = r->auth_mode; g_scan[i].channel = (uint8_t)r->channel; }
+            return 0;
+        }
+        if (weakest < 0 || g_scan[i].rssi < g_scan[weakest].rssi) weakest = i;
+    }
+    if (g_scan_n < CLOUD_SCAN_MAX) i = g_scan_n++;
+    else if (rssi > g_scan[weakest].rssi) i = weakest; // full: replace the weakest
+    else return 0;
+    strcpy(g_scan[i].ssid, name);
+    g_scan[i].rssi = rssi;
+    g_scan[i].auth = r->auth_mode;
+    g_scan[i].channel = (uint8_t)r->channel;
+    return 0;
+}
+
+static void scan_finish(int result) {
+    // strongest first (insertion sort, at most 16)
+    for (int i = 1; i < g_scan_n; i++) {
+        CloudScanResult t = g_scan[i];
+        int j = i - 1;
+        while (j >= 0 && g_scan[j].rssi < t.rssi) { g_scan[j + 1] = g_scan[j]; j--; }
+        g_scan[j + 1] = t;
+    }
+    g_scan_running = false;
+    CloudCompleteFn done = g_scan_done;
+    void *ctx = g_scan_ctx;
+    __asm volatile("" ::: "memory");
+    g_scan_busy = false;
+    if (done) done(ctx, result, "");
+}
+
+static void handle_wifi_scan(void) {
+    if (g_scan_running) {
+        // the results arrive in cyw43_arch_poll(); nothing else polls in
+        // the ERROR state or between connection attempts
+        cyw43_arch_poll();
+        if (!cyw43_wifi_scan_active(&cyw43_state)) scan_finish(0);
+        else if (to_ms_since_boot(get_absolute_time()) - g_scan_start_ms > SCAN_TIMEOUT_MS) scan_finish(CLOUD_ERR_TIMEOUT);
+        return;
+    }
+    if (!g_scan_req) return;
+    g_scan_req = false;
+    __asm volatile("" ::: "memory");
+    g_scan_n = 0;
+    // WiFi given up (deinit'ed) or never started: the radio has to be up
+    // to scan. cyw43_arch_init blocks core 0 for ~1 s (audio stutters).
+    if (!wifi_state.init_done && !wifi_init_hardware()) { scan_finish(CLOUD_ERR_NOT_CONNECTED); return; }
+    cyw43_wifi_scan_options_t opts = {};
+    if (cyw43_wifi_scan(&cyw43_state, &opts, nullptr, scan_result_cb) != 0) { scan_finish(CLOUD_ERR_BUSY); return; }
+    g_scan_running = true;
+    g_scan_start_ms = to_ms_since_boot(get_absolute_time());
+}
+
 static void core0_poll_loop(void) {
     while (!shutting_down) {
         // Process audio sources with minimal latency (must be on core0)
         i2s_audio_poll();
         heap_diag_poll();   // low-water mark sample, every 100 ms
         handle_credentials_change();
+        handle_wifi_scan();
         
         if (is_wifi_connecting()) {
             wifi_state_machine();

@@ -15,3 +15,7 @@ struct CloudFileSink { uint8_t *buffer; uint32_t capacity; uint32_t length; uint
 typedef void (*CloudCompleteFn)(void *ctx, int result, const char *msg);
 inline bool cloud_submit_dir(const char *, CloudDirSink *, CloudCompleteFn, void *) { return false; }
 inline bool cloud_submit_file(const char *, CloudFileSink *, CloudCompleteFn, void *) { return false; }
+struct CloudScanResult { char ssid[33]; int8_t rssi; uint8_t auth; uint8_t channel; };
+constexpr int CLOUD_SCAN_MAX = 16;
+inline bool cloud_wifi_scan(CloudCompleteFn, void *) { return false; }
+inline int cloud_wifi_scan_results(const CloudScanResult **out) { *out = nullptr; return 0; }
