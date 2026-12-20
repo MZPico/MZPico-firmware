@@ -11,7 +11,7 @@ the [boot menu](boot-menu.md).
 |------------|-------|
 | Connect to WiFi | [WiFi](#wifi) → `CR` |
 | Set the volume or stereo position | [Sound](#sound) |
-| Set the date, time or time zone | [Date/Time](#datetime) |
+| Set the date and time or the time zone | [Clock](#clock) |
 | Put a disk image into a drive, change a device's port, switch a device on or off | [Options](#options) |
 | Back up the configuration, go back to the backup or to the defaults | [Config](#config) |
 | Make a change take effect | [Config](#config) → *Restart the card* |
@@ -28,7 +28,7 @@ need:
 | [Card](#card) | every board |
 | [WiFi](#wifi) | Pico W boards |
 | [Sound](#sound) | Deluxe boards |
-| [Date/Time](#datetime) | every board |
+| [Clock](#clock) | every board |
 | [Config](#config) | every board |
 | [Options](#options) | every board |
 
@@ -107,31 +107,29 @@ you leave the slider.
 
 ![Settings: the Sound sliders](../resources/screenshots/settings-sound.png)
 
-## Date/Time
+## Clock
 
-The card's clock gives files saved from the MZ-800 their date and time, and
-answers the Unicard clock commands (programs that read the Unicard RTC get
-the real time).
+The card's **date and time**. Files saved from the MZ-800 get them, and
+programs that read the Unicard clock get the real time.
 
-- On a **Pico W** the clock is set from the internet (NTP) as soon as WiFi
-  connects, and again every few hours.
-- Without WiFi, set the date and time on this page. The card has no
-  battery-backed clock: after a power-off or a card restart the time is
-  "not set" again until NTP or you set it.
+- On a **Pico W** the clock sets itself from the internet (NTP) as soon as
+  WiFi connects, and again every few hours.
+- Without WiFi, set the date and time here; the card keeps it until
+  power-off.
 
-The page shows the current date and time and where it came from (NTP and
-how long ago, set by hand, or not set), and lets you set:
+The page shows the date, the time, the time zone and where the time came
+from (NTP and how many minutes ago, set by hand, or not set), and on a Pico W
+the NTP server. `CR` enters the page; pick a row and press `CR`:
 
-- the **date and time** (`YYYY-MM-DD HH:MM`);
-- the **time zone**: a list of common zones (Central Europe, UK/Ireland,
-  Western and Eastern Europe, Moscow, US Eastern/Central/Mountain/Pacific,
-  Japan, UTC) or any POSIX TZ string; summer time switches automatically.
-  Default: Central Europe;
-- the **NTP server** *(Pico W)*: default `pool.ntp.org`, `off` disables NTP.
+| Row | Action |
+|-----|--------|
+| Date and time | Type `YYYY-MM-DD HH:MM` |
+| Time zone | Pick one of 11 zones (Central Europe, UK/Ireland, Western and Eastern Europe, Moscow, US Eastern/Central/Mountain/Pacific, Japan, UTC) or **Other** to type a POSIX TZ string; applies at once, summer time switches by itself. Default: Central Europe |
+| NTP server | *(Pico W)* Type a server; empty = the default `pool.ntp.org`, `off` = no network time. Applies after *Restart the card* |
 
 The settings are stored in `[clock]`, see [Configuration](configuration.md#clock).
 
-![Settings: the Date/Time page](../resources/screenshots/settings-datetime.png)
+![Settings: the Clock page](../resources/screenshots/settings-clock.png)
 
 ## Config
 

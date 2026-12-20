@@ -190,7 +190,7 @@ Settings → WiFi sets the first two for you.
 | `timezone` | text | `CET-1CEST,M3.5.0,M10.5.0/3` | Time zone as a POSIX TZ string (the default is Central Europe with EU summer time) |
 | `ntp_server` | text | `pool.ntp.org` | NTP server *(Pico W)*; `off` disables NTP |
 
-Settings → Date/Time picks the zone from a list.
+Settings → Clock picks the zone from a list.
 
 ## The default file
 

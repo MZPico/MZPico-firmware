@@ -93,7 +93,7 @@ sound. Changes are heard at once and saved.
 
 **Settings → WiFi → `CR`**, pick the network, type the password. The card
 then sets its clock from the internet; pick your time zone in **Settings →
-Date/Time** if you are not in Central Europe.
+Clock** if you are not in Central Europe.
 
 ## The smallest working configuration
 

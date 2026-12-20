@@ -50,9 +50,9 @@ change — the card sets its clock from an NTP server, and again every few
 hours. Files the MZ-800 saves get the right date and time, and Unicard
 software reads the real time.
 
-Choose your time zone in **Settings → Date/Time** (the default is Central
+Choose your time zone in **Settings → Clock** (the default is Central
 Europe, with summer time). The server can be changed there too; `off`
-disables network time. See [Settings → Date/Time](settings.md#datetime).
+disables network time. See [Settings → Clock](settings.md#clock).
 
 ## REST API
 
