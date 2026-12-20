@@ -102,8 +102,9 @@ the centre.
 | `T` | Play a short test sound on that channel (the beeper rows: the monitor beep) |
 | `ESC` | Back to the page list |
 
-Every change is heard at once. The value is saved into `mzpico.ini` when
-you leave the slider.
+Every change is heard at once ("Changes are heard at once" at the top of the
+page); the footer reads `Lt/Rt move  SHIFT fine  T test  ESC`. The value is
+saved into `mzpico.ini` when you leave the slider.
 
 ![Settings: the Sound sliders](../resources/screenshots/settings-sound.png)
 
@@ -121,9 +122,9 @@ The page shows the date, the time, the time zone and where the time came
 from (NTP and how many minutes ago, set by hand, or not set), and on a Pico W
 the NTP server. `CR` enters the page; pick a row and press `CR`:
 
-| Row | Action |
-|-----|--------|
-| Date and time | Type `YYYY-MM-DD HH:MM` |
+| Action | What it does |
+|--------|--------------|
+| Set the date and time | Type `YYYY-MM-DD HH:MM` |
 | Time zone | Pick one of 11 zones (Central Europe, UK/Ireland, Western and Eastern Europe, Moscow, US Eastern/Central/Mountain/Pacific, Japan, UTC) or **Other** to type a POSIX TZ string; applies at once, summer time switches by itself. Default: Central Europe |
 | NTP server | *(Pico W)* Type a server; empty = the default `pool.ntp.org`, `off` = no network time. Applies after *Restart the card* |
 

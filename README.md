@@ -33,7 +33,7 @@ flash. This repository contains the card's firmware.
 - **One INI file** (`mzpico.ini`) configures everything; firmware updates by
   drag-and-drop (UF2) never touch your files.
 
-![MZPico boot menu](resources/MZPico-menu.png)
+![The MZPico boot menu](resources/screenshots/menu.png)
 
 ## Quick start
 
