@@ -400,11 +400,18 @@ void CTCDevice::renderSample(int16_t& left, int16_t& right) {
     // output. Scaling before it (as before) made a volume step at a resting
     // line level a step INTO the blocker: a tick decaying over ~6 ms. The
     // blocker is linear, so steady-state output is unchanged.
-    int32_t sample = tone.finishSample(CTC_BASE_AMPLITUDE);
-    sample = (sample * (int32_t)volume) / 100;
+    // The level is clamped AFTER the volume, so a full-scale swing is not
+    // clipped first. volume and pan256 change at run time (AUDIOSET, core
+    // 1): each is read once here, so both outputs use the same levels.
+    const int32_t vol = volume;
+    const int32_t pan = pan256;
+    int32_t sample = tone.finishSample(CTC_BASE_AMPLITUDE, false);
+    sample = (int32_t)(((int64_t)sample * vol) / 100);
+    if (sample > 32767) sample = 32767;
+    if (sample < -32767) sample = -32767;
 
-    left = static_cast<int16_t>((sample * (int32_t)(256 - pan256)) >> 8);
-    right = static_cast<int16_t>((sample * (int32_t)pan256) >> 8);
+    left = static_cast<int16_t>((sample * (256 - pan)) >> 8);
+    right = static_cast<int16_t>((sample * pan) >> 8);
 }
 
 #endif // BOARD_DELUXE
