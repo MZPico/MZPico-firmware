@@ -55,6 +55,146 @@ static void create() {
     CHECK(r == 1 && outLen == 6 && !memcmp(out, "ABCD\r", 5) && out[5] == 0, "CREATE done with ABCD (r=%d)", r);
 }
 
+
+// ---- the cross-core races: core 0's halves called in the orders that broke ----
+
+static std::string g_wire;                        // what the fake socket got, one line each
+static int g_room;                                // frames it takes before it is full
+static void (*g_in_send)();                       // core 1, run once inside the next send
+static bool fake_send(const uint8_t* fr, unsigned len) {
+    if (g_in_send) { void (*f)() = g_in_send; g_in_send = nullptr; f(); }
+    if (g_room <= 0) return false;
+    g_room--;
+    unsigned pay = fr[1] & 0x7f, h = 6;
+    if (pay == 126) { pay = (fr[2] << 8) | fr[3]; h = 8; }
+    (void)len;
+    for (unsigned i = 0; i < pay; i++) g_wire += (char)(fr[h + i] ^ fr[h - 4 + (i & 3)]);
+    g_wire += '\n';
+    return true;
+}
+static const char CREATE_LINE[] = "{\"op\":\"create\",\"game\":1,\"build\":1,\"slots\":4,\"bytes\":1,\"settings\":\"\"}\n";
+static void cmd_create() {
+    uint8_t p[23] = {1, 0, 1, 0, 4, 1, 0};
+    int r = net.exec(cmdCREATE, p, out, &outLen);
+    CHECK(r == -1, "CREATE pending (r=%d)", r);
+}
+// a room, its socket started and open, started (a match)
+static void in_a_match() {
+    net.reset();
+    cmd_create();
+    net_relay_test_mark();
+    g_room = 100; g_wire.clear();
+    net_relay_drain(fake_send);                   // (the create)
+    net_relay_test_feed("{\"op\":\"room\",\"code\":\"ABCD\",\"slot\":0}");
+    net.asyncPoll(out, &outLen);
+    net_relay_test_feed("{\"op\":\"start\",\"seed\":1,\"frame\":0,\"mask\":15}");
+    status(nullptr);
+    g_wire.clear();
+}
+static void room_reply_done(const char* what) {
+    net_relay_test_feed("{\"op\":\"room\",\"code\":\"WXYZ\",\"slot\":1}");
+    int r = net.asyncPoll(out, &outLen);
+    CHECK(r == 1 && outLen == 6 && !memcmp(out, "WXYZ\r", 5), "%s: CREATE done, not failed nor pending (r=%d)", what, r);
+}
+// the ring full but for less than one input record (9 bytes)
+static void fill_ring() {
+    int f = 100;
+    while (NET_IN_RING - net_relay_ring_used() >= 9 + 9) feed_input(f / 4, f % 4, 0, false), f++;
+    feed_input(f / 4, f % 4, 0, false);
+    CHECK(NET_IN_RING - net_relay_ring_used() < 9 && net_relay_lost() == 0, "ring full, nothing lost yet (%u free)",
+          NET_IN_RING - net_relay_ring_used());
+}
+
+static void races() {
+    // 1a. core 0 peeks the old socket's line and sends it; core 1's CREATE
+    // opens before core 0 drops the line. The create must reach the new socket.
+    in_a_match();
+    for (int i = 0; i < 3; i++) net_relay_push(("{\"op\":\"input\",\"frame\":" + std::to_string(i) + "}").c_str());
+    g_in_send = cmd_create;
+    net_relay_drain(fake_send);
+    std::string before = g_wire;
+    g_wire.clear();
+    net_relay_test_mark();
+    net_relay_drain(fake_send);
+    CHECK(g_wire == CREATE_LINE, "CREATE between core 0's send and drop: the create on the new socket\n"
+          "old socket got:\n%snew socket got:\n%s", before.c_str(), g_wire.c_str());
+    CHECK(before.find("create") == std::string::npos, "... and not on the old one");
+    room_reply_done("CREATE between send and drop");
+
+    // 1b. the same with an open alone (CodeRabbit's order): the queue must
+    // not read as full afterwards (tail past head)
+    in_a_match();
+    net_relay_push("{\"op\":\"ready\",\"ready\":1}");
+    g_in_send = [] { net_relay_open("/t"); };
+    net_relay_drain(fake_send);
+    net_relay_test_mark();
+    bool pushed = net_relay_push("{\"op\":\"x\"}");
+    g_wire.clear();
+    net_relay_drain(fake_send);
+    CHECK(pushed && g_wire == "{\"op\":\"x\"}\n", "open between send and drop: the next push queued and sent (pushed %d, sent '%s')",
+          pushed, g_wire.c_str());
+    int held = 0;
+    while (held <= NET_QUEUE_LEN && net_relay_push("{}")) held++;
+    CHECK(held == NET_QUEUE_LEN, "... and the queue holds %d lines, no more (%d)", NET_QUEUE_LEN, held);
+
+    // 1c. core 1's CREATE while core 0 still serves the old socket, open:
+    // the create waits for the new socket (it went out on the old one)
+    in_a_match();
+    cmd_create();
+    net_relay_drain(fake_send);
+    CHECK(g_wire.empty(), "a CREATE before core 0 starts its socket: nothing on the old socket (got '%s')", g_wire.c_str());
+    net_relay_test_mark();
+    net_relay_drain(fake_send);
+    CHECK(g_wire == CREATE_LINE, "... the create on the new one (got '%s')", g_wire.c_str());
+    room_reply_done("CREATE before core 0 starts its socket");
+
+    // 1d. the old socket stalled with its queue full (SEND says error 11), then
+    // LEAVE and CREATE: the old lines are dropped, the create goes first, the
+    // lines after it wait for room and go in order
+    in_a_match();
+    g_room = 0;
+    while (net_relay_push("{\"op\":\"old\"}")) {}
+    net_relay_drain(fake_send);
+    net.exec(cmdLEAVE, nullptr, out, &outLen);
+    cmd_create();
+    net_relay_test_mark();
+    net_relay_drain(fake_send);                   // no room yet
+    net_relay_push("{\"op\":\"a\"}");
+    net_relay_push("{\"op\":\"b\"}");
+    g_room = 2;
+    net_relay_drain(fake_send);
+    g_room = 100;
+    net_relay_drain(fake_send);
+    CHECK(g_wire == std::string(CREATE_LINE) + "{\"op\":\"a\"}\n{\"op\":\"b\"}\n",
+          "a stalled queue, LEAVE, CREATE: the create, then the new lines in order, none of the old (got:\n%s)", g_wire.c_str());
+
+    // 2a. core 0 past in_line's gate for the old socket finds no room; core 1's
+    // CREATE opens before core 0 counts the loss. It is not the new socket's.
+    in_a_match();
+    fill_ring();
+    net_relay_test_loss_hook = cmd_create;
+    feed_input(999, 0, 0, false);
+    net_relay_test_loss_hook = nullptr;
+    CHECK(net_relay_lost() == 0, "the old socket's loss after the open: not the new socket's (%u)", net_relay_lost());
+    net_relay_test_mark();
+    room_reply_done("an old socket's loss after the open");
+
+    // 2b. the same across a LEAVE's close: nothing counted after the close
+    in_a_match();
+    fill_ring();
+    net_relay_test_loss_hook = [] { net.exec(cmdLEAVE, nullptr, out, &outLen); };
+    feed_input(999, 0, 0, false);
+    net_relay_test_loss_hook = nullptr;
+    CHECK(net_relay_lost() == 0, "the old socket's loss after the close: not counted (%u)", net_relay_lost());
+
+    // 2c. a loss of the current socket still counts
+    in_a_match();
+    fill_ring();
+    feed_input(999, 0, 0, false);
+    CHECK(net_relay_lost() == 1, "the current socket's loss counts (%u)", net_relay_lost());
+    net.reset();
+}
+
 int main() {
     uint8_t s[8];
     net.reset();
@@ -270,6 +410,7 @@ int main() {
             return true;
         };
         net_relay_open("/t");                     // (an empty queue)
+        net_relay_test_mark();                    // core 0 starts the socket: its lines may go
         wire.clear();
         room = 0;
         for (int i = 0; i < 6; i++) CHECK(net_relay_push(("{\"op\":\"input\",\"frame\":" + std::to_string(i) + "}").c_str()), "push %d", i);
@@ -289,6 +430,11 @@ int main() {
         net_relay_close();
         net_relay_open("/t");
     }
+
+    // --- the cores' races (CodeRabbit on #13), played step by step: core 1's
+    // calls made from inside core 0's send (between its peek and its drop)
+    // or as core 0 finds no room for a record (past in_line's gate)
+    races();
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

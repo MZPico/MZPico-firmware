@@ -50,13 +50,16 @@ struct NetIn {
 };
 
 // ---- core 1 side ----
-// Ask core 0 to open a socket to <relay host>/<path> and send the queued
-// lines once the WebSocket handshake completes. Any open socket is closed.
-void net_relay_open(const char* path);
+// Ask core 0 to open a socket to <relay host>/<path> and, once the WebSocket
+// handshake completes, send first (the create or join; nullptr: none), then
+// the lines pushed after this call. Any open socket is closed; its lines
+// still queued are dropped. false: first is longer than NET_LINE_MAX - 1
+// (nothing is opened).
+bool net_relay_open(const char* path, const char* first = nullptr);
 void net_relay_close();
-bool net_relay_push(const char* line);       // core 1 -> relay (false: queue full)
+bool net_relay_push(const char* line);       // core 1 -> relay, for the socket of the last open (false: queue full)
 bool net_relay_pop(NetIn* out);              // relay -> core 1 (false: none)
-uint32_t net_relay_lost();                   // inbound records that did not fit since the last open or close
+uint32_t net_relay_lost();                   // inbound records of the last open's socket that did not fit (0 after a close)
 bool net_relay_linked();                     // WiFi up and relay host configured
 bool net_relay_socket_open();                // WebSocket established for the current room
 
@@ -74,14 +77,17 @@ extern const unsigned NET_REQ_MAX;
 // to the socket in one piece or not at all (net_relay_drain).
 constexpr unsigned NET_WS_FRAME_MAX = 8 + NET_LINE_MAX;
 unsigned net_ws_frame(uint8_t* out, unsigned cap, uint8_t op, const char* payload, uint16_t n, uint32_t mask);
-// Core 0: the queued outbound lines, oldest first, each as one frame handed to
-// send. send returns false when the socket has no room for the whole frame
-// now: that line stays queued, the rest behind it, for the next call.
+// Core 0: the socket's first line (net_relay_open), then the queued lines,
+// oldest first, each as one frame handed to send. send returns false when
+// the socket has no room for the whole frame now: that line stays queued,
+// the rest behind it, for the next call. Lines of an older socket are
+// dropped, those of a socket not started yet wait for it.
 void net_relay_drain(bool (*send)(const uint8_t* frame, unsigned len));
 
 #ifdef NET_RELAY_HOST_TEST
 void net_relay_test_feed(const char* line);  // host tests: a text frame as core 0 receives it
 void net_relay_test_mark();                  // host tests: core 0 starting the socket of the last open
+extern void (*net_relay_test_loss_hook)();   // host tests: called as core 0 finds no room for a record
 uint32_t net_relay_ring_used();              // host tests: bytes in the inbound ring
 uint32_t net_relay_ring_head();              // host tests: bytes written to it, all told
 #endif

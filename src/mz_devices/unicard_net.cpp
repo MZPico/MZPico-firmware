@@ -185,11 +185,12 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
             unsigned game = p[0] | (p[1] << 8), build = p[2] | (p[3] << 8);
             hex_encode(p + 7, len, hex);
             snprintf(path, sizeof(path), "/net?game=%u&create=1", game);
-            net_relay_open(path);
+            int n = snprintf(line, sizeof(line), "{\"op\":\"create\",\"game\":%u,\"build\":%u,\"slots\":%u,\"bytes\":%u,\"settings\":\"%s\"}",
+                             game, build, p[4], p[5], hex);
+            // the create goes with the open, never behind the old socket's lines (nor
+            // refused by them); one too long is an error, not a command pending for ever
+            if (n < 0 || n >= (int)sizeof(line) || !net_relay_open(path, line)) return errPARAM;
             lost_seen_ = 0;
-            snprintf(line, sizeof(line), "{\"op\":\"create\",\"game\":%u,\"build\":%u,\"slots\":%u,\"bytes\":%u,\"settings\":\"%s\"}",
-                     game, build, p[4], p[5], hex);
-            send(line);
             pending_cmd_ = cmd; pending_done_ = false; pending_err_ = 0; pending_len_ = 0;
             return -1;
         }
@@ -199,10 +200,9 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
             unsigned game = p[0] | (p[1] << 8), build = p[2] | (p[3] << 8);
             const char* code = reinterpret_cast<const char*>(p + 4);
             snprintf(path, sizeof(path), "/net?game=%u&code=%s", game, code);
-            net_relay_open(path);
+            int n = snprintf(line, sizeof(line), "{\"op\":\"join\",\"game\":%u,\"build\":%u,\"code\":\"%s\"}", game, build, code);
+            if (n < 0 || n >= (int)sizeof(line) || !net_relay_open(path, line)) return errPARAM;
             lost_seen_ = 0;
-            snprintf(line, sizeof(line), "{\"op\":\"join\",\"game\":%u,\"build\":%u,\"code\":\"%s\"}", game, build, code);
-            send(line);
             pending_cmd_ = cmd; pending_done_ = false; pending_err_ = 0; pending_len_ = 0;
             return -1;
         }

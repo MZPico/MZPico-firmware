@@ -27,31 +27,42 @@
 
 // ---------------- SPSC queues ----------------
 
+// Outbound: core 1 pushes (head), core 0 sends and drops (tail); neither ever
+// writes the other's index. Each line carries the open it was pushed under
+// (its socket's generation), so core 0 sends a line only on that socket,
+// drops the lines of a socket gone, and stops at a line of a socket it has
+// not started yet. (Core 1 once cleared the queue at an open with tail =
+// head: racing core 0's drop, tail passed head and the queue read as full.)
+struct OutLine {
+    uint32_t gen;                 // g_open_req when it was pushed
+    char text[NET_LINE_MAX];
+};
 struct LineQueue {
-    char lines[NET_QUEUE_LEN][NET_LINE_MAX];
-    volatile uint32_t head = 0;   // producer
-    volatile uint32_t tail = 0;   // consumer
-    bool push(const char* s) {
+    OutLine lines[NET_QUEUE_LEN];
+    volatile uint32_t head = 0;   // producer (core 1)
+    volatile uint32_t tail = 0;   // consumer (core 0)
+    bool push(uint32_t gen, const char* s) {
         uint32_t h = head, t = tail;
         if (h - t >= NET_QUEUE_LEN) return false;
-        strncpy(lines[h % NET_QUEUE_LEN], s, NET_LINE_MAX - 1);
-        lines[h % NET_QUEUE_LEN][NET_LINE_MAX - 1] = 0;
+        OutLine& l = lines[h % NET_QUEUE_LEN];
+        l.gen = gen;
+        strncpy(l.text, s, NET_LINE_MAX - 1);
+        l.text[NET_LINE_MAX - 1] = 0;
         NET_BARRIER();
         head = h + 1;
         return true;
     }
     // the oldest line, left in the queue (drop() takes it out once it is sent)
-    const char* peek() {
+    const OutLine* peek() {
         uint32_t h = head, t = tail;
         if (h == t) return nullptr;
         NET_BARRIER();
-        return lines[t % NET_QUEUE_LEN];
+        return &lines[t % NET_QUEUE_LEN];
     }
     void drop() {
         NET_BARRIER();
         tail = tail + 1;
     }
-    void clear() { tail = head; }
 };
 
 static_assert((NET_IN_RING & (NET_IN_RING - 1)) == 0, "NET_IN_RING must be a power of two");
@@ -66,10 +77,25 @@ struct InRing {
     uint8_t buf[NET_IN_RING];
     volatile uint32_t head = 0;   // producer (core 0)
     volatile uint32_t tail = 0;   // consumer (core 1)
-    volatile uint32_t lost = 0;   // producer: records that did not fit
-    bool put(uint8_t kind, const uint8_t* p, uint32_t n) {
+    // Producer: the records that did not fit, with the socket they were for:
+    // (generation & 0xffff) << 16 | count, one word so that core 1 never
+    // reads a count with another socket's generation. A loss of an old
+    // socket's record (core 0 past in_line's gate when core 1 opened or
+    // closed) is not the new socket's: once a base taken at the open, it
+    // failed the new room's CREATE or JOIN with error 11.
+    volatile uint32_t lost = 0;
+    bool put(uint8_t kind, const uint8_t* p, uint32_t n, uint32_t gen) {
         uint32_t h = head, t = tail;
-        if (NET_IN_RING - (h - t) < n + 2) { lost = lost + 1; return false; }
+        if (NET_IN_RING - (h - t) < n + 2) {
+#ifdef NET_RELAY_HOST_TEST
+            if (net_relay_test_loss_hook) net_relay_test_loss_hook();
+#endif
+            uint32_t w = lost, g = gen & 0xffff;
+            uint32_t c = (w >> 16) == g ? (w & 0xffff) : 0;
+            if (c < 0xffff) c++;
+            lost = (g << 16) | c;
+            return false;
+        }
         buf[h++ % NET_IN_RING] = kind;
         buf[h++ % NET_IN_RING] = (uint8_t)n;
         for (uint32_t i = 0; i < n; i++) buf[h++ % NET_IN_RING] = p[i];
@@ -95,14 +121,27 @@ struct InRing {
 
 static LineQueue g_out;   // core 1 -> relay
 static InRing g_in;       // relay -> core 1
+#ifdef NET_RELAY_HOST_TEST
+void (*net_relay_test_loss_hook)() = nullptr;
+#endif
 
 // ---------------- shared request flags ----------------
 
 static char g_host[NET_HOST_MAX] = "api.mzpico.com";
 static uint16_t g_port = 80;
-static char g_path[NET_PATH_MAX];
+// An open's path and the new socket's first line (the create or join), in
+// two buffers by the open's parity: core 1 fills the one of open n + 1
+// while core 0 may still read open n's. The first line goes with the open,
+// not through g_out: the queue may still hold the old socket's lines that
+// did not fit, and the request must not wait behind them, nor be refused.
+struct OpenReq {
+    char path[NET_PATH_MAX];
+    char first[NET_LINE_MAX];
+};
+static OpenReq g_req[2];
 static volatile uint32_t g_open_req = 0;    // bumped by core 1 for every open
 static volatile uint32_t g_open_ack = 0;    // core 0's copy
+static bool g_first_due = false;            // core 0: the current socket's first line not sent yet
 static volatile bool g_close_req = false;
 static volatile bool g_socket_open = false;
 
@@ -117,19 +156,23 @@ void net_relay_set_config(const char* host, uint16_t port) {
 // socket cannot bring its state back.
 static uint32_t g_want_mark = 0;
 static bool g_in_synced = true;
-static uint32_t g_lost_base = 0;            // g_in.lost at the last open or close
+static bool g_lost_live = false;            // losses count (an open, no close since)
 
-void net_relay_open(const char* path) {
-    strncpy(g_path, path, sizeof(g_path) - 1);
-    g_path[sizeof(g_path) - 1] = 0;
-    g_out.clear();
+bool net_relay_open(const char* path, const char* first) {
+    if (first && strlen(first) > NET_LINE_MAX - 1) return false;
+    uint32_t gen = g_open_req + 1;
+    OpenReq& r = g_req[gen & 1];
+    strncpy(r.path, path, sizeof(r.path) - 1);
+    r.path[sizeof(r.path) - 1] = 0;
+    strcpy(r.first, first ? first : "");
     g_in.clear();
-    g_lost_base = g_in.lost;
-    g_want_mark = g_open_req + 1;
+    g_want_mark = gen;                      // (also the generation of the lines pushed from now on)
     g_in_synced = false;
+    g_lost_live = true;
     g_close_req = false;                    // (a close still pending: the open resets that socket anyway)
     NET_BARRIER();
-    g_open_req = g_want_mark;
+    g_open_req = gen;
+    return true;
 }
 
 void net_relay_close() {
@@ -137,10 +180,14 @@ void net_relay_close() {
     NET_BARRIER();
     g_in.clear();                           // consumer side: the producer only reads tail
     g_in_synced = false;
-    g_lost_base = g_in.lost;
+    g_lost_live = false;
 }
-bool net_relay_push(const char* line) { return g_out.push(line); }
-uint32_t net_relay_lost() { return g_in.lost - g_lost_base; }
+bool net_relay_push(const char* line) { return g_out.push(g_want_mark, line); }
+uint32_t net_relay_lost() {
+    if (!g_lost_live) return 0;
+    uint32_t w = g_in.lost;
+    return (w >> 16) == (g_want_mark & 0xffff) ? (w & 0xffff) : 0;
+}
 
 // ---------------- the upgrade request ----------------
 
@@ -186,13 +233,37 @@ unsigned net_ws_frame(uint8_t* out, unsigned cap, uint8_t op, const char* payloa
 }
 
 
+// Core 0 takes the open core 1 asked for: the lines of the sockets before
+// it are dropped (they did not fit in time; their socket is gone), and the
+// new socket's first line is due once it is open.
+[[maybe_unused]] static void out_take_open() {
+    g_open_ack = g_open_req;
+    NET_BARRIER();
+    g_first_due = g_req[g_open_ack & 1].first[0] != 0;
+    const OutLine* l;
+    while ((l = g_out.peek()) != nullptr && (int32_t)(l->gen - g_open_ack) < 0) g_out.drop();
+}
+
 void net_relay_drain(bool (*send)(const uint8_t* frame, unsigned len)) {
     static uint8_t f[NET_WS_FRAME_MAX];
-    const char* l;
-    while ((l = g_out.peek()) != nullptr) {
-        unsigned n = net_ws_frame(f, sizeof(f), 0x1, l, (uint16_t)strlen(l), xr());
-        if (n && !send(f, n)) return;            // no room now: this line first, next time
-        g_out.drop();
+    if (g_first_due) {
+        uint32_t gen = g_open_ack;
+        const char* l = g_req[gen & 1].first;
+        unsigned n = net_ws_frame(f, sizeof(f), 0x1, l, (uint16_t)strnlen(l, NET_LINE_MAX - 1), xr());
+        NET_BARRIER();
+        if (g_open_req != gen) return;           // another open since: this socket is gone (and the copy maybe torn)
+        if (n && !send(f, n)) return;            // no room now: first, next time
+        g_first_due = false;
+    }
+    const OutLine* o;
+    while ((o = g_out.peek()) != nullptr) {
+        int32_t d = (int32_t)(o->gen - g_open_ack);
+        if (d > 0) return;                       // a socket not started yet: its lines wait for it
+        if (d == 0) {
+            unsigned n = net_ws_frame(f, sizeof(f), 0x1, o->text, (uint16_t)strlen(o->text), xr());
+            if (n && !send(f, n)) return;        // no room now: this line first, next time
+        }
+        g_out.drop();                            // (a line of a socket gone: dropped unsent)
     }
 }
 
@@ -233,6 +304,7 @@ bool net_relay_pop(NetIn* out) {
 // socket's lines are moot and not stored, so they cannot fill the ring.
 [[maybe_unused]] static void in_line(const char* l) {
     if (g_open_req != g_open_ack || g_close_req) return;   // (and nothing of a socket being closed)
+    uint32_t gen = g_open_ack;
     char op[8], hex[2 * 4 + 1];
     long frame, slot;
     if (json_str(l, "op", op, sizeof(op)) && !strcmp(op, "input") &&
@@ -243,23 +315,23 @@ bool net_relay_pop(NetIn* out) {
         uint8_t n = (uint8_t)hex_decode(hex, r + 6, 4);
         r[0] = (uint8_t)frame; r[1] = (uint8_t)(frame >> 8); r[2] = (uint8_t)(frame >> 16); r[3] = (uint8_t)(frame >> 24);
         r[4] = (uint8_t)slot; r[5] = n;
-        g_in.put(REC_INPUT, r, 6u + n);
+        g_in.put(REC_INPUT, r, 6u + n, gen);
         return;
     }
     uint32_t n = (uint32_t)strlen(l);
     if (n > NET_LINE_MAX - 1) n = NET_LINE_MAX - 1;
-    g_in.put(REC_TEXT, reinterpret_cast<const uint8_t*>(l), n);
+    g_in.put(REC_TEXT, reinterpret_cast<const uint8_t*>(l), n, gen);
 }
 
 // Core 0 starts the socket of open number gen: what follows belongs to it
 [[maybe_unused]] static void in_mark(uint32_t gen) {
     uint8_t r[4] = {(uint8_t)gen, (uint8_t)(gen >> 8), (uint8_t)(gen >> 16), (uint8_t)(gen >> 24)};
-    g_in.put(REC_MARK, r, 4);
+    g_in.put(REC_MARK, r, 4, gen);
 }
 
 #ifdef NET_RELAY_HOST_TEST
 void net_relay_test_feed(const char* line) { in_line(line); }
-void net_relay_test_mark() { g_open_ack = g_open_req; g_close_req = false; in_mark(g_open_ack); }
+void net_relay_test_mark() { out_take_open(); g_close_req = false; in_mark(g_open_ack); }
 uint32_t net_relay_ring_used() { return g_in.head - g_in.tail; }
 uint32_t net_relay_ring_head() { return g_in.head; }
 #endif
@@ -425,7 +497,8 @@ static err_t ws_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
     }
     key[22] = '='; key[23] = '='; key[24] = 0;
     static char req[NET_REQ_MAX + 1];
-    int n = net_ws_request(req, sizeof(req), g_path, g_host, key);
+    // (another open since: a path being rewritten; this socket is reset at the next poll anyway)
+    int n = net_ws_request(req, sizeof(req), g_req[g_open_ack & 1].path, g_host, key);
     if (n < 0) {                      // (cannot happen: req holds the longest; never write a cut request)
         tcp_arg(pcb, nullptr); tcp_recv(pcb, nullptr); tcp_err(pcb, nullptr);
         tcp_abort(pcb);
@@ -475,7 +548,7 @@ static void ws_start() {
 
 void net_relay_poll() {
     if (g_open_req != g_open_ack) {
-        g_open_ack = g_open_req;
+        out_take_open();
         ws_start();
     }
     if (g_close_req) {
@@ -486,6 +559,7 @@ void net_relay_poll() {
             ws_send_frame(0x8, "", 0);
         }
         ws_reset(false);
+        g_first_due = false;          // (its socket is gone)
         cyw43_arch_lwip_end();
     }
     if ((g_ws == Ws::RESOLVING || g_ws == Ws::CONNECTING || g_ws == Ws::HANDSHAKE) &&
@@ -495,7 +569,7 @@ void net_relay_poll() {
         cyw43_arch_lwip_end();
         in_line("{\"op\":\"error\",\"code\":9,\"text\":\"relay timeout\"}");
     }
-    if (g_ws == Ws::OPEN && g_out.head != g_out.tail) {
+    if (g_ws == Ws::OPEN && (g_first_due || g_out.head != g_out.tail)) {
         cyw43_arch_lwip_begin();
         ws_flush_out();
         cyw43_arch_lwip_end();
