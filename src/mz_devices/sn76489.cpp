@@ -45,9 +45,9 @@ SN76489Device::SN76489Device() {
     channelPan[1] = 80;
     channelPan[2] = 50;
     channelPan[3] = 50;
-    masterVolume = 100;
+    masterVolume.store(100, std::memory_order_relaxed);
     for (int i = 0; i < 4; i++) {
-        pan256[i] = (uint16_t)((channelPan[i] * 256) / 100);
+        pan256[i].store((uint16_t)((channelPan[i] * 256) / 100), std::memory_order_relaxed);
     }
     
     writeQueueHead = 0;
@@ -92,10 +92,10 @@ int SN76489Device::readConfig(dictionary *ini) {
     channelPan[1] = level("tone1_pan", 80);
     channelPan[2] = level("tone2_pan", 40);
     channelPan[3] = level("noise_pan", 60);
-    masterVolume = level("volume", 20);
+    masterVolume.store(level("volume", 20), std::memory_order_relaxed);
 
     for (int i = 0; i < 4; i++)
-        pan256[i] = (uint16_t)((channelPan[i] * 256) / 100);
+        pan256[i].store((uint16_t)((channelPan[i] * 256) / 100), std::memory_order_relaxed);
     
     return 0;
 }
@@ -105,10 +105,10 @@ int SN76489Device::readConfig(dictionary *ini) {
 // the old or the new level, never a torn one.
 int SN76489Device::setAudioLevel(uint8_t ctrl, uint8_t value) {
     if (value > 100) value = 100;
-    if (ctrl == 0) { masterVolume = value; return 0; }
+    if (ctrl == 0) { masterVolume.store(value, std::memory_order_relaxed); return 0; }
     if (ctrl > 4) return -1;
     channelPan[ctrl - 1] = value;
-    pan256[ctrl - 1] = (uint16_t)((value * 256) / 100);
+    pan256[ctrl - 1].store((uint16_t)((value * 256) / 100), std::memory_order_relaxed);
     return 0;
 }
 
@@ -229,7 +229,7 @@ void SN76489Device::captureStereoSample(int16_t& left, int16_t& right) {
                 ? volumeTable[toneChannels[i].volume]
                 : -volumeTable[toneChannels[i].volume];
             
-            const int32_t pan = pan256[i];   // once: both outputs, one level
+            const int32_t pan = pan256[i].load(std::memory_order_relaxed);   // once: both outputs, one level
             leftSample += (amplitude * (256 - pan)) >> 8;
             rightSample += (amplitude * pan) >> 8;
         }
@@ -240,7 +240,7 @@ void SN76489Device::captureStereoSample(int16_t& left, int16_t& right) {
             ? volumeTable[noiseChannel.volume]
             : -volumeTable[noiseChannel.volume];
         
-        const int32_t pan = pan256[3];
+        const int32_t pan = pan256[3].load(std::memory_order_relaxed);
         leftSample += (amplitude * (256 - pan)) >> 8;
         rightSample += (amplitude * pan) >> 8;
     }
@@ -251,7 +251,7 @@ void SN76489Device::captureStereoSample(int16_t& left, int16_t& right) {
     if (rightSample < -32768) rightSample = -32768;
     
     // Apply master volume scaling
-    const int32_t master = masterVolume;
+    const int32_t master = masterVolume.load(std::memory_order_relaxed);
     leftSample = (leftSample * master) / 100;
     rightSample = (rightSample * master) / 100;
     

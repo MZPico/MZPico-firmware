@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 #include <stdint.h>
 #include "mz_devices.hpp"
@@ -71,10 +72,11 @@ private:
     uint8_t latchedChannel;         // Currently latched channel (0-3)
     bool latchedIsVolume;           // true=volume, false=frequency
     uint8_t channelPan[4];          // Panning 0-100 for each channel (0=left, 50=center, 100=right)
-    // AUDIOSET writes these on core 1 (single aligned stores); the mixer
-    // reads each once per stereo sample, so left and right use one level
-    volatile uint16_t pan256[4];    // Panning scaled to 0-256 for fast mixing
-    volatile uint8_t masterVolume;  // Master volume 0-100 (default 100)
+    // AUDIOSET writes these on core 1 while the core-0 mixer reads them:
+    // relaxed atomics (plain LDRB/STRH on Cortex-M0+, no barrier), and the
+    // mixer reads each once per stereo sample so both outputs use one level
+    std::atomic<uint16_t> pan256[4];    // Panning scaled to 0-256 for fast mixing
+    std::atomic<uint8_t> masterVolume;  // Master volume 0-100 (default 100)
     
     // Lock-free write queue (core1 → core0)
     volatile uint8_t writeQueue[WRITE_QUEUE_SIZE];
