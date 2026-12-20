@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 #include <stdint.h>
 #include "mz_devices.hpp"
@@ -126,7 +127,7 @@ private:
     ToneTimeline timeline;
     Pit8253Tone tone;
 
-    volatile uint8_t volume;   // AUDIOSET writes these on core 1; the mixer reads each once per sample
+    std::atomic<uint8_t> volume;   // AUDIOSET writes these on core 1; the mixer reads each once per sample (relaxed)
     uint8_t pan;
-    volatile uint16_t pan256;
+    std::atomic<uint16_t> pan256;
 };

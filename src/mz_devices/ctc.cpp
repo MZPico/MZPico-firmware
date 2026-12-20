@@ -56,9 +56,9 @@ CTCDevice::CTCDevice() {
     cursor = 0;
     lastMemTs = 0;
 
-    volume = 20;
+    volume.store(20, std::memory_order_relaxed);
     pan = 50;
-    pan256 = (uint16_t)((pan * 256) / 100);
+    pan256.store((uint16_t)((pan * 256) / 100), std::memory_order_relaxed);
 }
 
 CTCDevice::~CTCDevice() {
@@ -95,10 +95,10 @@ std::pair<std::vector<uint8_t>, std::vector<uint8_t>> CTCDevice::applyBasePort(u
 // reads on core 0 (see SN76489Device::setAudioLevel)
 int CTCDevice::setAudioLevel(uint8_t ctrl, uint8_t value) {
     if (value > 100) value = 100;
-    if (ctrl == 0) { volume = value; return 0; }
+    if (ctrl == 0) { volume.store(value, std::memory_order_relaxed); return 0; }
     if (ctrl != 1) return -1;
     pan = value;
-    pan256 = (uint16_t)((value * 256) / 100);
+    pan256.store((uint16_t)((value * 256) / 100), std::memory_order_relaxed);
     return 0;
 }
 
@@ -110,13 +110,13 @@ int CTCDevice::readConfig(dictionary *ini) {
     int vol = iniparser_getint(ini, (getDevID() + ":volume").c_str(), 20);
     if (vol < 0) vol = 0;
     if (vol > 100) vol = 100;
-    volume = static_cast<uint8_t>(vol);
+    volume.store(static_cast<uint8_t>(vol), std::memory_order_relaxed);
 
     int pan_value = iniparser_getint(ini, (getDevID() + ":pan").c_str(), 50);
     if (pan_value < 0) pan_value = 0;
     if (pan_value > 100) pan_value = 100;
     pan = static_cast<uint8_t>(pan_value);
-    pan256 = (uint16_t)((pan * 256) / 100);
+    pan256.store((uint16_t)((pan * 256) / 100), std::memory_order_relaxed);
 
     return 0;
 }
@@ -403,8 +403,8 @@ void CTCDevice::renderSample(int16_t& left, int16_t& right) {
     // The level is clamped AFTER the volume, so a full-scale swing is not
     // clipped first. volume and pan256 change at run time (AUDIOSET, core
     // 1): each is read once here, so both outputs use the same levels.
-    const int32_t vol = volume;
-    const int32_t pan = pan256;
+    const int32_t vol = volume.load(std::memory_order_relaxed);
+    const int32_t pan = pan256.load(std::memory_order_relaxed);
     int32_t sample = tone.finishSample(CTC_BASE_AMPLITUDE, false);
     sample = (int32_t)(((int64_t)sample * vol) / 100);
     if (sample > 32767) sample = 32767;
