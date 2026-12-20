@@ -15,15 +15,19 @@ All notable changes to the MZPico firmware.
     Pico's unique ID, uptime, free RAM, which `mzpico.ini` is in use, the
     flash:/ and sd:/ sizes and free space, and the SD card's identity from
     its CID register (maker, product, type, revision, serial, date).
-  - **WiFi** (Pico W): network, state, IP and REST port. CR asks for the
-    network name and password; the card leaves its network and joins the
-    new one at once (no reboot), saves both into `[cloud]` of the
+  - **WiFi** (Pico W): network, state, IP and REST port. CR scans and
+    lists the networks heard (strongest first, signal bars, `open` for
+    networks without a password; "Other network..." types a hidden one's
+    name); the password is asked only for a secured one. The card leaves
+    its network and joins the new one at once (no reboot), saves both into `[cloud]` of the
     `mzpico.ini` it booted from (sd:/ or flash:/), and the page waits for
     the outcome (the IP, `Failed`, or `Still connecting`; ESC stops
     waiting). Values with `;`, `#`, quotes or edge blanks are written
     quoted so they read back exactly.
-  - Protocol: new `WIFISET` 0x9C (SSID, password) and `CARDINFO` 0x9D
-    (64-byte record, layout in `src/card_info.hpp`); `WIFISTATUS` appends
+  - Protocol: new `WIFISET` 0x9C (SSID, password), `CARDINFO` 0x9D
+    (64-byte record, layout in `src/card_info.hpp`) and `WIFISCAN` 0x9E
+    (async; then one 36-byte record per network: SSID, RSSI, auth bits,
+    channel); `WIFISTATUS` appends
     the configured SSID after the IP address.
 
 ### Fixed
