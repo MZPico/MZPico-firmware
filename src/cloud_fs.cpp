@@ -391,6 +391,9 @@ static int scan_result_cb(void *env, const cyw43_ev_scan_result_t *r) {
     // a timed-out scan keeps calling back (the driver has no abort)
     if (!g_scan_running) return 0;
     if (!r || !r->ssid_len || r->ssid_len > 32) return 0;   // hidden network
+    // a name with control bytes cannot be sent back: WIFISET parameters
+    // end at the first byte below 0x20
+    for (int k = 0; k < r->ssid_len; k++) if (r->ssid[k] < 0x20) return 0;
     char name[33];
     memcpy(name, r->ssid, r->ssid_len);
     name[r->ssid_len] = 0;
@@ -406,7 +409,8 @@ static int scan_result_cb(void *env, const cyw43_ev_scan_result_t *r) {
     if (g_scan_n < CLOUD_SCAN_MAX) i = g_scan_n++;
     else if (rssi > g_scan[weakest].rssi) i = weakest; // full: replace the weakest
     else return 0;
-    strcpy(g_scan[i].ssid, name);
+    memset(g_scan[i].ssid, 0, sizeof(g_scan[i].ssid));   // NUL-padded: a reused slot keeps no tail
+    memcpy(g_scan[i].ssid, name, r->ssid_len);
     g_scan[i].rssi = rssi;
     g_scan[i].auth = r->auth_mode;
     g_scan[i].channel = (uint8_t)r->channel;
@@ -452,6 +456,9 @@ static void handle_wifi_scan(void) {
         cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
         wifi_state.connect_pending = false;
     }
+    // A timed-out scan may still be running in the driver (it has no
+    // abort): starting another would mix its late results into this one
+    if (cyw43_wifi_scan_active(&cyw43_state)) { scan_finish(CLOUD_ERR_BUSY); return; }
     cyw43_wifi_scan_options_t opts = {};
     if (cyw43_wifi_scan(&cyw43_state, &opts, nullptr, scan_result_cb) != 0) { scan_finish(CLOUD_ERR_BUSY); return; }
     g_scan_running = true;
