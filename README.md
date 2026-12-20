@@ -679,14 +679,15 @@ wifi_ssid=YourWiFiNetworkName
 wifi_password=YourWiFiPassword
 ```
 
-Or set them on the MZ-800: in the file explorer press `F1`, then `W`, and
-enter the network name and password (an empty password is an open
-network; SHIFT types uppercase). The card joins the network at once and
-saves both into the `mzpico.ini` it booted from.
+Or set them on the MZ-800: in the boot menu press `S` (Settings), then
+`W`, and enter the network name and password (an empty password is an
+open network; SHIFT types uppercase). The card joins the network at once
+and saves both into the `mzpico.ini` it booted from. (Settings appears on
+Pico W boards only, and not when a `[menu]` entry already uses `key_s`.)
 
 ### Usage
 
-1. Configure WiFi credentials in `mzpico.ini` as shown above (or from the explorer)
+1. Configure WiFi credentials in `mzpico.ini` as shown above (or in Settings)
 2. Power on your MZ-800 with the MZPico board
 3. MZPico will automatically connect to WiFi on startup
 4. A new storage device **`cloud:/`** becomes available
