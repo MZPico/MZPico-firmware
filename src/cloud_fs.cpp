@@ -239,7 +239,9 @@ static void wifi_state_machine(void) {
             wifi_state.attempt = 0;
             wifi_state.backoff_ms = 1000;
             wifi_state.connect_pending = false;
-            wifi_state.next_attempt_ms = 0;
+            // "due now" as the current time: 0 reads as the future once the
+            // millisecond counter passes 2^31 (~24.9 days) and stalls the retries
+            wifi_state.next_attempt_ms = to_ms_since_boot(get_absolute_time());
             break;
             
         case CloudWifiState::CONNECTING:
@@ -336,11 +338,15 @@ static void handle_credentials_change(void) {
         return;
     }
     cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    // The old address survives the leave (and DHCP's reboot keeps it): the
+    // first link check would then report CONNECTED with the previous
+    // network's IP. With no address the link is up only once DHCP binds.
+    netif_set_addr(&cyw43_state.netif[CYW43_ITF_STA], IP4_ADDR_ANY4, IP4_ADDR_ANY4, IP4_ADDR_ANY4);
     set_state(CloudWifiState::CONNECTING);
     wifi_state.attempt = 0;
     wifi_state.backoff_ms = 1000;
     wifi_state.connect_pending = false;
-    wifi_state.next_attempt_ms = 0;
+    wifi_state.next_attempt_ms = to_ms_since_boot(get_absolute_time());
 }
 
 static void core0_poll_loop(void) {
