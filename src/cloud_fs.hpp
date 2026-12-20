@@ -19,6 +19,15 @@ CloudWifiState cloud_wifi_state(void);
 // The station's IPv4 address, most significant byte first; all zero when
 // not connected (or no WiFi). Callable from either core.
 void cloud_wifi_ip(uint8_t out[4]);
+// The configured SSID (NUL-terminated, at most `n`-1 chars; empty when none
+// or no WiFi). Callable from core 1: a change in progress may tear it.
+void cloud_wifi_ssid(char *out, unsigned n);
+// New credentials at run time (the explorer's WiFi dialog, core 1): copied
+// and handed to core 0, which leaves the current network and connects with
+// them (an empty password = open network). False while the previous change
+// is still being taken over by core 0, or without WiFi.
+bool cloud_wifi_change(const char *ssid, const char *pass);
+constexpr unsigned CLOUD_SSID_MAX = 32, CLOUD_PASS_MAX = 63;   // 802.11 / WPA2 limits
 
 #include <cstddef>
 // Generic cloud access (sinks), used by the unicard device.

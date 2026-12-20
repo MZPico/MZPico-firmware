@@ -37,7 +37,7 @@ enum : uint8_t {
     cmdRTCSETD = 0x60, cmdRTCSETT = 0x61, cmdRTCGETD = 0x62, cmdRTCGETT = 0x63,
     // MZPico extensions (docs/unicard-migration-plan.md)
     cmdX_LISTVOL = 0x90, cmdX_GETCONFIG = 0x92, cmdX_WIFISTATUS = 0x93,
-    cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B,
+    cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B, cmdX_WIFISET = 0x9C,
     // Internal: reported in status byte 1 while streaming a file
     cmdINTGETC = 0xF0, cmdINTPUTC = 0xF1
 };
@@ -118,6 +118,8 @@ private:
     void cmdGetConfig();
     void cmdInfo();
     void cmdSetConfig();
+    FRESULT setConfigKey(const char* sec, const char* key, const char* val, const char* fileval);
+    void cmdWifiSet();
     void cmdCopy();
     FRESULT writeBuffer(const char* path, const uint8_t* data, uint32_t len);
     void mountEmbedded(const std::string& path, bool& handled);

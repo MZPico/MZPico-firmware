@@ -4,6 +4,17 @@ All notable changes to the MZPico firmware.
 
 ## v0.7.0 — unreleased
 
+### Added
+
+- **WiFi setup from the explorer** (Pico W): `W` in the F1 panel asks for
+  the network name and password; the card leaves its network and joins the
+  new one at once (no reboot), saves both into `[cloud]` of the
+  `mzpico.ini` it booted from (sd:/ or flash:/), and the panel waits for the
+  outcome (the IP, `Failed`, or `Still connecting`; ESC stops waiting).
+  Values with `;`, `#`, quotes or edge blanks are written quoted so they
+  read back exactly. Protocol: new `WIFISET` 0x9C (SSID, password);
+  `WIFISTATUS` appends the configured SSID after the IP address.
+
 ### Fixed
 
 - **Pico W: cloud programs failed with "Out of memory" next to a COW RAM
@@ -88,6 +99,11 @@ All notable changes to the MZPico firmware.
   0x9B).
 - Explorer F1 panel: the firmware version (`Firmware: v0.6.1 Deluxe W`).
   The `REV` text gains a ` W` suffix on Pico W builds.
+- Pico W: a `[cloud]` section with `wifi_ssid` and no `wifi_password` joins
+  an open network (before, the card did not try to connect at all).
+- Explorer text fields (rename, new folder, add to menu, WiFi) type
+  lowercase letters, SHIFT for uppercase (before: uppercase only), and
+  scroll when the text is longer than the field.
 - `/api/ramdisk` and `/api/heap` report `loaned`, the COW pool slots lent to
   a cloud download.
 - The relay WebSocket's User-Agent is `MZPico/<version> netq/1` (was

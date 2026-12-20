@@ -3,6 +3,9 @@
 enum class CloudWifiState : uint8_t { INIT = 0, STARTING, CONNECTING, CONNECTED, DISCONNECTED, ERROR, NOT_SUPPORTED };
 inline CloudWifiState cloud_wifi_state(void) { return CloudWifiState::NOT_SUPPORTED; }
 inline void cloud_wifi_ip(uint8_t out[4]) { out[0] = out[1] = out[2] = out[3] = 0; }
+inline void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
+inline bool cloud_wifi_change(const char *, const char *) { return false; }
+constexpr unsigned CLOUD_SSID_MAX = 32, CLOUD_PASS_MAX = 63;
 enum { CLOUD_ERR_NOT_CONNECTED = 1, CLOUD_ERR_TIMEOUT = 2, CLOUD_ERR_FAILED = 3, CLOUD_ERR_TOO_LARGE = 4, CLOUD_ERR_BUSY = 5, CLOUD_ERR_NO_MEMORY = 6, CLOUD_ERR_INVALID = 7 };
 #include <cstddef>
 struct CloudDirSink { void *ctx; void (*add)(void *ctx, const char *name, size_t name_len, bool is_dir, uint32_t size); };

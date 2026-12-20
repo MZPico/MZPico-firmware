@@ -25,6 +25,11 @@ void cloud_wifi_ip(uint8_t out[4]) {
 #endif
 }
 
+#ifndef USE_PICO_W
+void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
+bool cloud_wifi_change(const char *, const char *) { return false; }
+#endif
+
 
 #ifdef USE_PICO_W
 #include <stdio.h>
@@ -104,6 +109,30 @@ void cloud_wifi_set_config(const CloudWifiConfig &cfg) {
     g_cfg.maxRetries = cfg.maxRetries;
 }
 void cloud_wifi_request_reconnect(void) { g_reconnect_requested = true; }
+
+void cloud_wifi_ssid(char *out, unsigned n) {
+    if (!n) return;
+    strncpy(out, g_wifi_ssid, n - 1);
+    out[n - 1] = '\0';
+}
+
+// Credentials changed at run time: core 1 writes the staging strings only
+// while no change is pending (req == ack) and then bumps req; core 0 copies
+// them and sets ack. One writer per word, so no lock is needed.
+static char g_new_ssid[sizeof(g_wifi_ssid)];
+static char g_new_pass[sizeof(g_wifi_pass)];
+static volatile uint32_t g_new_req = 0, g_new_ack = 0;
+
+bool cloud_wifi_change(const char *ssid, const char *pass) {
+    if (g_new_req != g_new_ack) return false;
+    strncpy(g_new_ssid, ssid, sizeof(g_new_ssid) - 1);
+    g_new_ssid[sizeof(g_new_ssid) - 1] = '\0';
+    strncpy(g_new_pass, pass, sizeof(g_new_pass) - 1);
+    g_new_pass[sizeof(g_new_pass) - 1] = '\0';
+    __asm volatile("" ::: "memory");
+    g_new_req = g_new_req + 1;
+    return true;
+}
 
 // WiFi connection state
 static struct {
@@ -290,11 +319,36 @@ static void handle_reconnect_request(void) {
     set_state(CloudWifiState::STARTING);
 }
 
+// Adopt credentials from cloud_wifi_change(). Leaves the current network
+// instead of cyw43_arch_deinit(): lwIP and its sockets stay valid (an
+// abandoned HTTP request or the relay socket then fail by their own
+// timeouts), and the REST server keeps its listening socket.
+static void handle_credentials_change(void) {
+    if (g_new_req == g_new_ack) return;
+    __asm volatile("" ::: "memory");
+    memcpy(g_wifi_ssid, g_new_ssid, sizeof(g_wifi_ssid));
+    memcpy(g_wifi_pass, g_new_pass, sizeof(g_wifi_pass));
+    g_cfg.auth = g_wifi_pass[0] ? DEFAULT_AUTH : CYW43_AUTH_OPEN;
+    __asm volatile("" ::: "memory");
+    g_new_ack = g_new_req;
+    if (!wifi_state.init_done) {          // never started, or gave up (deinit'ed)
+        set_state(CloudWifiState::STARTING);
+        return;
+    }
+    cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    set_state(CloudWifiState::CONNECTING);
+    wifi_state.attempt = 0;
+    wifi_state.backoff_ms = 1000;
+    wifi_state.connect_pending = false;
+    wifi_state.next_attempt_ms = 0;
+}
+
 static void core0_poll_loop(void) {
     while (!shutting_down) {
         // Process audio sources with minimal latency (must be on core0)
         i2s_audio_poll();
         heap_diag_poll();   // low-water mark sample, every 100 ms
+        handle_credentials_change();
         
         if (is_wifi_connecting()) {
             wifi_state_machine();
