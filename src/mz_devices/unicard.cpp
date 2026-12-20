@@ -730,6 +730,15 @@ void UnicardDevice::streamNext() {
 // verbatim (comments, order, other sections). Written to path.tmp and
 // swapped in, so a torn write cannot lose the file. Heap buffers only
 // (core-1 stack is ~2 KB); files above 16 KB are refused.
+// t starts a definition of exactly `key`: the name, optional blanks, '='
+// ("wifi_ssid backup=x" is another key to iniparser)
+static bool key_line(const char* t, const char* key, size_t keylen) {
+    if (strncasecmp(t, key, keylen) != 0) return false;
+    t += keylen;
+    while (*t == ' ' || *t == '\t') t++;
+    return *t == '=';
+}
+
 static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char* key, const char* val) {
     FILINFO fno;
     FRESULT r = f_stat(path, &fno);
@@ -769,14 +778,18 @@ static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char
         if (*t == '[') {
             if (in_sec && !done) emit_kv();             // new key goes before the section's trailing blank lines
             flush_blanks();
+            // the name between the brackets, blanks trimmed as iniparser does
             const char* close = strchr(t, ']');
-            in_sec = close && static_cast<size_t>(close - t - 1) == seclen && strncasecmp(t + 1, sec, seclen) == 0;
+            const char* nb = t + 1;
+            while (close && nb < close && (*nb == ' ' || *nb == '\t')) nb++;
+            const char* ne = close;
+            while (close && ne > nb && (ne[-1] == ' ' || ne[-1] == '\t')) ne--;
+            in_sec = close && static_cast<size_t>(ne - nb) == seclen && strncasecmp(nb, sec, seclen) == 0;
             if (in_sec) seen = true;
             emit(p, len);
         } else if (in_sec && (*t == '\r' || *t == '\n' || *t == 0)) {
             blanks++;
-        } else if (in_sec && strncasecmp(t, key, keylen) == 0 &&
-                   (t[keylen] == '=' || t[keylen] == ' ' || t[keylen] == '\t')) {
+        } else if (in_sec && key_line(t, key, keylen)) {
             // the first definition is replaced (or dropped), later ones are
             // dropped: iniparser uses the LAST one, which would win otherwise
             flush_blanks();
