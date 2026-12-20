@@ -298,6 +298,7 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdX_GETCONFIG: cmdGetConfig(); break;
     case uc::cmdX_SETSORT:   sort_flags_ = buf_[0]; setOk(); break;
     case uc::cmdX_SETCONFIG: cmdSetConfig(); break;
+    case uc::cmdX_WIFISET:   cmdWifiSet(); break;
     case uc::cmdX_COPY:      cmdCopy(); break;
     default:
         if (UnicardNet::isCmd(cmd_)) { netExec(); break; }
@@ -386,10 +387,12 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     case uc::cmdX_WIFISTATUS: {
         // state, then the IPv4 address (4 bytes, zero when not connected);
         // clients that read only the state byte are unaffected
-        uint8_t s[5];
+        // then the configured SSID, NUL-terminated (for the WiFi dialog)
+        uint8_t s[5 + CLOUD_SSID_MAX + 1];
         s[0] = static_cast<uint8_t>(cloud_wifi_state());
         cloud_wifi_ip(s + 1);
-        setOutput(s, sizeof(s), false);
+        cloud_wifi_ssid(reinterpret_cast<char*>(s + 5), CLOUD_SSID_MAX + 1);
+        setOutput(s, static_cast<uint16_t>(5 + strlen(reinterpret_cast<char*>(s + 5)) + 1), false);
         break;
     }
     case uc::cmdX_CLOUDMAX: {
@@ -431,6 +434,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     }
     case uc::cmdX_SETSORT:    beginParams("B"); break;
     case uc::cmdX_SETCONFIG:  beginParams("SSS"); break;
+    case uc::cmdX_WIFISET:    beginParams("SS"); break;
     case uc::cmdX_COPY:       beginParams("SS"); break;
     default:
         if (UnicardNet::isCmd(cmd)) {
@@ -811,7 +815,13 @@ void UnicardDevice::cmdSetConfig() {
     const char* val = key + strlen(key) + 1;
     if (!*sec || !*key || strchr(sec, ']') || strchr(key, '=')) { setError(uc::errBAD_PARAM); return; }
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
-    if (picoConfigPath.empty()) { ffDone(FR_NO_FILE); return; }
+    ffDone(setConfigKey(sec, key, val, val));
+}
+
+// One key of the loaded config: `val` into the in-memory copy GETCONFIG
+// serves, `fileval` (the same value, maybe quoted) into the ini file
+FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char* val, const char* fileval) {
+    if (picoConfigPath.empty()) return FR_NO_FILE;
     auto it = picoConfig.begin();
     for (; it != picoConfig.end(); ++it) if (it->first == sec) break;
     if (it == picoConfig.end()) { picoConfig.emplace_back(sec, SectionConfig()); it = picoConfig.end() - 1; }
@@ -820,7 +830,47 @@ void UnicardDevice::cmdSetConfig() {
     for (; k < kv.size(); ++k) if (kv[k].first == key) break;
     if (*val) { if (k < kv.size()) kv[k].second = val; else kv.emplace_back(key, val); }
     else if (k < kv.size()) kv.erase(kv.begin() + k);
-    ffDone(rewrite_ini(fil_, picoConfigPath.c_str(), sec, key, val));
+    return rewrite_ini(fil_, picoConfigPath.c_str(), sec, key, fileval);
+}
+
+#ifdef USE_PICO_W
+// An ini value as iniparser reads it back: unquoted values end at ';'/'#'
+// and lose surrounding blanks, so such values go in double quotes with '\'
+// escapes (iniparser's parse_quoted_value). out holds 2*len+3.
+static void ini_quote(char* out, const char* v) {
+    size_t n = strlen(v);
+    bool q = n && (v[0] == ' ' || v[n - 1] == ' ');
+    for (const char* p = v; *p; p++) if (strchr(";#\"'\\", *p)) q = true;
+    if (!q) { strcpy(out, v); return; }
+    *out++ = '"';
+    for (const char* p = v; *p; p++) { if (*p == '"' || *p == '\\') *out++ = '\\'; *out++ = *p; }
+    *out++ = '"';
+    *out = 0;
+}
+#endif
+
+// WIFISET ssid password (MZPico extension): connect to another network now
+// and keep it in [cloud] of the loaded ini. Empty password = open network
+// (its key is removed). The live change happens even when saving fails;
+// the result reports the save.
+void UnicardDevice::cmdWifiSet() {
+#ifdef USE_PICO_W
+    const char* ssid = reinterpret_cast<char*>(buf_);
+    const char* pass = ssid + strlen(ssid) + 1;
+    const size_t sl = strlen(ssid), pl = strlen(pass);
+    if (!sl || sl > CLOUD_SSID_MAX || (pl && pl < 8) || pl > CLOUD_PASS_MAX) { setError(uc::errBAD_PARAM); return; }
+    if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
+    if (!cloud_wifi_change(ssid, pass)) { setError(uc::errBUSY); return; }
+    char* q = static_cast<char*>(malloc(2 * CLOUD_PASS_MAX + 3));   // core-1 stack is ~2 KB
+    if (!q) { ffDone(FR_NOT_ENOUGH_CORE); return; }
+    ini_quote(q, ssid);
+    FRESULT r = setConfigKey("cloud", "wifi_ssid", ssid, q);
+    if (r == FR_OK) { ini_quote(q, pass); r = setConfigKey("cloud", "wifi_password", pass, q); }
+    free(q);
+    ffDone(r);
+#else
+    setError(uc::errNOT_IMPLEMENTED);
+#endif
 }
 
 void UnicardDevice::cmdGetConfig() {

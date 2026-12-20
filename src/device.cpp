@@ -509,8 +509,9 @@ void device_main1(void) {
     // Read WiFi credentials from cloud section
     const char *ssid = iniparser_getstring(ini, "cloud:wifi_ssid", "");
     const char *pass = iniparser_getstring(ini, "cloud:wifi_password", "");
-    if (ssid && ssid[0] && pass && pass[0]) {
-        CloudWifiConfig wifi_cfg{ssid, pass, CYW43_AUTH_WPA2_AES_PSK, 5};
+    if (ssid && ssid[0]) {            // no password = an open network
+        if (!pass) pass = "";
+        CloudWifiConfig wifi_cfg{ssid, pass, static_cast<uint32_t>(pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN), 5};
         cloud_wifi_set_config(wifi_cfg);
     }
     // Multiplayer relay (ws://<host>:<port>/net, plain HTTP: the MZPico speaks no TLS)
