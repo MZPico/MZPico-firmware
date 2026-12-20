@@ -1,3 +1,4 @@
+#include <strings.h>
 #include "mz_devices.hpp"
 #include "device.hpp"
 
@@ -36,9 +37,10 @@ void MZDevice::initializePortMappings(const std::vector<uint8_t>& readPorts,
     }
 }
 
-MZDevice* MZDeviceManager::find(const std::string& devID) {
+MZDevice* MZDeviceManager::findRunning(const char* devID) {
     for (uint8_t i = 0; i < deviceCount; i++)
-        if (devices[i]->getDevID() == devID) return devices[i];
+        if (devices[i]->isEnabled() && strcasecmp(devices[i]->getDevID().c_str(), devID) == 0)
+            return devices[i];
     return nullptr;
 }
 

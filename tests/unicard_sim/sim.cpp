@@ -341,14 +341,21 @@ int main() {
             std::vector<uint8_t> getReadPorts() const override { return {}; } std::vector<uint8_t> getWritePorts() const override { return {}; }
             int readConfig(dictionary*) override { return 0; } int flush() override { return 0; }
             int setAudioLevel(uint8_t c, uint8_t v) override { if (c > 4) return -1; ctrl = c; value = v; return 0; }
+            void devID_set(const char* id) { devID = id; }
         };
         static FakeSnd snd;
-        MZDeviceManager::finder = [](const std::string& id) -> MZDevice* { return id == "psg" ? &snd : nullptr; };
+        snd.devID_set("psg");
+        MZDeviceManager::candidate = &snd;
         cmd(uc::cmdX_AUDIOSET); wstr("psg"); wr(2); wr(75); st_is(0x00, uc::cmdX_AUDIOSET, 0x00, 0x00, "AUDIOSET psg");
         CHECK(snd.ctrl == 2 && snd.value == 75, "AUDIOSET reached the device (%d %d)", snd.ctrl, snd.value);
         cmd(uc::cmdX_AUDIOSET); wstr("psg"); wr(9); wr(10); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "AUDIOSET unknown control"); }
         cmd(uc::cmdX_AUDIOSET); wstr("ctc"); wr(0); wr(10); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errNO_FILE, "AUDIOSET no such device"); }
-        MZDeviceManager::finder = nullptr;
+        // iniparser lowercases section names: [PSG] in the ini is devID psg
+        cmd(uc::cmdX_AUDIOSET); wstr("PSG"); wr(0); wr(40); st_is(0x00, uc::cmdX_AUDIOSET, 0x00, 0x00, "AUDIOSET section name case-insensitive");
+        CHECK(snd.ctrl == 0 && snd.value == 40, "AUDIOSET PSG reached psg (%d %d)", snd.ctrl, snd.value);
+        snd.Disable();                  // enabled=false, other board, or skipped for RAM
+        cmd(uc::cmdX_AUDIOSET); wstr("psg"); wr(0); wr(10); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errNO_FILE, "AUDIOSET disabled device -> no device"); }
+        MZDeviceManager::candidate = nullptr;
     }
 
     // --- 13. RESET closes everything and returns to the root

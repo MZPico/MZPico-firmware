@@ -114,7 +114,10 @@ public:
     }
 
     static MZDevice* createDevice(const std::string& devType, const std::string& id);
-    static MZDevice* find(const std::string& devID);   // a created device by ini section name, or nullptr
+    // A RUNNING device by ini section name (case-insensitive, as iniparser
+    // lowercases section names), or nullptr - devices that are disabled,
+    // unsupported on this board or skipped for lack of RAM do not count
+    static MZDevice* findRunning(const char* devID);
     static void flushAll();
     static void softResetAll();
     static int disableDevice(MZDevice* dev);
