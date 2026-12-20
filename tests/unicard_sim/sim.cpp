@@ -217,6 +217,17 @@ int main() {
     CHECK(slurp() == "; header\r\n[menu]\r\nkey_b=Basic2|@basic\r\n\r\n[fdc]\r\nimage_disk1=x\r\n", "ini after delete: '%s'", slurp().c_str());
     cmd(uc::cmdX_SETCONFIG); wstr("explorer"); wstr("start"); wstr("sd:/games"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG new section");
     CHECK(slurp().find("[explorer]\r\nstart=sd:/games\r\n") != std::string::npos, "ini new section: '%s'", slurp().c_str());
+    // duplicates: iniparser reads the LAST definition, so all later ones go
+    writefile(root + "/mzpico.ini", "[cloud]\r\nwifi_password=a\r\nwifi_password=b\r\n");
+    cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_password"); wr(0x0D); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG delete with a duplicate");
+    CHECK(slurp() == "[cloud]\r\n", "every definition deleted: '%s'", slurp().c_str());
+    writefile(root + "/mzpico.ini", "[cloud]\r\nwifi_ssid=a\r\nnet_port=80\r\nwifi_ssid=b\r\n");
+    cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_ssid"); wstr("c"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG replace with a duplicate");
+    CHECK(slurp() == "[cloud]\r\nwifi_ssid=c\r\nnet_port=80\r\n", "one definition left: '%s'", slurp().c_str());
+    // a last line without its newline: the appended key gets its own line
+    writefile(root + "/mzpico.ini", "[cloud]\r\nnet_port=80");
+    cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_password"); wstr("password1"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG append after an unterminated line");
+    CHECK(slurp() == "[cloud]\r\nnet_port=80\r\nwifi_password=password1\r\n", "own line: '%s'", slurp().c_str());
     cmd(uc::cmdX_SETCONFIG); wstr("menu"); wstr("key_b"); wstr("Basic|@basic");   // restore for the tests below
 
     // --- COPY: local synchronous copy; cloud source refused without WiFi

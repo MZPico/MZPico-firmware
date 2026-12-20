@@ -755,7 +755,10 @@ static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char
     auto emit = [&](const char* p, size_t n) { if (o + n <= cap) { memcpy(out + o, p, n); o += n; } else ovf = true; };
     auto flush_blanks = [&]() { while (blanks) { emit("\r\n", 2); blanks--; } };
     auto emit_kv = [&]() {
-        if (vallen) { emit(key, keylen); emit("=", 1); emit(val, vallen); emit("\r\n", 2); }
+        if (vallen) {
+            if (o && out[o - 1] != '\n') emit("\r\n", 2);   // a last line without its newline
+            emit(key, keylen); emit("=", 1); emit(val, vallen); emit("\r\n", 2);
+        }
         done = true;
     };
     for (char* p = in; *p; ) {
@@ -772,10 +775,12 @@ static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char
             emit(p, len);
         } else if (in_sec && (*t == '\r' || *t == '\n' || *t == 0)) {
             blanks++;
-        } else if (in_sec && !done && strncasecmp(t, key, keylen) == 0 &&
+        } else if (in_sec && strncasecmp(t, key, keylen) == 0 &&
                    (t[keylen] == '=' || t[keylen] == ' ' || t[keylen] == '\t')) {
+            // the first definition is replaced (or dropped), later ones are
+            // dropped: iniparser uses the LAST one, which would win otherwise
             flush_blanks();
-            emit_kv();                                  // replace (or drop) the existing line
+            if (!done) emit_kv();
         } else {
             flush_blanks();
             emit(p, len);
