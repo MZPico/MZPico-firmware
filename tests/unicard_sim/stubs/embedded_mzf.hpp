@@ -10,5 +10,6 @@ static const uint8_t mzf_menu[128 + 300] = {
     // rest of header zero-filled by the initializer
 };
 static const uint8_t mzf_explorer[] = {0x01, 'E', 'X', 'P'};
+static const uint8_t mzf_setup[] = {0x01, 'S', 'E', 'T'};
 // The real 42 KB BASIC image: the loader-sequence test streams it in full
 #include "../../../src/mzf_basic.hpp"
