@@ -96,6 +96,18 @@ int SN76489Device::readConfig(dictionary *ini) {
     return 0;
 }
 
+// Core 1 (unicard AUDIOSET): single aligned stores of fields that
+// captureStereoSample reads every sample on core 0 - a sample mixes either
+// the old or the new level, never a torn one.
+int SN76489Device::setAudioLevel(uint8_t ctrl, uint8_t value) {
+    if (value > 100) value = 100;
+    if (ctrl == 0) { masterVolume = value; return 0; }
+    if (ctrl > 4) return -1;
+    channelPan[ctrl - 1] = value;
+    pan256[ctrl - 1] = (uint16_t)((value * 256) / 100);
+    return 0;
+}
+
 int SN76489Device::flush() {
     return 0;
 }

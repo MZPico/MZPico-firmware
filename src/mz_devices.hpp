@@ -74,6 +74,12 @@ public:
     // absent (it never registers port listeners, so it cannot consume a
     // listener slot on a shared port either).
     virtual bool supportedOnBoard() const { return true; }
+    // Settings Sound page (unicard AUDIOSET 0xB0): change a level while the
+    // card runs. ctrl 0 = volume, 1.. = pan (device-defined order), value
+    // 0-100. Returns 0, or -1 when the device has no such control. Called on
+    // core 1 outside the bus hot path; implementations store plain aligned
+    // fields that the core-0 mixer reads (no locks in the audio path).
+    virtual int setAudioLevel(uint8_t ctrl, uint8_t value) { (void)ctrl; (void)value; return -1; }
 
     const ReadPortMapping* getReadMappings() const { return readMappings; }
     const WritePortMapping* getWriteMappings() const { return writeMappings; }
@@ -108,6 +114,7 @@ public:
     }
 
     static MZDevice* createDevice(const std::string& devType, const std::string& id);
+    static MZDevice* find(const std::string& devID);   // a created device by ini section name, or nullptr
     static void flushAll();
     static void softResetAll();
     static int disableDevice(MZDevice* dev);

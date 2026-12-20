@@ -63,6 +63,8 @@ public:
 
     void processWrites() override;
     void renderSample(int16_t& left, int16_t& right) override;
+    // ctrl 0 volume, 1 pan
+    int setAudioLevel(uint8_t ctrl, uint8_t value) override;
 
 private:
     // a is 0xD0-0xD7 (I/O port) or 0x04-0x08 (memory E00x low byte);
