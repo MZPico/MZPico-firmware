@@ -484,7 +484,12 @@ void UnicardDevice::cmdRev() {
 #else
     const char* board = "Frugal";
 #endif
-    int n = snprintf(reinterpret_cast<char*>(buf_), PARAM_BUFFER_SIZE, "MZPico %s %s", ver, board);
+#ifdef USE_PICO_W
+    const char* w = " W";
+#else
+    const char* w = "";
+#endif
+    int n = snprintf(reinterpret_cast<char*>(buf_), PARAM_BUFFER_SIZE, "MZPico %s %s%s", ver, board, w);
     setOutput(buf_, static_cast<uint16_t>(n + 1), true); // + terminator -> 0x0D on output
 }
 
