@@ -54,6 +54,13 @@ All notable changes to the MZPico firmware.
   command takes the rest.
 - The WebSocket upgrade request is sized for the longest path, host and
   User-Agent; one that would not fit is refused, never sent cut.
+- Two races between the card's cores at NETCREATE or NETJOIN, while the
+  old socket was still sending or receiving: the create or join line could
+  be lost (or go out on the old socket), leaving the command pending for
+  ever, and the outbound queue could read as full from then on; and a line
+  the old socket lost could fail the new room with error 11. Each queued
+  line now belongs to its socket, the create or join goes with the open,
+  and only the current socket's losses count.
 
 ### Changed
 
