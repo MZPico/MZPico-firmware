@@ -23,6 +23,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+extern const char mzpico_default_ini[];   // the default mzpico.ini text
 void create_fatfs_disk();
 bool mount_fatfs_disk();
 bool fatfs_is_mounted();

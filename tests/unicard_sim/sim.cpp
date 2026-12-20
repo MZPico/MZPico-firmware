@@ -3,6 +3,7 @@
 // checks every status byte and data byte against the protocol as documented
 // in mz800emu's unimgr.c (see docs/unicard-migration-plan.md).
 #include "unicard.hpp"
+#include "card_info.hpp"
 #include "device.hpp"
 #include "file.hpp"
 #include "config.hpp"
@@ -272,7 +273,11 @@ int main() {
     cmd(uc::cmdX_WIFISET); wstr("Net"); wstr("password1"); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errNOT_IMPLEMENTED, "WIFISET without W"); }
 
     // --- 12e. CARDINFO: fixed 64-byte record, layout version 1
-    cmd(uc::cmdX_CARDINFO); { uint8_t s[4]; st4(s); CHECK(!(s[0] & 0x80) && s[2] == 64, "CARDINFO 64 bytes (%d)", s[2]); uint8_t b[64]; for (int i = 0; i < 64; i++) b[i] = rd(); CHECK(b[0] == 1 && b[3] == 1, "CARDINFO layout 1, ini on sd"); }
+    cmd(uc::cmdX_CARDINFO); { uint8_t s[4]; st4(s); CHECK(!(s[0] & 0x80) && s[2] == 64, "CARDINFO 64 bytes (%d)", s[2]); uint8_t b[64]; for (int i = 0; i < 64; i++) b[i] = rd(); CHECK(b[0] == 2 && b[3] == 1, "CARDINFO layout 2, ini on sd"); }
+    // --- 12f. RESTART flushes and reboots (stubbed); INIDEFAULT takes a volume
+    cmd(uc::cmdX_RESTART); st_is(0x00, uc::cmdX_RESTART, 0x00, 0x00, "RESTART answered"); CHECK(g_restarts == 1, "RESTART reached card_restart");
+    cmd(uc::cmdX_INIDEFAULT); wstr("sd:"); st_is(0x00, uc::cmdX_INIDEFAULT, 0x00, 0x00, "INIDEFAULT sd:");
+    cmd(uc::cmdX_INIDEFAULT); wstr("cloud:"); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errFATFS, "INIDEFAULT refuses other volumes"); }
 
     // --- 13. RESET closes everything and returns to the root
     cmd(uc::cmdCHDIR); wstr("games"); cmd(uc::cmdOPEN); wr(FA_READ); wstr("a.dsk"); cmd(uc::cmdRESET);
