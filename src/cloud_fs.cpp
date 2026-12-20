@@ -162,7 +162,13 @@ static bool wifi_init_hardware(void) {
     return true;
 }
 
+static bool g_scan_running = false;   // a WiFi scan owns the radio (handle_wifi_scan)
+
 static void wifi_start_connection_attempt(void) {
+    // No join while a scan runs: a join can abort the scan in the CYW43
+    // firmware, and the driver then never reports it finished
+    if (g_scan_running) return;
+
     // Backoff still running: do nothing this iteration. Signed diff so the
     // comparison survives to_ms_since_boot() wraparound.
     if ((int32_t)(to_ms_since_boot(get_absolute_time()) - wifi_state.next_attempt_ms) < 0) {
@@ -359,7 +365,6 @@ static CloudScanResult g_scan[CLOUD_SCAN_MAX];
 static int g_scan_n = 0;
 static volatile bool g_scan_req = false;
 static volatile bool g_scan_busy = false;
-static bool g_scan_running = false;
 static uint32_t g_scan_start_ms = 0;
 static CloudCompleteFn g_scan_done = nullptr;
 static void *g_scan_ctx = nullptr;
@@ -383,6 +388,8 @@ int cloud_wifi_scan_results(const CloudScanResult **out) {
 // One access point heard (runs inside cyw43_arch_poll on core 0)
 static int scan_result_cb(void *env, const cyw43_ev_scan_result_t *r) {
     (void)env;
+    // a timed-out scan keeps calling back (the driver has no abort)
+    if (!g_scan_running) return 0;
     if (!r || !r->ssid_len || r->ssid_len > 32) return 0;   // hidden network
     char name[33];
     memcpy(name, r->ssid, r->ssid_len);
@@ -438,6 +445,13 @@ static void handle_wifi_scan(void) {
     // WiFi given up (deinit'ed) or never started: the radio has to be up
     // to scan. cyw43_arch_init blocks core 0 for ~1 s (audio stutters).
     if (!wifi_state.init_done && !wifi_init_hardware()) { scan_finish(CLOUD_ERR_NOT_CONNECTED); return; }
+    // A join in progress (typically retrying a wrong or absent network at
+    // first setup) is given up: the user is about to pick a network, and
+    // joining during the scan can abort it. Attempts resume afterwards.
+    if (wifi_state.connect_pending) {
+        cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+        wifi_state.connect_pending = false;
+    }
     cyw43_wifi_scan_options_t opts = {};
     if (cyw43_wifi_scan(&cyw43_state, &opts, nullptr, scan_result_cb) != 0) { scan_finish(CLOUD_ERR_BUSY); return; }
     g_scan_running = true;
