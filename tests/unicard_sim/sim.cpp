@@ -275,7 +275,9 @@ int main() {
     // --- 12e. CARDINFO: fixed 64-byte record, layout version 1
     cmd(uc::cmdX_CARDINFO); { uint8_t s[4]; st4(s); CHECK(!(s[0] & 0x80) && s[2] == 64, "CARDINFO 64 bytes (%d)", s[2]); uint8_t b[64]; for (int i = 0; i < 64; i++) b[i] = rd(); CHECK(b[0] == 2 && b[3] == 1, "CARDINFO layout 2, ini on sd"); }
     // --- 12f. RESTART flushes and reboots (stubbed); INIDEFAULT takes a volume
-    cmd(uc::cmdX_RESTART); st_is(0x00, uc::cmdX_RESTART, 0x00, 0x00, "RESTART answered"); CHECK(g_restarts == 1, "RESTART reached card_restart");
+    cmd(uc::cmdX_RESTART); CHECK(g_restarts == 0, "RESTART waits for its status read");
+    st_is(0x00, uc::cmdX_RESTART, 0x00, 0x00, "RESTART answered"); CHECK(g_restarts == 1, "RESTART starts after the 4th status byte");
+    cmd(uc::cmdX_RESTART); cmd(uc::cmdSTSR); st(); st(); cmd(uc::cmdX_INFO); CHECK(g_restarts == 1, "another command cancels an unread RESTART");
     cmd(uc::cmdX_INIDEFAULT); wstr("sd:"); st_is(0x00, uc::cmdX_INIDEFAULT, 0x00, 0x00, "INIDEFAULT sd:");
     cmd(uc::cmdX_INIDEFAULT); wstr("cloud:"); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errFATFS, "INIDEFAULT refuses other volumes"); }
 
