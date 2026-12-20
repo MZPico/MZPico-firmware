@@ -224,6 +224,10 @@ int main() {
     writefile(root + "/mzpico.ini", "[cloud]\r\nwifi_ssid=a\r\nnet_port=80\r\nwifi_ssid=b\r\n");
     cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_ssid"); wstr("c"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG replace with a duplicate");
     CHECK(slurp() == "[cloud]\r\nwifi_ssid=c\r\nnet_port=80\r\n", "one definition left: '%s'", slurp().c_str());
+    // only exact keys go (a longer name is another key); [ cloud ] is cloud
+    writefile(root + "/mzpico.ini", "[ cloud ]\r\nwifi_ssid=old\r\nwifi_ssid backup=keep\r\nwifi_ssid = dup\r\n");
+    cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_ssid"); wstr("new"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG exact key, blank-padded section");
+    CHECK(slurp() == "[ cloud ]\r\nwifi_ssid=new\r\nwifi_ssid backup=keep\r\n", "exact key only: '%s'", slurp().c_str());
     // a last line without its newline: the appended key gets its own line
     writefile(root + "/mzpico.ini", "[cloud]\r\nnet_port=80");
     cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_password"); wstr("password1"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG append after an unterminated line");
