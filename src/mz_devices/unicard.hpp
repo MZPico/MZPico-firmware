@@ -204,6 +204,7 @@ private:
     uint8_t loan_n_ = 0;
     uint8_t heap_segs_ = 0;
     bool segmented_ = false;
+    bool abandoned_ = false;           // a reset ended the session of the async transfer
     std::string copy_dst_;             // COPY from cloud: written when the download lands
 
     uint8_t rtc_day_ = 1, rtc_month_ = 1, rtc_year_ = 0, rtc_h_ = 0, rtc_m_ = 0, rtc_s_ = 0;

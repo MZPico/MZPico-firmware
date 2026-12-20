@@ -32,7 +32,35 @@ static uint32_t g_cow_relearn_fails = 0;   // REST relearn requests that could n
 
 bool cow_loan(uint8_t** seg, uint32_t n) {
     CowDisk* d = CowDisk::card();
+    if (d) d->reapAbandoned();
     return d && d->store.ready() && d->store.lend(seg, n);
+}
+
+bool cow_abandon_loan(uint8_t* const* seg, uint32_t n, const volatile bool* done) {
+    CowDisk* d = CowDisk::card();
+    return d && d->abandonLoan(seg, n, done);
+}
+
+void cow_reap_abandoned(void) {
+    if (CowDisk::card()) CowDisk::card()->reapAbandoned();
+}
+
+bool CowDisk::abandonLoan(uint8_t* const* seg, uint32_t n, const volatile bool* done) {
+    reapAbandoned();
+    if (ab_n_ || !n || n > AB_MAX || !done) return false;
+    for (uint32_t i = 0; i < n; i++) ab_seg_[i] = seg[i];
+    ab_done_ = done;
+    __asm volatile("" ::: "memory");
+    ab_n_ = n;
+    return true;
+}
+
+RAM_FUNC void CowDisk::reapAbandoned() {
+    if (!ab_n_ || !*ab_done_) return;
+    __asm volatile("" ::: "memory");   // core 0 is done with the memory
+    store.giveBack(ab_seg_, ab_n_);
+    ab_n_ = 0;
+    ab_done_ = nullptr;
 }
 
 void cow_unloan(uint8_t* const* seg, uint32_t n) {
@@ -207,6 +235,7 @@ void CowDisk::softReset() {
 // session record), or write-backs that the map does not hold yet and a
 // burst that has gone quiet (learn_sync_ms) - at most one persist per burst
 RAM_FUNC void CowDisk::touchSlow() {
+    if (ab_n_) reapAbandoned();
     if (persist_due_ || image.syncDue(store, time_us_64(), sync_quiet_us_)) persist();
 }
 

@@ -284,9 +284,9 @@ public:
             pinned_[s] = 1;
             diff_[s] = 0;
             seg[k] = &pool_[(uint32_t)s << COW_BLOCK_SHIFT];
+            loaned_++;                  // per slot: a rollback undoes only its own
         }
         if (k < n) { giveBack(seg, k); return false; }
-        loaned_ += n;
         stats.used = used_;
         if (stats.used > stats.peak) stats.peak = stats.used;
         return true;

@@ -409,7 +409,17 @@ static void test_loan() {
     cow.clear(true);                    // a relearn's clear keeps the loan
     CHECK(cow.loanedCount() == 13 && cow.stats.used == 13);
     for (uint32_t k = 0; k < 13; k++) CHECK(seg[k][0] == 0xA5 && seg[k][COW_BLOCK - 1] == 0xA5);
+    // A second, failing loan rolls back only its own slots (clear(true)
+    // freed the 3 changed blocks: it takes those, then gives them back)
+    uint8_t* seg2[8];
+    CHECK(!cow.lend(seg2, 4));
+    CHECK(cow.loanedCount() == 13 && cow.stats.used == 13);
     cow.giveBack(seg, 13);
+    CHECK(cow.stats.used == 0 && cow.loanedCount() == 0);
+    // ... and with some free: a partial take is undone, the count exact
+    CHECK(cow.lend(seg, 10));
+    CHECK(!cow.lend(seg2, 7) && cow.loanedCount() == 10 && cow.stats.used == 10);
+    cow.giveBack(seg, 10);
     CHECK(cow.stats.used == 0 && cow.loanedCount() == 0);
     cow.giveBack(seg, 13);              // twice: ignored
     CHECK(cow.stats.used == 0);

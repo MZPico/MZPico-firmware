@@ -128,6 +128,16 @@ void UnicardDevice::softReset() {
     // it (the fresh session sees "busy" until it completes)
     net_.reset();
     if (phase_ == Phase::ASYNC && async_kind_ == AsyncKind::NET) { phase_ = Phase::DONE; async_kind_ = AsyncKind::NONE; }
+    if (phase_ == Phase::ASYNC && !abandoned_) {
+        // A cloud listing/download of the ended session: discarded when it
+        // lands (finishAsync). Its pool loan goes to the RAM disk, which
+        // takes it back itself - the next program may never touch us
+        abandoned_ = true;
+        copy_dst_.clear();
+#ifdef USE_PICO_W
+        if (loan_n_ && cow_abandon_loan(loan_seg_ + heap_segs_, loan_n_, &async_done_)) loan_n_ = 0;
+#endif
+    }
     if (phase_ != Phase::ASYNC) {
         closeFile();
         closeDir();
@@ -388,7 +398,8 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         uint8_t o[4] = {0, 0, 0, 0};
 #ifdef USE_PICO_W
         uint32_t cap = 0;
-        if (!cloud_buf_ && !loan_n_) {
+        if (!cloud_buf_ && !loan_n_ && phase_ != Phase::ASYNC &&
+            cloud_wifi_state() == CloudWifiState::CONNECTED) {
             uint8_t* b = allocCloudBuf(&cap);
             if (b) free(b); else cap = 0;
             // topped up with lendable pool slots, as allocCloudTarget() does
@@ -1079,6 +1090,17 @@ void UnicardDevice::finishAsync() {
     __asm volatile("" ::: "memory");
     int result = async_result_;
     phase_ = Phase::DONE;
+    if (abandoned_) {                 // its session was reset: nobody waits for it
+        abandoned_ = false;
+#ifdef USE_PICO_W
+        cow_reap_abandoned();         // before async_done_ can be reused
+#endif
+        if (async_kind_ == AsyncKind::DIR) freeSorted();
+        else releaseCloudBuf();
+        copy_dst_.clear();
+        async_kind_ = AsyncKind::NONE;
+        return;
+    }
     if (result) {
         if (async_kind_ == AsyncKind::DIR) freeSorted();
         else releaseCloudBuf();
@@ -1087,6 +1109,7 @@ void UnicardDevice::finishAsync() {
         if (async_kind_ == AsyncKind::FILE && result == CLOUD_ERR_TOO_LARGE &&
             file_sink_.capacity < CLOUD_FILE_MAX)
             result = CLOUD_ERR_NO_MEMORY;
+        copy_dst_.clear();            // a failed COPY must not hijack the next OPEN
         async_kind_ = AsyncKind::NONE;
         ff_res_ = static_cast<FRESULT>(result);
         setError(uc::errCLOUD);
