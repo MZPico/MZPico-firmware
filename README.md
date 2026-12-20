@@ -682,7 +682,13 @@ wifi_password=YourWiFiPassword
 Or set them on the MZ-800: in the boot menu press `S` (Settings), pick
 the WiFi page, press `CR`, pick the network from the scan list and enter
 its password (SHIFT types uppercase); a hidden network is not listed:
-choose "Other network..." and type its name. The card joins the network at once
+choose "Other network..." and type its name.
+
+Settings also has a **Config** page: it shows which `mzpico.ini` is in
+use, copies it between sd:/ and flash:/ (the old copy kept as
+`mzpico.bak`), restores the backup or the default settings, and
+restarts the card so a changed `mzpico.ini` takes effect without a power
+cycle. The card joins the network at once
 and saves both into the `mzpico.ini` it booted from. (The WiFi page appears on
 Pico W boards only; Settings is not shown when a `[menu]` entry already
 uses `key_s`.)
