@@ -25,6 +25,18 @@ All notable changes to the MZPico firmware.
     reboots, reads `mzpico.ini` again, and the Z80 reloads the boot menu
     after ~2 s without a power cycle (if the screen freezes, RESET
     recovers: the card is up by then).
+  - **Options** (every board): every `mzpico.ini` setting. CR enters the
+    page; the sections of the loaded ini are listed (switched-off, unknown
+    and other-board ones marked), CR opens one: the keys its type knows,
+    each with its value or (dimmed) its default, the whole value and a
+    one-line description of the selected key, then any keys the catalog
+    does not know (raw). CR edits by type: on/off toggles, a choice steps
+    to the next value (`auto` = the key omitted), numbers and ports are
+    range-checked, text and paths are typed; DEL resets a key to its
+    default (deletes it). "Add a key..." adds a raw one, "Add a
+    section..." adds a device (`fdc2` for a second floppy controller) or
+    [cloud]; DEL on a section removes it, with the comment block right
+    above it. Nothing takes effect before "Restart the card".
   - **WiFi** (Pico W): network, state, IP and REST port. CR scans and
     lists the networks heard (strongest first, signal bars, `open` for
     networks without a password; "Other network..." types a hidden one's
@@ -40,7 +52,13 @@ All notable changes to the MZPico firmware.
     channel); `WIFISTATUS` appends
     the configured SSID after the IP address; `RESTART` 0x91 and
     `INIDEFAULT` 0x94 (volume) for the Config page, whose file presence
-    comes in `CARDINFO` layout 2 (offset 54).
+    comes in `CARDINFO` layout 2 (offset 54); `INI` 0x9F (mode byte +
+    string; 112-byte records) for the Options page: 0 = the section types
+    usable on this board, 1 = the catalog keys of a type (type, range,
+    default, choices, description; `src/ini_catalog.cpp`), 2 = the
+    sections of the loaded ini, 3 = the keys of one section, parsed on the
+    card as iniparser reads them. `SETCONFIG` with key `*` and no value
+    removes a whole section.
 
 ### Fixed
 

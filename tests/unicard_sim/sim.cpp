@@ -229,6 +229,12 @@ int main() {
     writefile(root + "/mzpico.ini", "[ cloud ]\r\nwifi_ssid=old\r\nwifi_ssid backup=keep\r\nwifi_ssid = dup\r\n");
     cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_ssid"); wstr("new"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG exact key, blank-padded section");
     CHECK(slurp() == "[ cloud ]\r\nwifi_ssid=new\r\nwifi_ssid backup=keep\r\n", "exact key only: '%s'", slurp().c_str());
+    // key "*" without a value removes the whole section, with the comment block above it
+    writefile(root + "/mzpico.ini", "; top\r\n[menu]\r\nkey_b=x\r\n\r\n; SRAM card\r\n[sramdisk]\r\nimage=@menu\r\n; end note\r\n\r\n; Floppy\r\n[fdc]\r\nimage_disk1=a\r\n");
+    cmd(uc::cmdX_SETCONFIG); wstr("sramdisk"); wstr("*"); wr(0x0D); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG delete section");
+    CHECK(slurp() == "; top\r\n[menu]\r\nkey_b=x\r\n\r\n; end note\r\n\r\n; Floppy\r\n[fdc]\r\nimage_disk1=a\r\n", "section deleted: '%s'", slurp().c_str());
+    cmd(uc::cmdX_SETCONFIG); wstr("fdc"); wstr("*"); wr(0x0D); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG delete last section");
+    CHECK(slurp() == "; top\r\n[menu]\r\nkey_b=x\r\n\r\n; end note\r\n\r\n", "last section deleted: '%s'", slurp().c_str());
     // a last line without its newline: the appended key gets its own line
     writefile(root + "/mzpico.ini", "[cloud]\r\nnet_port=80");
     cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_password"); wstr("password1"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG append after an unterminated line");
@@ -280,6 +286,40 @@ int main() {
     cmd(uc::cmdX_RESTART); cmd(uc::cmdSTSR); st(); st(); cmd(uc::cmdX_INFO); CHECK(g_restarts == 1, "another command cancels an unread RESTART");
     cmd(uc::cmdX_INIDEFAULT); wstr("sd:"); st_is(0x00, uc::cmdX_INIDEFAULT, 0x00, 0x00, "INIDEFAULT sd:");
     cmd(uc::cmdX_INIDEFAULT); wstr("cloud:"); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errFATFS, "INIDEFAULT refuses other volumes"); }
+
+    // --- 12g. INI 0x9F: catalog (modes 0/1) and the loaded ini (modes 2/3)
+    {
+      auto ini_stream = [&](uint8_t mode, const char* arg) {
+        std::vector<std::vector<uint8_t>> recs;
+        cmd(uc::cmdX_INI); wr(mode); wstr(arg);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(112); for (int i = 0; i < 112; i++) r[i] = rd(); recs.push_back(r);
+        }
+        return recs;
+      };
+      auto str = [](const std::vector<uint8_t>& r, int off, int n) { return std::string((const char*)r.data() + off, strnlen((const char*)r.data() + off, n)); };
+      auto types = ini_stream(0, "");
+      std::string tl; for (auto& r : types) tl += str(r, 0, 12) + " ";
+      CHECK(tl == "sramdisk fdc qd ramdisk pico_rd pico_mgr menu ", "INI types (frugal, no W): '%s'", tl.c_str());
+      auto fk = ini_stream(1, "fdc");
+      CHECK(fk.size() == 17 && str(fk[0], 0, 20) == "image_disk1" && fk[0][20] == 4 && str(fk.back(), 0, 20) == "write_ports", "INI fdc catalog: %zu keys", fk.size());
+      auto ck = ini_stream(1, "ctc");
+      CHECK(ck.size() == 3 && str(ck[2], 0, 20) == "enabled", "INI ctc catalog: volume, pan, enabled (%zu)", ck.size());
+      auto rk = ini_stream(1, "ramdisk");
+      { bool learn = false; for (auto& r : rk) if (str(r, 0, 20) == "learn") learn = str(r, 45, 24) == "auto|true|false|frozen" && r[20] == 3; CHECK(learn, "INI ramdisk catalog has the cow learn choice"); }
+      { auto& v = rk[1]; uint32_t mx = v[25] | v[26] << 8 | v[27] << 16 | (uint32_t)v[28] << 24; CHECK(str(v, 0, 20) == "size" && mx == 16777216 && str(v, 29, 16) == "65536", "INI ramdisk size range/default"); }
+      writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[ fdc ]\r\nimage_disk1 = sd:/a.dsk ; note\r\nenabled=false\r\n[cloud]\r\nwifi_password=\"a;b\\\"c\"\r\n[fdc]\r\nimage_disk1=sd:/b.dsk\r\n[foo2]\r\nx=1");
+      auto secs = ini_stream(2, "");
+      std::string sl; for (auto& r : secs) sl += str(r, 0, 32) + "/" + str(r, 32, 12) + "/" + std::to_string(r[44]) + " ";
+      CHECK(sl == "sramdisk/sramdisk/3 fdc/fdc/7 cloud/cloud/1 foo2/foo/0 ", "INI sections: '%s'", sl.c_str());
+      auto fdcv = ini_stream(3, "FDC");
+      CHECK(fdcv.size() == 2 && str(fdcv[0], 0, 32) == "image_disk1" && str(fdcv[0], 32, 80) == "sd:/b.dsk" && str(fdcv[1], 32, 80) == "false", "INI fdc keys: last definition, comment cut");
+      auto cl = ini_stream(3, "cloud");
+      CHECK(cl.size() == 1 && str(cl[0], 32, 80) == "a;b\"c", "INI quoted value: '%s'", cl.empty() ? "" : str(cl[0], 32, 80).c_str());
+      CHECK(ini_stream(3, "nosuch").empty(), "INI unknown section: no keys");
+      cmd(uc::cmdX_INI); wr(9); wstr(""); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "INI bad mode"); }
+    }
 
     // --- 13. RESET closes everything and returns to the root
     cmd(uc::cmdCHDIR); wstr("games"); cmd(uc::cmdOPEN); wr(FA_READ); wstr("a.dsk"); cmd(uc::cmdRESET);

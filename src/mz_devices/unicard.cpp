@@ -13,12 +13,15 @@
 #include "config.hpp"
 #include "cloud_fs.hpp"
 #include "card_info.hpp"
+#include "ini_catalog.hpp"
+#include <ctype.h>
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
 #endif
 #include "embedded_mzf.hpp"
 #include "sharpmz_ascii.h"
 #include <cstring>
+#include <cstdint>
 #include <strings.h>
 #include <cstdio>
 #include <cstdlib>
@@ -185,6 +188,7 @@ void UnicardDevice::freeSorted() {
 void UnicardDevice::streamStop() {
     stream_ = Stream::NONE;
     rec_pos_ = rec_count_ = 0;
+    if (!ini_rows_.empty()) std::vector<IniRow>().swap(ini_rows_);   // give the heap back
 }
 
 bool UnicardDevice::fileEof() const {
@@ -300,6 +304,7 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdX_SETSORT:   sort_flags_ = buf_[0]; setOk(); break;
     case uc::cmdX_SETCONFIG: cmdSetConfig(); break;
     case uc::cmdX_WIFISET:   cmdWifiSet(); break;
+    case uc::cmdX_INI:       cmdIni(); break;
     case uc::cmdX_INIDEFAULT:
         if (file_open_) { setError(uc::errBUSY); break; }
         ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_), fil_)));
@@ -436,6 +441,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         restart_armed_ = true;
         break;
     case uc::cmdX_INIDEFAULT: beginParams("S"); break;
+    case uc::cmdX_INI:        beginParams("BS"); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
         uint8_t o[CARD_INFO_SIZE];
         card_info(o);
@@ -743,6 +749,39 @@ void UnicardDevice::streamNext() {
         setOk();
         return;
     }
+    case Stream::INI: {
+        // 112-byte records, layout per mode: see cmdIni()
+        memset(rec_, 0, INI_RECORD_SIZE);
+        char* r = reinterpret_cast<char*>(rec_);
+        if (ini_mode_ == 0) {
+            while (ini_i_ < ini_section_count() && !ini_section_supported(ini_section(ini_i_))) ini_i_++;
+            if (ini_i_ >= ini_section_count()) { streamStop(); setOk(); return; }
+            const IniSection& e = ini_section(ini_i_++);
+            strncpy(r, e.name, 11);
+            rec_[12] = e.board;
+            rec_[13] = e.device;
+            strncpy(r + 14, e.desc, 28);
+        } else if (ini_mode_ == 1) {
+            const IniKey* k = ini_key_for(ini_type_.c_str(), ini_i_++);
+            if (!k) { streamStop(); setOk(); return; }
+            strncpy(r, k->key, 19);
+            rec_[20] = k->type;
+            put_u32(rec_ + 21, static_cast<uint32_t>(k->min));
+            put_u32(rec_ + 25, static_cast<uint32_t>(k->max));
+            strncpy(r + 29, k->dflt, 15);
+            strncpy(r + 45, k->choices, 23);
+            strncpy(r + 69, k->desc, 28);
+        } else {
+            if (ini_i_ >= ini_rows_.size()) { streamStop(); setOk(); return; }
+            const IniRow& e = ini_rows_[ini_i_++];
+            strncpy(r, e.a.c_str(), 31);
+            if (ini_mode_ == 2) { strncpy(r + 32, e.b.c_str(), 11); rec_[44] = e.flags; }
+            else strncpy(r + 32, e.b.c_str(), 79);
+        }
+        rec_count_ = INI_RECORD_SIZE;
+        setOk();
+        return;
+    }
     case Stream::WIFI_SCAN: {
         // ssid[33] NUL-padded, rssi (int8 dBm), auth bits (0 = open), channel
         const CloudScanResult* r;
@@ -810,11 +849,47 @@ static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char
         }
         done = true;
     };
+    // key "*" with no value deletes the whole section: its header, keys
+    // and comments, plus the comment block right above its header (in the
+    // default ini those describe the section below them); comments at its
+    // end head the next section and stay
+    const bool del_sec = keylen == 1 && key[0] == '*' && !vallen;
+    if (del_sec) done = true;
+    size_t run = SIZE_MAX;            // output offset where the latest comment/blank run began
+    const char* pend = nullptr;       // deleted section: start of its trailing comment run
     for (char* p = in; *p; ) {
         char* nl = strchr(p, '\n');
         size_t len = nl ? static_cast<size_t>(nl - p + 1) : strlen(p);
         const char* t = p;
         while (*t == ' ' || *t == '\t') t++;
+        if (del_sec) {
+            const bool comment = *t == ';' || *t == '#' || *t == '\r' || *t == '\n' || *t == 0;
+            if (*t == '[') {
+                const char* close = strchr(t, ']');
+                const char* nb = t + 1;
+                while (close && nb < close && (*nb == ' ' || *nb == '\t')) nb++;
+                const char* ne = close;
+                while (close && ne > nb && (ne[-1] == ' ' || ne[-1] == '\t')) ne--;
+                const bool hit = close && static_cast<size_t>(ne - nb) == seclen && strncasecmp(nb, sec, seclen) == 0;
+                if (in_sec && pend) emit(pend, static_cast<size_t>(p - pend));
+                pend = nullptr;
+                in_sec = hit;
+                if (hit) { seen = true; if (run != SIZE_MAX) o = run; }
+                else emit(p, len);
+                run = SIZE_MAX;
+            } else if (in_sec) {
+                if (!comment) pend = nullptr;
+                else if (!pend) pend = p;
+            } else {
+                // only an unbroken block of comment lines right above the
+                // header goes with it: a blank line ends the block
+                if (*t != ';' && *t != '#') run = SIZE_MAX;
+                else if (run == SIZE_MAX) run = o;
+                emit(p, len);
+            }
+            p += len;
+            continue;
+        }
         if (*t == '[') {
             if (in_sec && !done) emit_kv();             // new key goes before the section's trailing blank lines
             flush_blanks();
@@ -882,6 +957,10 @@ FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char
     if (picoConfigPath.empty()) return FR_NO_FILE;
     auto it = picoConfig.begin();
     for (; it != picoConfig.end(); ++it) if (it->first == sec) break;
+    if (!strcmp(key, "*") && !*val) {             // the whole section goes
+        if (it != picoConfig.end()) picoConfig.erase(it);
+        return rewrite_ini(fil_, picoConfigPath.c_str(), sec, key, fileval);
+    }
     if (it == picoConfig.end()) { picoConfig.emplace_back(sec, SectionConfig()); it = picoConfig.end() - 1; }
     auto& kv = it->second;
     size_t k = 0;
@@ -950,6 +1029,149 @@ void UnicardDevice::cmdWifiScan() {
 #else
     setError(uc::errNOT_IMPLEMENTED);
 #endif
+}
+
+// ---- INI (0x9F): the settings editor's view of mzpico.ini ----
+
+static void trim(const char*& b, const char*& e) {
+    while (b < e && (*b == ' ' || *b == '\t')) b++;
+    while (e > b && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) e--;
+}
+
+static std::string lower(std::string v) {
+    for (auto& c : v) c = (char)tolower((unsigned char)c);
+    return v;
+}
+
+// The device type of a section: its name without trailing digits (device.cpp)
+static std::string section_type(const std::string& name) {
+    size_t n = name.size();
+    while (n && name[n - 1] >= '0' && name[n - 1] <= '9') n--;
+    return lower(name.substr(0, n));
+}
+
+// One ini line the way iniparser reads it: ";"/"#" comments, [section]
+// (blanks trimmed), key = value with a "..." or '...' value (backslash
+// escapes) or a bare one cut at ';'/'#'. Returns 1 section, 2 key, 0 other.
+static int ini_line(const char* b, const char* e, std::string& a, std::string& v) {
+    trim(b, e);
+    if (b == e || *b == ';' || *b == '#') return 0;
+    if (*b == '[') {
+        const char* c = static_cast<const char*>(memchr(b, ']', e - b));
+        if (!c) return 0;
+        const char* nb = b + 1;
+        trim(nb, c);
+        a.assign(nb, c - nb);
+        return 1;
+    }
+    const char* eq = static_cast<const char*>(memchr(b, '=', e - b));
+    if (!eq) return 0;
+    const char* kb = b; const char* ke = eq;
+    trim(kb, ke);
+    if (kb == ke) return 0;
+    a.assign(kb, ke - kb);
+    const char* vb = eq + 1; const char* ve = e;
+    trim(vb, ve);
+    v.clear();
+    if (vb < ve && (*vb == '"' || *vb == '\'')) {
+        const char q = *vb++;
+        bool esc = false;
+        for (; vb < ve; vb++) {
+            if (!esc && *vb == '\\') { esc = true; continue; }
+            if (!esc && *vb == q) break;
+            v += *vb;
+            esc = false;
+        }
+    } else {
+        const char* c = vb;
+        while (c < ve && *c != ';' && *c != '#') c++;
+        trim(vb, c);
+        v.assign(vb, c - vb);
+    }
+    return 2;
+}
+
+// INI mode string: mode 0 = known section types usable on this board,
+// 1 = the catalog keys of a type (string = type), 2 = the sections of the
+// loaded ini, 3 = the keys of one section (string = section name, its
+// last definition of each key, as iniparser keeps). Streams one 112-byte
+// record per STSR poll:
+//   0: name[12] board@12 device@13 desc[28]@14
+//   1: key[20] type@20 min@21 max@25 (i32 LE) default[16]@29 choices[24]@45 desc[28]@69
+//   2: name[32] type[12]@32 flags@44 (bit0 known type, bit1 usable here, bit2 enabled=false)
+//   3: key[32] value[80]@32
+// Edits go through SETCONFIG; the editor reads the file again afterwards.
+void UnicardDevice::cmdIni() {
+    closeDir();
+    ini_mode_ = buf_[0];
+    ini_i_ = 0;
+    const std::string arg = reinterpret_cast<char*>(buf_ + 1);
+    if (ini_mode_ > 3) { setError(uc::errBAD_PARAM); return; }
+    if (ini_mode_ <= 1) {
+        ini_type_ = lower(arg);
+        stream_ = Stream::INI;
+        ff_res_ = FR_OK;
+        streamNext();
+        return;
+    }
+    if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
+    if (picoConfigPath.empty()) { ffDone(FR_NO_FILE); return; }
+    FILINFO& fno = fno_;
+    FRESULT r = f_stat(picoConfigPath.c_str(), &fno);
+    if (r != FR_OK) { ffDone(r); return; }
+    if (fno.fsize > 16384) { ffDone(FR_DENIED); return; }   // as rewrite_ini
+    const size_t sz = static_cast<size_t>(fno.fsize);
+    char* in = static_cast<char*>(malloc(sz + 1));
+    if (!in) { ffDone(FR_NOT_ENOUGH_CORE); return; }
+    r = f_open(&fil_, picoConfigPath.c_str(), FA_READ);
+    UINT br = 0;
+    if (r == FR_OK) { r = f_read(&fil_, in, sz, &br); f_close(&fil_); }
+    if (r != FR_OK || br != sz) { free(in); ffDone(r != FR_OK ? r : FR_DISK_ERR); return; }
+    in[sz] = 0;
+    std::vector<IniRow>().swap(ini_rows_);
+    const std::string want = lower(arg);
+    std::string sec, a, v;
+    int sec_row = -1;                  // mode 2: the row of the current section
+    bool in_want = false;
+    for (const char* p = in; *p; ) {
+        const char* nl = strchr(p, '\n');
+        const char* e = nl ? nl : p + strlen(p);
+        const int t = ini_line(p, e, a, v);
+        if (t == 1) {
+            sec = a;
+            in_want = lower(sec) == want;
+            if (ini_mode_ == 2) {
+                sec_row = -1;
+                for (size_t i = 0; i < ini_rows_.size(); i++)
+                    if (lower(ini_rows_[i].a) == lower(sec)) { sec_row = (int)i; break; }   // a repeated section
+                if (sec_row < 0) {
+                    const std::string ty = section_type(sec);
+                    const IniSection* s = ini_section_find(ty.c_str());
+                    uint8_t f = 0;
+                    if (s) { f |= 1; if (ini_section_supported(*s)) f |= 2; }
+                    ini_rows_.push_back({sec, ty, f});
+                    sec_row = (int)ini_rows_.size() - 1;
+                }
+            }
+        } else if (t == 2) {
+            if (ini_mode_ == 2 && sec_row >= 0 && lower(a) == "enabled") {
+                const std::string lv = lower(v);
+                const bool off = lv == "false" || lv == "0" || lv == "no" || lv == "off" || lv == "n";
+                if (off) ini_rows_[sec_row].flags |= 4; else ini_rows_[sec_row].flags &= (uint8_t)~4;
+            } else if (ini_mode_ == 3 && in_want) {
+                size_t i = 0;
+                for (; i < ini_rows_.size(); i++) if (lower(ini_rows_[i].a) == lower(a)) break;
+                if (i < ini_rows_.size()) ini_rows_[i].b = v;   // the last definition wins
+                else ini_rows_.push_back({a, v, 0});
+            }
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    free(in);
+    stream_ = Stream::INI;
+    ff_res_ = FR_OK;
+    streamNext();
 }
 
 void UnicardDevice::cmdGetConfig() {
