@@ -37,6 +37,13 @@ All notable changes to the MZPico firmware.
     section..." adds a device (`fdc2` for a second floppy controller) or
     [cloud]; DEL on a section removes it, with the comment block right
     above it. Nothing takes effect before "Restart the card".
+  - **Sound** (Deluxe): the PSG volume and the pan of its tone 1-3 and
+    noise channels, the beeper's volume and pan, as sliders (volume: a
+    filled bar; pan: L..R with a centre mark). CR enters, Up/Down picks a
+    slider, Left/Right moves it by 5 (SHIFT: 1) and the card applies it at
+    once (no restart); T plays a short test sound on that channel (the
+    beeper rows: the monitor beep); leaving a slider saves it into
+    `mzpico.ini`. Only the psg/ctc sections the ini enables are shown.
   - **WiFi** (Pico W): network, state, IP and REST port. CR scans and
     lists the networks heard (strongest first, signal bars, `open` for
     networks without a password; "Other network..." types a hidden one's
@@ -58,7 +65,12 @@ All notable changes to the MZPico firmware.
     default, choices, description; `src/ini_catalog.cpp`), 2 = the
     sections of the loaded ini, 3 = the keys of one section, parsed on the
     card as iniparser reads them. `SETCONFIG` with key `*` and no value
-    removes a whole section.
+    removes a whole section. `AUDIOSET` 0xB0 (section, control, value 0-100;
+    control 0 = volume, then the device's pans: psg tone0..tone2, noise;
+    ctc pan) for the Sound page - the MZPico extension codes continue at
+    0xB0 (0x90-0x9F are full, NET uses 0xA0-0xA9).
+  - Page order: Card, WiFi (Pico W), Sound (Deluxe), Config, Options -
+    built at start from what the board has.
 
 ### Fixed
 

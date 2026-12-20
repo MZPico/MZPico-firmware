@@ -43,6 +43,8 @@ public:
     
     // Audio source implementation
     void renderSample(int16_t& left, int16_t& right) override;
+    // ctrl 0 volume, 1-3 tone0..tone2 pan, 4 noise pan (tone0_pan..noise_pan)
+    int setAudioLevel(uint8_t ctrl, uint8_t value) override;
     void processWrites() override;
     
 private:

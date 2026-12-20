@@ -91,6 +91,17 @@ std::pair<std::vector<uint8_t>, std::vector<uint8_t>> CTCDevice::applyBasePort(u
     return {getReadPorts(), getWritePorts()};
 }
 
+// Core 1 (unicard AUDIOSET): single aligned stores of fields renderSample
+// reads on core 0 (see SN76489Device::setAudioLevel)
+int CTCDevice::setAudioLevel(uint8_t ctrl, uint8_t value) {
+    if (value > 100) value = 100;
+    if (ctrl == 0) { volume = value; return 0; }
+    if (ctrl != 1) return -1;
+    pan = value;
+    pan256 = (uint16_t)((value * 256) / 100);
+    return 0;
+}
+
 int CTCDevice::readConfig(dictionary *ini) {
     if (!ini) return -1;
 

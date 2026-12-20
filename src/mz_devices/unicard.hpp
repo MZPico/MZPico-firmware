@@ -39,6 +39,8 @@ enum : uint8_t {
     // MZPico extensions (docs/unicard-migration-plan.md)
     cmdX_LISTVOL = 0x90, cmdX_RESTART = 0x91, cmdX_INIDEFAULT = 0x94, cmdX_GETCONFIG = 0x92, cmdX_WIFISTATUS = 0x93,
     cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B, cmdX_WIFISET = 0x9C, cmdX_CARDINFO = 0x9D, cmdX_WIFISCAN = 0x9E, cmdX_INI = 0x9F,
+    // MZPico extensions continue at 0xB0 (0x90-0x9F full, NET uses 0xA0-0xA9)
+    cmdX_AUDIOSET = 0xB0,
     // Internal: reported in status byte 1 while streaming a file
     cmdINTGETC = 0xF0, cmdINTPUTC = 0xF1
 };

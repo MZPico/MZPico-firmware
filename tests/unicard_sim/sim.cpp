@@ -333,6 +333,24 @@ int main() {
       cmd(uc::cmdX_INI); wr(9); wstr(""); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "INI bad mode"); }
     }
 
+    // --- 12g. AUDIOSET section ctrl value: a sound device's level at run time
+    {
+        struct FakeSnd : MZDevice {
+            int ctrl = -1, value = -1;
+            int init() override { return 0; } int isInterrupt() override { return 0; } bool needsExwait() const override { return false; }
+            std::vector<uint8_t> getReadPorts() const override { return {}; } std::vector<uint8_t> getWritePorts() const override { return {}; }
+            int readConfig(dictionary*) override { return 0; } int flush() override { return 0; }
+            int setAudioLevel(uint8_t c, uint8_t v) override { if (c > 4) return -1; ctrl = c; value = v; return 0; }
+        };
+        static FakeSnd snd;
+        MZDeviceManager::finder = [](const std::string& id) -> MZDevice* { return id == "psg" ? &snd : nullptr; };
+        cmd(uc::cmdX_AUDIOSET); wstr("psg"); wr(2); wr(75); st_is(0x00, uc::cmdX_AUDIOSET, 0x00, 0x00, "AUDIOSET psg");
+        CHECK(snd.ctrl == 2 && snd.value == 75, "AUDIOSET reached the device (%d %d)", snd.ctrl, snd.value);
+        cmd(uc::cmdX_AUDIOSET); wstr("psg"); wr(9); wr(10); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "AUDIOSET unknown control"); }
+        cmd(uc::cmdX_AUDIOSET); wstr("ctc"); wr(0); wr(10); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errNO_FILE, "AUDIOSET no such device"); }
+        MZDeviceManager::finder = nullptr;
+    }
+
     // --- 13. RESET closes everything and returns to the root
     cmd(uc::cmdCHDIR); wstr("games"); cmd(uc::cmdOPEN); wr(FA_READ); wstr("a.dsk"); cmd(uc::cmdRESET);
     st_is(0x00, 0x00, 0x00, 0x00, "RESET status"); cmd(uc::cmdGETCWD); CHECK(rstr() == "sd:/", "RESET returns to root");

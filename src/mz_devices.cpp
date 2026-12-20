@@ -36,6 +36,12 @@ void MZDevice::initializePortMappings(const std::vector<uint8_t>& readPorts,
     }
 }
 
+MZDevice* MZDeviceManager::find(const std::string& devID) {
+    for (uint8_t i = 0; i < deviceCount; i++)
+        if (devices[i]->getDevID() == devID) return devices[i];
+    return nullptr;
+}
+
 bool MZDeviceManager::isRegistered(std::string devID) {
     for (uint8_t i=0; i<deviceCount; i++) {
         if (devices[i]->getDevID() == devID)

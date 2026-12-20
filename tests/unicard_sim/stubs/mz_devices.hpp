@@ -23,6 +23,7 @@ public:
     virtual int flush() = 0;
     virtual void softReset() {}
     virtual bool supportedOnBoard() const { return true; }
+    virtual int setAudioLevel(uint8_t, uint8_t) { return -1; }
     const ReadPortMapping* getReadMappings() const { return readMappings; }
     const WritePortMapping* getWriteMappings() const { return writeMappings; }
     uint8_t getReadCount() const { return readPortCount; }
@@ -38,4 +39,10 @@ protected:
     uint8_t readPortCount = 0, writePortCount = 0;
     std::string devID = "unicard";
     bool enabled = true;
+};
+// Device lookup for AUDIOSET: the test installs a finder
+class MZDeviceManager {
+public:
+    static inline MZDevice* (*finder)(const std::string&) = nullptr;
+    static MZDevice* find(const std::string& id) { return finder ? finder(id) : nullptr; }
 };

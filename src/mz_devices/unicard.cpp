@@ -304,6 +304,18 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdX_SETSORT:   sort_flags_ = buf_[0]; setOk(); break;
     case uc::cmdX_SETCONFIG: cmdSetConfig(); break;
     case uc::cmdX_WIFISET:   cmdWifiSet(); break;
+    case uc::cmdX_AUDIOSET: {
+        // AUDIOSET section ctrl value (MZPico extension): a sound device's
+        // level at run time, for the Settings Sound page preview (saving is
+        // a separate SETCONFIG). ctrl 0 = volume, 1.. = the device's pans.
+        const char* sec = reinterpret_cast<char*>(buf_);
+        const uint8_t* p = buf_ + strlen(sec) + 1;
+        MZDevice* d = MZDeviceManager::find(sec);
+        if (!d) { setError(uc::errNO_FILE); break; }
+        if (d->setAudioLevel(p[0], p[1]) != 0) { setError(uc::errBAD_PARAM); break; }
+        setOk();
+        break;
+    }
     case uc::cmdX_INI:       cmdIni(); break;
     case uc::cmdX_INIDEFAULT:
         if (file_open_) { setError(uc::errBUSY); break; }
@@ -466,6 +478,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     case uc::cmdX_SETSORT:    beginParams("B"); break;
     case uc::cmdX_SETCONFIG:  beginParams("SSS"); break;
     case uc::cmdX_WIFISET:    beginParams("SS"); break;
+    case uc::cmdX_AUDIOSET:   beginParams("SBB"); break;
     case uc::cmdX_COPY:       beginParams("SS"); break;
     default:
         if (UnicardNet::isCmd(cmd)) {
