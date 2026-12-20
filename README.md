@@ -688,7 +688,14 @@ Settings also has a **Config** page: it shows which `mzpico.ini` is in
 use, copies it between sd:/ and flash:/ (the old copy kept as
 `mzpico.bak`), restores the backup or the default settings, and
 restarts the card so a changed `mzpico.ini` takes effect without a power
-cycle. The card joins the network at once
+cycle.
+
+The **Options** page edits every `mzpico.ini` setting on the MZ-800: pick a
+section (or add one), then a key; the editor knows each key's type, range,
+default and meaning (the firmware's catalog, `src/ini_catalog.cpp`), and
+keys it does not know can still be edited as plain text. Changes are
+written to the file at once and take effect after "Restart the card" on
+the Config page. The card joins the network at once
 and saves both into the `mzpico.ini` it booted from. (The WiFi page appears on
 Pico W boards only; Settings is not shown when a `[menu]` entry already
 uses `key_s`.)
