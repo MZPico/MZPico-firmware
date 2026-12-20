@@ -2,8 +2,8 @@
 #include <stdint.h>
 
 // CARDINFO (unicard 0x9D): a fixed little-endian record about the card,
-// for the setup program's Card page. Layout version 2 (offsets):
-//   0 u8  layout version (2; 1 lacked offset 54)
+// for the setup program's Card page. Layout version 3 (offsets):
+//   0 u8  layout version (3; 2 lacked 56..60, 1 lacked 54..)
 //   1 u8  board: bit0 Deluxe, bit7 Pico W
 //   2 u8  flash size in MB
 //   3 u8  mzpico.ini in use: 0 none, 1 sd:/, 2 flash:/
@@ -20,7 +20,10 @@
 //  54 u8  config files: bit0 sd:/mzpico.ini, bit1 flash:/mzpico.ini,
 //        bit2 sd:/mzpico.bak, bit3 flash:/mzpico.bak exist
 //  55 u8  restarts since power-on (RESTART count, watchdog scratch[1])
-//  56..63 reserved (0)
+//  56 u8  clock source: 0 not set, 1 set by the Z80 (Unicard RTCSET), 2 NTP
+//  57 u32 seconds since the last NTP sync (0xFFFFFFFF = never)
+//  61..63 reserved (0)
+// The date and time themselves: the Unicard RTCGETD/RTCGETT commands.
 // Free space comes from f_getfree: on a large FAT32 card without valid
 // FSInfo the first call scans the FAT (seconds); it runs under EXWAIT.
 constexpr unsigned CARD_INFO_SIZE = 64;

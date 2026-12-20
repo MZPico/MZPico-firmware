@@ -1,5 +1,6 @@
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
+#include "clock.hpp"
 
 static volatile CloudWifiState g_state = CloudWifiState::INIT;
 CloudWifiState cloud_wifi_state(void) {
@@ -199,6 +200,7 @@ static void wifi_poll_connection_status(void) {
     if (status == CYW43_LINK_UP) {
         wifi_state.connect_pending = false;
         set_state(CloudWifiState::CONNECTED);
+        clock_ntp_on_connected();   // every CONNECTED edge: first connect, reconnects, WIFISET
         cloud_add_device("cloud");
         heap_diag_mark_wifi_up();
         if (!g_rest_started) {

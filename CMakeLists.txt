@@ -154,6 +154,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/net_relay.cpp
     ${SRC_ROOT}/heap_diag.c
     ${SRC_ROOT}/card_info.cpp
+    ${SRC_ROOT}/clock.cpp
     ${SRC_ROOT}/ini_catalog.cpp
     ${SRC_ROOT}/http_utils.c
     ${SRC_ROOT}/config.cpp
@@ -210,7 +211,7 @@ target_link_libraries(mzpico
 
 if(USE_PICO_W)
     # Polling architecture (we will poll on core1)
-    target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http)
+    target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http pico_lwip_sntp)
     target_compile_definitions(mzpico PRIVATE USE_PICO_W PICO_CYW43_ARCH_POLL)
 endif()
 
@@ -232,6 +233,9 @@ function(mzpico_flash_limit target)
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${SRC_ROOT}/flash_limit.ld)
 endfunction()
 mzpico_flash_limit(mzpico)
+# FatFS file dates: clock.cpp brings in a pending NTP result before the
+# fatfs-sdk get_fattime (my_rtc.c) reads the RTC
+target_link_options(mzpico PRIVATE "LINKER:--wrap=get_fattime")
 
 # Create UF2, bin, and hex files
 pico_add_extra_outputs(mzpico)
