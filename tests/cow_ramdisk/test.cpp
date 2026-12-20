@@ -372,6 +372,55 @@ static void test_semantics() {
     CHECK(cow.stats.used == 0);
 }
 
+// Pool loans (the unicard's cloud download target): only empty or
+// reclaimable slots, all or nothing, untouchable until given back, and
+// the RAM disk's changed blocks survive the whole round trip
+static void test_loan() {
+    printf("COW pool loan\n");
+    const uint32_t SIZE = 256 * 1024;
+    CowStore cow;
+    std::vector<uint8_t> model;
+    CHECK(open_disk(cow, SIZE, 16, model));
+    // 3 changed blocks (the only copy of the change) + 2 restored ones
+    for (uint32_t k = 0; k < 5; k++) {
+        uint32_t a = 0x4000 + k * 4096 + 3;
+        cow.write(a, (uint8_t)(model[a] ^ 0x77));
+        if (k < 3) model[a] ^= 0x77; else cow.write(a, model[a]);
+    }
+    CHECK(cow.stats.used == 5);
+    CHECK(cow.lendable() == 13);        // 11 empty + the 2 restored
+    uint8_t* seg[16];
+    CHECK(!cow.lend(seg, 14));          // 11 free + 2 reclaimable < 14: none lent
+    // (the 2 restored blocks were reclaimed on the way: equal to flash, harmless)
+    CHECK(cow.stats.used == 3 && cow.loanedCount() == 0);
+    CHECK(compare_all(cow, model) == 0);
+    CHECK(cow.lend(seg, 13));           // takes the 2 restored blocks too
+    CHECK(cow.stats.used == 16 && cow.loanedCount() == 13);
+    CHECK(cow.lendable() == 0);
+    CHECK(compare_all(cow, model) == 0);
+    for (uint32_t k = 0; k < 13; k++) memset(seg[k], 0xA5, COW_BLOCK);  // the download
+    for (uint32_t k = 1; k < 13; k++)
+        for (uint32_t j = 0; j < k; j++) CHECK(seg[k] != seg[j]);
+    CHECK(compare_all(cow, model) == 0);
+    // Full pool: a new changed block is dropped, the loan is not reclaimed
+    uint32_t a = 0x30000 + 5;
+    cow.write(a, (uint8_t)(model[a] ^ 1));
+    CHECK(cow.stats.drops == 1);
+    cow.clear(true);                    // a relearn's clear keeps the loan
+    CHECK(cow.loanedCount() == 13 && cow.stats.used == 13);
+    for (uint32_t k = 0; k < 13; k++) CHECK(seg[k][0] == 0xA5 && seg[k][COW_BLOCK - 1] == 0xA5);
+    cow.giveBack(seg, 13);
+    CHECK(cow.stats.used == 0 && cow.loanedCount() == 0);
+    cow.giveBack(seg, 13);              // twice: ignored
+    CHECK(cow.stats.used == 0);
+    // The slots are usable by the RAM disk again
+    std::vector<uint8_t> img(SIZE);
+    for (uint32_t i = 0; i < SIZE; i++) img[i] = pattern(i, 1);
+    for (uint32_t k = 0; k < 16; k++) { uint32_t b = k * 8192 + 1; img[b] ^= 0x3C; cow.write(b, img[b]); }
+    CHECK(cow.stats.used == 16 && cow.stats.drops == 1);
+    CHECK(compare_all(cow, img) == 0);
+}
+
 static void test_stress(uint32_t pool, uint32_t blocks_touched, bool expect_drops) {
     printf("stress: pool %lu, %lu blocks touched\n", (unsigned long)pool, (unsigned long)blocks_touched);
     const uint32_t SIZE = 512 * 1024;
@@ -624,6 +673,7 @@ int main(int argc, char** argv) {
     test_resolve(1);
     test_resolve(4);
     test_semantics();
+    test_loan();
     test_stress(64, 40, false);    // the game's shape: fewer changed blocks than slots
     test_stress(16, 60, true);     // exhaustion
     test_rewrite();

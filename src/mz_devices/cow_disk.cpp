@@ -30,6 +30,21 @@ static volatile bool g_cow_unfreeze_req = false;
 static uint32_t g_cow_resets = 0, g_cow_reset_us = 0, g_cow_persists = 0, g_cow_persist_us = 0;
 static uint32_t g_cow_relearn_fails = 0;   // REST relearn requests that could not run (image gone)
 
+bool cow_loan(uint8_t** seg, uint32_t n) {
+    CowDisk* d = CowDisk::card();
+    return d && d->store.ready() && d->store.lend(seg, n);
+}
+
+void cow_unloan(uint8_t* const* seg, uint32_t n) {
+    CowDisk* d = CowDisk::card();
+    if (d && n) d->store.giveBack(seg, n);
+}
+
+uint32_t cow_lendable(void) {
+    CowDisk* d = CowDisk::card();
+    return d && d->store.ready() ? d->store.lendable() : 0;
+}
+
 uint32_t cow_parse_size(const char* s) {
     if (!s || !*s) return 0;
     char* end = nullptr;
@@ -249,10 +264,11 @@ int cow_disk_json(char* buf, size_t len, bool full) {
     const CowStats& st = cs.stats;
     if (!full) return snprintf(buf, len,
         "{\"mode\":\"cow\",\"device\":\"%s\",\"state\":\"%s\",\"learn\":\"%s\",\"used\":%lu,\"peak\":%lu,"
-        "\"drops\":%lu,\"lost\":%lu,\"wb_blocks\":%lu,\"ram\":%lu}",
+        "\"drops\":%lu,\"lost\":%lu,\"loaned\":%lu,\"wb_blocks\":%lu,\"ram\":%lu}",
         d->dev_, cow_state(st), cow_learn_state(im, cs),
         (unsigned long)st.used, (unsigned long)st.peak, (unsigned long)st.drops,
-        (unsigned long)st.lost, (unsigned long)cs.learn.blocks, (unsigned long)cs.ramBytes());
+        (unsigned long)st.lost, (unsigned long)cs.loanedCount(), (unsigned long)cs.learn.blocks,
+        (unsigned long)cs.ramBytes());
 
     const CowLearnStats& L = cs.learn;
     const CowTrailer& t = im.trailer();
@@ -267,14 +283,14 @@ int cow_disk_json(char* buf, size_t len, bool full) {
         "{\"mode\":\"cow\",\"device\":\"%s\",\"state\":\"%s\",\"image\":\"%s\",\"size\":%lu,"
         "\"pool_blocks\":%lu,\"used\":%lu,\"peak\":%lu,\"allocs\":%lu,\"reclaims\":%lu,"
         "\"drops\":%lu,\"last_drop\":%lu,\"image_moves\":%lu,\"preserved\":%lu,"
-        "\"lost\":%lu,\"pinned\":%lu,\"out_of_range\":%lu,\"flash_waits\":%lu,"
+        "\"lost\":%lu,\"pinned\":%lu,\"loaned\":%lu,\"out_of_range\":%lu,\"flash_waits\":%lu,"
         "\"clears\":%lu,\"clear_pending\":%s,\"ram\":%lu,",
         d->dev_, cow_state(st), g_cow_image, (unsigned long)st.size,
         (unsigned long)st.pool_blocks, (unsigned long)st.used, (unsigned long)st.peak,
         (unsigned long)st.allocs, (unsigned long)st.reclaims, (unsigned long)st.drops,
         (unsigned long)st.last_drop, (unsigned long)st.image_moves,
         (unsigned long)st.preserved, (unsigned long)st.lost, (unsigned long)cs.pinnedCount(),
-        (unsigned long)st.out_of_range,
+        (unsigned long)cs.loanedCount(), (unsigned long)st.out_of_range,
         (unsigned long)st.flash_waits, (unsigned long)st.clears,
         g_cow_clear_requested ? "true" : "false", (unsigned long)cs.ramBytes());
     if (n < 0 || (size_t)n >= len) return n;

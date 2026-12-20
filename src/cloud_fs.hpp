@@ -16,6 +16,9 @@ enum class CloudWifiState : uint8_t {
 
 // Query current WiFi state
 CloudWifiState cloud_wifi_state(void);
+// The station's IPv4 address, most significant byte first; all zero when
+// not connected (or no WiFi). Callable from either core.
+void cloud_wifi_ip(uint8_t out[4]);
 
 #include <cstddef>
 // Generic cloud access (sinks), used by the unicard device.
@@ -31,10 +34,15 @@ struct CloudDirSink {
     void *ctx;
     void (*add)(void *ctx, const char *name, size_t name_len, bool is_dir, uint32_t size);
 };
+// The download target: one buffer, or (segs != nullptr) a list of
+// CLOUD_SEG_SIZE pieces (lent RAM-disk pool slots); capacity in bytes
+constexpr uint32_t CLOUD_SEG_SHIFT = 10;
+constexpr uint32_t CLOUD_SEG_SIZE = 1u << CLOUD_SEG_SHIFT;
 struct CloudFileSink {
     uint8_t *buffer;
     uint32_t capacity;
     uint32_t length; // filled on completion
+    uint8_t *const *segs;
 };
 typedef void (*CloudCompleteFn)(void *ctx, int result, const char *msg);
 

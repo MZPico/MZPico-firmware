@@ -79,6 +79,7 @@ constexpr uint32_t COW_SECT = 1u << COW_SECT_SHIFT;
 constexpr uint8_t  COW_NONE = 0xFF;
 constexpr uint32_t COW_MAX_SLOTS = 255;                  // slot index is a byte
 constexpr uint16_t COW_FREE = 0xFFFF;                    // owner_ of an empty slot
+constexpr uint16_t COW_LOANED = 0xFFFE;                  // owner_ of a slot lent out (lend())
 constexpr uint32_t COW_NOBLK = 0xFFFFFFFFu;
 // Hot-block tracking covers the first COW_HOT_MAX blocks (three bitmaps of
 // COW_HOT_BYTES each fit the learn trailer's 512 B sector): 1,184 KB
@@ -195,7 +196,7 @@ public:
         hot_ = nullptr; hot_n_ = 0;
         pool_ = nullptr; sect_ = nullptr; slot_of_ = nullptr; diff_ = nullptr; owner_ = nullptr;
         pinned_ = ref_ = nullptr;
-        nblk_ = nsect_ = nslot_ = used_ = size_ = 0;
+        nblk_ = nsect_ = nslot_ = used_ = size_ = loaned_ = 0;
         wb_on_ = false;
     }
 
@@ -215,7 +216,7 @@ public:
         used_ = 0;
         for (uint32_t s = 0; s < nslot_; s++) {
             if (owner_[s] == COW_FREE) continue;
-            if (pinned_[s] && !all) { used_++; continue; }
+            if (owner_[s] == COW_LOANED || (pinned_[s] && !all)) { used_++; continue; }
             pinned_[s] = 0;
             ref_[s] = 0;
             slot_of_[owner_[s]] = COW_NONE;
@@ -263,6 +264,54 @@ public:
     // Single context (flash_fs's caller), never concurrent with the bus
     // path on core 1. Returns the sectors moved.
     uint32_t remap(uint16_t old_entry, uint16_t new_entry);
+
+    // ---- loans: free pool slots lent to another user ----
+    // The unicard device downloads a cloud file into them when the heap is
+    // short (a COW pool is what made it short). Only empty or reclaimable
+    // slots (identical to flash) are lent - never one holding a change, the
+    // RAM disk's only copy in plain cow. All or nothing: n slots, each
+    // 1 KB, their addresses in seg[]; false lends none. A lent slot counts
+    // as used and pinned, so nothing reclaims, writes back or clears it
+    // (clear(true) included) until giveBack(). Core 1 only (the bus path's
+    // context); the borrower may fill the memory from core 0.
+    bool lend(uint8_t** seg, uint32_t n) {
+        if (!pool_ || n > nslot_) return false;
+        uint32_t k = 0;
+        for (; k < n; k++) {
+            const int s = takeSlot();
+            if (s < 0) break;
+            owner_[s] = COW_LOANED;
+            pinned_[s] = 1;
+            diff_[s] = 0;
+            seg[k] = &pool_[(uint32_t)s << COW_BLOCK_SHIFT];
+        }
+        if (k < n) { giveBack(seg, k); return false; }
+        loaned_ += n;
+        stats.used = used_;
+        if (stats.used > stats.peak) stats.peak = stats.used;
+        return true;
+    }
+    void giveBack(uint8_t* const* seg, uint32_t n) {
+        for (uint32_t k = 0; k < n; k++) {
+            const uint32_t s = (uint32_t)(seg[k] - pool_) >> COW_BLOCK_SHIFT;
+            if (s >= nslot_ || owner_[s] != COW_LOANED) continue;
+            owner_[s] = COW_FREE;
+            pinned_[s] = 0;
+            ref_[s] = 0;
+            diff_[s] = 0;
+            used_--;
+            if (loaned_) loaned_--;
+        }
+        stats.used = used_;
+    }
+    uint32_t loanedCount() const { return loaned_; }
+    // Slots lend() could take now: empty, or identical to flash and unpinned
+    uint32_t lendable() const {
+        uint32_t n = 0;
+        for (uint32_t s = 0; s < nslot_; s++)
+            n += owner_[s] == COW_FREE || (diff_[s] == 0 && !pinned_[s]);
+        return n;
+    }
 
     // ---- learn: write-back into the image (off until configured) ----
     void setLearn(const CowLearnIo& io, const CowLearnCfg& cfg) {
@@ -343,7 +392,7 @@ public:
     }
     uint32_t pinnedCount() const {
         uint32_t d = 0;
-        for (uint32_t s = 0; s < nslot_; s++) d += (owner_[s] != COW_FREE && pinned_[s]);
+        for (uint32_t s = 0; s < nslot_; s++) d += (owner_[s] < COW_LOANED && pinned_[s]);
         return d;
     }
 
@@ -387,6 +436,7 @@ private:
     uint32_t  hot_n_ = 0;
     uint32_t size_ = 0;
     uint32_t nblk_ = 0, nsect_ = 0, nslot_ = 0, used_ = 0, scan_ = 0, hand_ = 0;
+    uint32_t loaned_ = 0;
 
     // learn
     CowLearnIo io_{};

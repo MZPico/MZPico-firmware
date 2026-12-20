@@ -12,6 +12,21 @@ CloudWifiState cloud_wifi_state(void) {
 
 
 #ifdef USE_PICO_W
+#include "pico/cyw43_arch.h"
+#include "lwip/netif.h"
+#endif
+void cloud_wifi_ip(uint8_t out[4]) {
+    out[0] = out[1] = out[2] = out[3] = 0;
+#ifdef USE_PICO_W
+    if (g_state != CloudWifiState::CONNECTED) return;
+    // One aligned 32-bit read (network byte order): safe from core 1
+    const uint32_t a = ip4_addr_get_u32(netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]));
+    out[0] = (uint8_t)a; out[1] = (uint8_t)(a >> 8); out[2] = (uint8_t)(a >> 16); out[3] = (uint8_t)(a >> 24);
+#endif
+}
+
+
+#ifdef USE_PICO_W
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -331,6 +346,7 @@ enum ChunkState {
 
 typedef struct {
     uint8_t *buffer;
+    uint8_t *const *segs;   // non-null: buffer is CLOUD_SEG_SIZE pieces
     uint32_t capacity;
     uint32_t offset;
     bool overflow;
@@ -343,6 +359,24 @@ typedef struct {
 
 static FILE_DOWNLOAD_CTX g_download_ctx;
 
+// Append n bytes at ctx->offset (the caller checked the capacity)
+static void download_put(FILE_DOWNLOAD_CTX *ctx, const uint8_t *src, uint32_t n) {
+    if (!ctx->segs) {
+        memcpy(ctx->buffer + ctx->offset, src, n);
+        ctx->offset += n;
+        return;
+    }
+    while (n) {
+        const uint32_t o = ctx->offset & (CLOUD_SEG_SIZE - 1);
+        uint32_t k = CLOUD_SEG_SIZE - o;
+        if (k > n) k = n;
+        memcpy(ctx->segs[ctx->offset >> CLOUD_SEG_SHIFT] + o, src, k);
+        ctx->offset += k;
+        src += k;
+        n -= k;
+    }
+}
+
 // Custom receive callback that accumulates response data
 static err_t cloud_receive_fn(void *arg, struct altcp_pcb *conn, struct pbuf *p, err_t err) {
     if (err != ERR_OK || !p) {
@@ -350,10 +384,15 @@ static err_t cloud_receive_fn(void *arg, struct altcp_pcb *conn, struct pbuf *p,
     }
 
     HTTP_RESPONSE_CTX *ctx = (HTTP_RESPONSE_CTX*)arg;
+    // With a recv_fn, lwIP's http_client leaves acknowledging the body to
+    // us: without altcp_recved() the TCP window closes after TCP_WND bytes
+    // and any longer listing stalls until the server gives up
     if (!ctx || !g_http_cb_armed) { // abandoned request: drop the data
+        if (ctx) altcp_recved(conn, p->tot_len);
         pbuf_free(p);
         return ctx ? ERR_OK : ERR_ARG;
     }
+    altcp_recved(conn, p->tot_len);
     
     // Copy data from pbuf to buffer
     uint16_t to_copy = p->tot_len;
@@ -630,15 +669,11 @@ static err_t cloud_download_fn(void *arg, struct altcp_pcb *conn, struct pbuf *p
                 // Only copy if buffer has space
                 if (!ctx->overflow) {
                     if (ctx->offset + to_copy < ctx->capacity) {
-                        memcpy(ctx->buffer + ctx->offset, data + i, to_copy);
-                        ctx->offset += to_copy;
+                        download_put(ctx, data + i, to_copy);
                     } else {
                         // Fill remaining space
                         uint32_t space = ctx->capacity - ctx->offset;
-                        if (space > 0) {
-                            memcpy(ctx->buffer + ctx->offset, data + i, space);
-                            ctx->offset += space;
-                        }
+                        if (space > 0) download_put(ctx, data + i, space);
                         ctx->overflow = true;
                     }
                 }
@@ -679,6 +714,7 @@ static int cloud_download(const char *path, CloudFileSink *sink, char *msg, size
 
     memset(&g_download_ctx, 0, sizeof(g_download_ctx));
     g_download_ctx.buffer = sink->buffer;
+    g_download_ctx.segs = sink->segs;
     g_download_ctx.capacity = sink->capacity;
 
     int result;
@@ -701,7 +737,9 @@ static int cloud_download(const char *path, CloudFileSink *sink, char *msg, size
         return CLOUD_ERR_INVALID;
     }
     uint16_t body_len;
-    memcpy(&body_len, g_download_ctx.buffer + MZF_BODY_LEN_OFFSET, sizeof(body_len));
+    // the header lies in the first segment (128 < CLOUD_SEG_SIZE)
+    const uint8_t *head = g_download_ctx.segs ? g_download_ctx.segs[0] : g_download_ctx.buffer;
+    memcpy(&body_len, head + MZF_BODY_LEN_OFFSET, sizeof(body_len));
     const uint32_t total = MZF_HEADER_SIZE + body_len;
     if (g_download_ctx.offset < total) {
         snprintf(msg, msg_len, "File truncated (incomplete MZF)");
