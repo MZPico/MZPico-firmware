@@ -83,6 +83,7 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
     clock_apply_pending();
     out[56] = clock_source();
     put32(out + 57, clock_ntp_age());
+    out[61] = clock_tz_bad() ? 1 : 0;
 }
 
 void card_restart(void) { request_card_restart(); }

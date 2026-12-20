@@ -22,7 +22,8 @@
 //  55 u8  restarts since power-on (RESTART count, watchdog scratch[1])
 //  56 u8  clock source: 0 not set, 1 set by the Z80 (Unicard RTCSET), 2 NTP
 //  57 u32 seconds since the last NTP sync (0xFFFFFFFF = never)
-//  61..63 reserved (0)
+//  61 u8  1 = the [clock] timezone was not understood (the default applies)
+//  62..63 reserved (0)
 // The date and time themselves: the Unicard RTCGETD/RTCGETT commands.
 // Free space comes from f_getfree: on a large FAT32 card without valid
 // FSInfo the first call scans the FAT (seconds); it runs under EXWAIT.

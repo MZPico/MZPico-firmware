@@ -1,20 +1,23 @@
 #include "clock.hpp"
 
-#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <time.h>
 #include "pico/stdlib.h"
-#include "pico/aon_timer.h"
 #include "hardware/rtc.h"
 #include "ff.h"
+#include "tz.h"
 #ifdef USE_PICO_W
 #include "lwip/apps/sntp.h"
 #endif
 
+// The RTC holds UTC; every read converts to local wall time with the zone
+// rules (tz.c), every set from local wall time converts back. No newlib
+// time functions anywhere: their setenv/tzset allocate outside the SDK's
+// malloc lock and their state is shared between the cores.
+
 static volatile uint8_t g_source = CLOCK_UNSET;
-static uint64_t g_ntp_applied_us = 0;          // core 1: time_us_64 of the last applied sync
 static bool g_ntp_ever = false;
+static uint64_t g_ntp_arrived_us = 0;          // core 1: arrival stamp of the applied result
 
 // core 0 -> core 1 handoff: g_seq odd while core 0 writes
 static volatile uint32_t g_seq = 0;
@@ -22,47 +25,53 @@ static volatile uint32_t g_ntp_sec = 0, g_ntp_us = 0;
 static volatile uint64_t g_ntp_stamp = 0;      // time_us_64 when the answer arrived
 static uint32_t g_seq_applied = 0;             // core 1
 
-static bool g_rtc_up = false;                  // core 1: rtc_init done (never read a block in reset)
-static char g_tz[64];
+static bool g_inited = false;                  // core 1: RTC started, zone parsed
+static char g_boot_tz[64];                     // [clock] timezone from the boot ini
+static tz_rule g_rule;
+static bool g_tz_bad = false;                  // the configured zone was not understood
 static char g_ntp_server[64];
 static bool g_ntp_off = false;
 
-static bool g_inited = false;                   // core 1: RTC started, TZ applied
-static char g_boot_tz[64];                     // [clock] timezone from the boot ini
-
-static void apply_tz(const char* tz) {
+static void parse_zone(const char* tz) {
+    g_tz_bad = false;
     if (!tz || !*tz) tz = CLOCK_DEFAULT_TZ;
-    strncpy(g_tz, tz, sizeof(g_tz) - 1);
-    g_tz[sizeof(g_tz) - 1] = 0;
-    setenv("TZ", g_tz, 1);
-    tzset();
-}
-
-// First use (core 1, never before listen_loop on the boot path unless a
-// device writes a file there): start the RTC, apply the boot zone
-void clock_ensure(void) {
-    if (g_inited) return;
-    g_inited = true;
-    if (!g_rtc_up) { rtc_init(); g_rtc_up = true; }   // once: a second rtc_init would stop it
-    apply_tz(g_boot_tz);
-}
-
-void clock_set_tz(const char* tz) {
-    clock_ensure();
-    // the RTC holds wall time: the same moment, re-expressed in the new zone
-    struct timespec ts;
-    const bool have = aon_timer_is_running() && aon_timer_get_time(&ts);
-    apply_tz(tz);
-    if (have) aon_timer_set_time(&ts);
+    if (!tz_parse(tz, &g_rule)) {
+        g_tz_bad = true;                           // shown on the Clock page; the default applies
+        tz_parse(CLOCK_DEFAULT_TZ, &g_rule);
+    }
 }
 
 // Boot (core 1, before listen_loop): copies two strings, nothing else -
-// the power-up race budget (CLAUDE.md) has no room for rtc_init/tzset
+// the power-up race budget (CLAUDE.md) has no room for more
 void clock_boot_init(const char* tz, const char* ntp_server) {
     strncpy(g_boot_tz, tz ? tz : "", sizeof(g_boot_tz) - 1);
     if (!ntp_server || !*ntp_server) ntp_server = "pool.ntp.org";
     g_ntp_off = !strcasecmp(ntp_server, "off");
     strncpy(g_ntp_server, ntp_server, sizeof(g_ntp_server) - 1);
+}
+
+// First use (core 1, after serving started): start the RTC, parse the zone
+void clock_ensure(void) {
+    if (g_inited) return;
+    g_inited = true;
+    rtc_init();
+    parse_zone(g_boot_tz);
+}
+
+void clock_set_tz(const char* tz) {
+    clock_ensure();
+    parse_zone(tz);                                // the RTC keeps UTC: only the display moves
+}
+
+bool clock_tz_bad(void) { return g_tz_bad; }
+
+static void rtc_put_utc(int64_t utc) {
+    tz_tm t;
+    tz_secs_to_tm(utc, &t);
+    datetime_t dt;
+    dt.year = t.year; dt.month = t.month; dt.day = t.day;
+    dt.dotw = t.wday; dt.hour = t.hour; dt.min = t.min; dt.sec = t.sec;
+    rtc_set_datetime(&dt);
 }
 
 void clock_apply_pending(void) {
@@ -74,34 +83,49 @@ void clock_apply_pending(void) {
     __asm volatile("" ::: "memory");
     if (g_seq != s) return;                    // torn: core 0 wrote meanwhile, next read
     g_seq_applied = s;
-    // the time since the answer arrived, so the RTC is set to NOW
-    uint64_t now = time_us_64();
-    uint64_t t_us = (uint64_t)sec * 1000000u + us + (now - stamp);
-    struct timespec ts;
-    ts.tv_sec = (time_t)(t_us / 1000000u);
-    ts.tv_nsec = (long)(t_us % 1000000u) * 1000;
     clock_ensure();
-    aon_timer_set_time(&ts);                   // UTC -> local fields via the TZ rules
+    // NOW = the answer + the time since it arrived; the RTC counts whole
+    // seconds, so round to the nearest one (within +-0.5 s)
+    const uint64_t t_us = (uint64_t)sec * 1000000u + us + (time_us_64() - stamp) + 500000u;
+    rtc_put_utc((int64_t)(t_us / 1000000u));
     g_source = CLOCK_NTP;
-    g_ntp_applied_us = now;
+    g_ntp_arrived_us = stamp;
     g_ntp_ever = true;
 }
 
-void clock_mark_manual(void) { g_source = CLOCK_MANUAL; }
+bool clock_now_local(tz_tm* out) {
+    clock_apply_pending();
+    if (!g_inited || !rtc_running()) return false;
+    datetime_t dt;
+    if (!rtc_get_datetime(&dt)) return false;
+    tz_tm u = {dt.year, dt.month, dt.day, dt.hour, dt.min, dt.sec, 0};
+    tz_secs_to_tm(tz_utc_to_local(&g_rule, tz_tm_to_secs(&u), nullptr), out);
+    return true;
+}
+
+bool clock_set_local(const tz_tm* t) {
+    if (!tz_valid_local(t)) return false;
+    clock_ensure();
+    rtc_put_utc(tz_local_to_utc(&g_rule, tz_tm_to_secs(t)));
+    g_source = CLOCK_MANUAL;
+    return true;
+}
+
 uint8_t clock_source(void) { return g_source; }
 
 uint32_t clock_ntp_age(void) {
     if (!g_ntp_ever) return 0xFFFFFFFFu;
-    return (uint32_t)((time_us_64() - g_ntp_applied_us) / 1000000u);
+    return (uint32_t)((time_us_64() - g_ntp_arrived_us) / 1000000u);
 }
 
-// FatFS stamps files through get_fattime (fatfs-sdk my_rtc.c, linked with
-// --wrap=get_fattime): bring in a pending NTP result first. Without a set
-// clock FatFS gets 0, as before.
-extern "C" DWORD __real_get_fattime(void);
+// FatFS stamps files through get_fattime (linked with --wrap=get_fattime:
+// this replaces the fatfs-sdk one, which goes through newlib's mktime /
+// localtime_r). Local time; 0 while the clock is not set, as before.
 extern "C" DWORD __wrap_get_fattime(void) {
-    clock_apply_pending();
-    return __real_get_fattime();
+    tz_tm t;
+    if (!clock_now_local(&t) || t.year < 1980 || t.year > 2107) return 0;
+    return (DWORD)(t.year - 1980) << 25 | (DWORD)t.month << 21 | (DWORD)t.day << 16 |
+           (DWORD)t.hour << 11 | (DWORD)t.min << 5 | (DWORD)(t.sec / 2);
 }
 
 extern "C" void clock_ntp_result(uint32_t sec, uint32_t us) {

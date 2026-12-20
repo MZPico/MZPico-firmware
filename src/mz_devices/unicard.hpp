@@ -117,6 +117,7 @@ private:
     void cmdFddMount();
     void cmdRtcGet(bool date);
     void cmdRtcSet(bool date);
+    void refreshRtc();
     void cmdRev();
     void cmdRevd();
     void cmdListVol();

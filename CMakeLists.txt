@@ -155,6 +155,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/heap_diag.c
     ${SRC_ROOT}/card_info.cpp
     ${SRC_ROOT}/clock.cpp
+    ${SRC_ROOT}/tz.c
     ${SRC_ROOT}/ini_catalog.cpp
     ${SRC_ROOT}/http_utils.c
     ${SRC_ROOT}/config.cpp

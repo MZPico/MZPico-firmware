@@ -406,7 +406,7 @@ void device_main1(void) {
     }
     // [clock] timezone and ntp_server (every board: the zone also dates
     // files). Only two dictionary lookups and two string copies here - the
-    // RTC start and tzset wait for the first use (clock_ensure, core 1)
+    // RTC start and the zone parse wait for the first use (clock_ensure)
     clock_boot_init(iniparser_getstring(ini, "clock:timezone", ""),
                     iniparser_getstring(ini, "clock:ntp_server", ""));
     int sectionNumber = iniparser_getnsec(ini);
