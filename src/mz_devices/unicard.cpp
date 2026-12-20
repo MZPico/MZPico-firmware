@@ -919,6 +919,7 @@ void UnicardDevice::cmdWifiSet() {
 // strongest first (Stream::WIFI_SCAN). Up to CLOUD_SCAN_MAX networks.
 void UnicardDevice::cmdWifiScan() {
 #ifdef USE_PICO_W
+    closeFile();                      // a reset during the scan must not leave it open
     closeDir();
     async_done_ = false;
     async_kind_ = AsyncKind::SCAN;
