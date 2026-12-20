@@ -426,9 +426,15 @@ size=512K
   the pool and learn (a short form inside `GET /api/heap`);
   `GET /api/ramdisk/clear` empties it at the next MZ-800 reset.
 - **RAM**: `cow_pool` KB plus about 6 bytes per KB of disk (3 KB for
-  512 KB), allocated at boot. On a Pico W with WiFi up the default 72 KB
-  pool leaves about 40 KB of heap: enough for the network, **not** for a
-  cloud file load (49 KB) next to the RAM disk.
+  512 KB), allocated at boot. On a Pico W a cloud file load (up to 49 KB)
+  takes what the heap can give and borrows the rest from free pool slots
+  (only empty ones, or ones equal to the image again — never a slot holding
+  a change); they return when the file is closed, before the program runs.
+  After software that fills the pool (Prince of Persia uses ~64 of the 72
+  slots) a large cloud file may not fit: the explorer's F1 panel shows the
+  current limit (`Cloud max`). Learn mode frees slots by writing back;
+  without it, power-off or `/api/ramdisk/clear` (applied at the next
+  MZ-800 reset) empties the pool.
 - **Changing the image while it is in use**: the running disk is a
   snapshot of the image as it was at power-up. Flash writes never stop or
   disturb it (an access waits out a flash erase/program). When the file is
