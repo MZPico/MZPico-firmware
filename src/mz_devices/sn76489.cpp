@@ -80,18 +80,22 @@ int SN76489Device::readConfig(dictionary *ini) {
         return iniparser_getint(ini, full_key.c_str(), default_value);
     };
 
-    channelPan[0] = get_int("tone0_pan", 20);
-    channelPan[1] = get_int("tone1_pan", 80);
-    channelPan[2] = get_int("tone2_pan", 40);
-    channelPan[3] = get_int("noise_pan", 60);
-    masterVolume = get_int("volume", 20);
-    
-    if (masterVolume > 100) masterVolume = 100;
-    
-    for (int i = 0; i < 4; i++) {
-        if (channelPan[i] > 100) channelPan[i] = 100;
+    // Clamp as int, THEN narrow: a negative value (-5) used to wrap to
+    // 251 and clamp to 100
+    auto level = [&](const char* key, int dflt) {
+        int v = get_int(key, dflt);
+        if (v < 0) v = 0;
+        if (v > 100) v = 100;
+        return (uint8_t)v;
+    };
+    channelPan[0] = level("tone0_pan", 20);
+    channelPan[1] = level("tone1_pan", 80);
+    channelPan[2] = level("tone2_pan", 40);
+    channelPan[3] = level("noise_pan", 60);
+    masterVolume = level("volume", 20);
+
+    for (int i = 0; i < 4; i++)
         pan256[i] = (uint16_t)((channelPan[i] * 256) / 100);
-    }
     
     return 0;
 }

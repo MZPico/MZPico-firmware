@@ -310,7 +310,7 @@ void UnicardDevice::onParamsComplete() {
         // a separate SETCONFIG). ctrl 0 = volume, 1.. = the device's pans.
         const char* sec = reinterpret_cast<char*>(buf_);
         const uint8_t* p = buf_ + strlen(sec) + 1;
-        MZDevice* d = MZDeviceManager::find(sec);
+        MZDevice* d = MZDeviceManager::findRunning(sec);
         if (!d) { setError(uc::errNO_FILE); break; }
         if (d->setAudioLevel(p[0], p[1]) != 0) { setError(uc::errBAD_PARAM); break; }
         setOk();

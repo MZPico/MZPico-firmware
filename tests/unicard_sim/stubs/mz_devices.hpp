@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <string>
+#include <strings.h>
 #include <vector>
 #include <utility>
 #include "common.hpp"
@@ -29,6 +30,9 @@ public:
     uint8_t getReadCount() const { return readPortCount; }
     uint8_t getWriteCount() const { return writePortCount; }
     std::string getDevID() const { return devID; }
+    bool isEnabled() const { return enabled; }
+    void Disable() { enabled = false; }
+    void Enable() { enabled = true; }
     void initializePortMappings(const std::vector<uint8_t>& r, const std::vector<uint8_t>& w) {
         readPortCount = r.size(); for (uint8_t i = 0; i < readPortCount; ++i) readMappings[i].port = r[i];
         writePortCount = w.size(); for (uint8_t i = 0; i < writePortCount; ++i) writeMappings[i].port = w[i];
@@ -43,6 +47,11 @@ protected:
 // Device lookup for AUDIOSET: the test installs a finder
 class MZDeviceManager {
 public:
-    static inline MZDevice* (*finder)(const std::string&) = nullptr;
-    static MZDevice* find(const std::string& id) { return finder ? finder(id) : nullptr; }
+    // the test supplies the candidate; the rest mirrors src/mz_devices.cpp
+    // findRunning: running devices only, names compared case-insensitively
+    static inline MZDevice* candidate = nullptr;
+    static MZDevice* findRunning(const char* id) {
+        MZDevice* d = candidate;
+        return (d && d->isEnabled() && strcasecmp(d->getDevID().c_str(), id) == 0) ? d : nullptr;
+    }
 };

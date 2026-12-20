@@ -40,8 +40,8 @@ All notable changes to the MZPico firmware.
   - **Sound** (Deluxe): the PSG volume and the pan of its tone 1-3 and
     noise channels, the beeper's volume and pan, as sliders (volume: a
     filled bar; pan: L..R with a centre mark). CR enters, Up/Down picks a
-    slider, Left/Right moves it by 5 (SHIFT: 1) and the card applies it at
-    once (no restart); T plays a short test sound on that channel (the
+    slider, Left/Right moves it by 5 (SHIFT: 1; held, it repeats) and the
+    card applies it at once (no restart); T plays a short test sound on that channel (the
     beeper rows: the monitor beep); leaving a slider saves it into
     `mzpico.ini`. Only the psg/ctc sections the ini enables are shown.
   - **WiFi** (Pico W): network, state, IP and REST port. CR scans and
@@ -74,6 +74,10 @@ All notable changes to the MZPico firmware.
 
 ### Fixed
 
+- psg: a negative `volume` or `*_pan` in the ini wrapped to 100 (`-5` was
+  full volume); values are clamped to 0..100 before use.
+- ctc: the beeper volume scales the output after the DC blocker, so a
+  volume change while the line rests no longer clicks.
 - **Pico W: cloud programs failed with "Out of memory" next to a COW RAM
   disk** (`[ramdisk] mode=cow`). A cloud file is downloaded whole into RAM
   before the Z80 loads it, and the firmware always asked for one 49 KB

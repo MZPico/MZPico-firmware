@@ -396,8 +396,12 @@ void CTCDevice::renderSample(int16_t& left, int16_t& right) {
         applyWrite(a, dt);
     });
 
-    int32_t amplitude = (CTC_BASE_AMPLITUDE * volume) / 100;
-    int32_t sample = tone.finishSample(amplitude);
+    // The DC blocker runs on the full-scale line; the volume scales its
+    // output. Scaling before it (as before) made a volume step at a resting
+    // line level a step INTO the blocker: a tick decaying over ~6 ms. The
+    // blocker is linear, so steady-state output is unchanged.
+    int32_t sample = tone.finishSample(CTC_BASE_AMPLITUDE);
+    sample = (sample * (int32_t)volume) / 100;
 
     left = static_cast<int16_t>((sample * (int32_t)(256 - pan256)) >> 8);
     right = static_cast<int16_t>((sample * (int32_t)pan256) >> 8);
