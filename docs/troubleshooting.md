@@ -1,0 +1,99 @@
+# Troubleshooting
+
+## The boot menu does not appear
+
+- **Press RESET twice within a few seconds.** This restarts the card
+  completely. If the menu still does not come, press RESET once more: after a
+  full restart the card can be a moment later than the MZ-800 looking for it.
+- **Was the card connected to USB?** A card that started while powered from
+  USB, before the MZ-800 was on, stays in USB mode. Unplug USB, switch the
+  MZ-800 off and on.
+- **A recent configuration change?** A mistake in `mzpico.ini` (a malformed
+  line, a wrong port list) stops the card at boot, and it looks dead. Put the
+  card on USB (MZ-800 off) or take out the SD card, and fix or remove
+  `mzpico.ini` on a PC — without one on the SD card, the one on the internal
+  flash is used. A backup made by Settings is `mzpico.bak` next to it:
+  rename it to `mzpico.ini`.
+- **`[pico_mgr]` or `[sramdisk]` removed or switched off?** The menu needs
+  both. Settings refuses this, but an edited file may not — add them back:
+
+  ```ini
+  [sramdisk]
+
+  [pico_mgr]
+  ```
+
+## A device is missing
+
+A device that is configured but does not show up (for example, a drive the
+explorer does not list) was **skipped at boot**:
+
+- it needs a board you do not have (`ramdisk`, `psg`, `ctc` are Deluxe only;
+  Settings → Options marks such sections "(other board)");
+- it is switched off (`enabled` off);
+- **it did not fit in RAM.** RAM-backed RAM disks and large pools take the
+  most. Use file-backed images or smaller sizes — see
+  [Configuration → RAM budget](configuration.md#ram-budget). The Pico W and
+  16 MB builds have less RAM to spare.
+- two devices use the same ports: give each its own `base_port`.
+
+## The flash shows "no medium" after an update
+
+Since v0.6.0 the internal flash volume on 2 MB Picos is larger (1152 KB).
+A 2 MB card coming from an older release shows "no medium" over USB until it
+is formatted once with `mzpico_format_2m_<version>.uf2`, which **erases** the
+flash volume — copy its files off over USB **before** updating. Until then the
+MZ-800 boots only if there is a `mzpico.ini` on the SD card. 16 MB cards are
+not affected.
+
+A damaged flash volume is never reformatted by itself — it also shows as
+"no medium"; format it with the formatter UF2.
+
+On 16 MB boards, a flash volume created before v0.3.0 works but lacks the
+protection against power loss during writes; copy the files off and reformat
+to upgrade it.
+
+## Settings → Restart the card freezes the screen
+
+Press RESET once: the card has restarted by then and the menu appears.
+
+## WiFi does not connect
+
+- Check the network name and password on **Settings → WiFi**; `Failed`
+  means a wrong password or a network out of reach.
+- Only 2.4 GHz networks work (the Pico W has no 5 GHz radio). WPA3-only
+  networks are not supported.
+- A network whose name contains unusual control characters is not listed:
+  choose **Other network…** and type it.
+
+## The time is wrong
+
+- Without WiFi, the clock has to be set by hand after every power-up
+  (Settings → Date/Time): the card has no battery for it.
+- An hour off: pick your time zone in Settings → Date/Time.
+
+## Writing to the internal flash is slow
+
+Every save on `flash:/` updates the flash filesystem's map, which takes tens
+of milliseconds. Bulk writes — formatting a floppy image, copying many files
+under CP/M — are several times slower than on the SD card. Keep working disks
+on `sd:/`.
+
+## Known limitations
+
+- Only extended DSK floppy images are supported, not the standard DSK
+  variant. Copy-protected disks that rely on low-level tricks do not work.
+- Quick Disk boot needs the 9Z-504M ROM (JSS and Willy's ROMs have no Quick
+  Disk driver).
+- Folders mounted as floppies cannot be booted; BASIC BRD random-access files
+  are not supported on them; only 720 KB LEC CP/M disks.
+- Sound needs the Deluxe board. The power-on beep is heard only from the
+  machine's own speaker.
+- Software written for MZPico's protocol before v0.4.0 (port 0x40) no longer
+  works.
+- A real Unicard and MZPico cannot share one machine.
+- The card's clock is not battery-backed.
+
+## See also
+
+- [Getting started](getting-started.md) · [Configuration](configuration.md) · [Settings](settings.md)

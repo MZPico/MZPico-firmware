@@ -1,0 +1,102 @@
+# File explorer
+
+The explorer browses the card's storage — `sd:/`, `flash:/` and, on a Pico W,
+`cloud:/` — and launches programs and disk images. Start it from the
+[boot menu](boot-menu.md) (`E` in the default configuration).
+
+![The MZPico file explorer](../resources/screenshots/explorer.png)
+
+## Moving around
+
+| Key | Action |
+|-----|--------|
+| Cursor Up / Down | Previous / next entry |
+| Cursor Left / Right | 20 entries back / forward |
+| `A`–`Z`, `0`–`9` | Jump to the first name starting with what you typed (case-insensitive); any cursor key starts a new search |
+| `CR` | Open a directory (`..` goes up), or launch the selected file |
+| `F2` | Next storage device (`sd`, `flash`, `cloud`) |
+| `F5` | Back to the boot menu |
+
+The explorer shows directories and launchable files (`.MZF`, `.M12`,
+`.DSK`, `.MZQ`); **SHIFT+F4** toggles all files. A directory lists at most
+600 entries. The explorer remembers where you were (and your recent
+launches) in `mzpico.sav` on the card.
+
+The icon in the top right corner shows the WiFi state on a Pico W: blinking
+while connecting, steady when connected. When WiFi connects while the
+explorer is open and you have not typed anything yet, the view jumps to
+`cloud:/`.
+
+## Launching
+
+| File | What happens |
+|------|--------------|
+| `.MZF`, `.M12` | Loaded and started |
+| `.DSK` | Mounted into floppy drive 1 and booted through the ROM |
+| `.MZQ` | Mounted into the Quick Disk and booted through the ROM |
+
+Programs from `cloud:/` are downloaded into the card's RAM first; files up
+to about 49 KB load, the F1 panel shows the current limit (`Cloud max`).
+
+## Function keys
+
+The footer shows the keys; holding **SHIFT** switches it to the second set.
+
+| Key | Action | SHIFT + key | Action |
+|-----|--------|-------------|--------|
+| `F1` | File information | `SHIFT+F1` | Delete the selected file or (empty) directory, after `Y` |
+| `F2` | Next device | `SHIFT+F2` | Rename |
+| `F3` | Mount manager | `SHIFT+F3` | New directory |
+| `F4` | Recent launches | `SHIFT+F4` | Show all files / only launchable ones |
+| `F5` | Back to the menu | `SHIFT+F5` | Add the selected file to the boot menu |
+
+### F1 — file information
+
+Name, type and size; for an MZF its Sharp name, attribute, load and execute
+addresses; for a DSK its tracks, sides and creator. At the bottom: the
+firmware version, and on a Pico W the card's IP address and `Cloud max`
+(the largest cloud program that fits right now). On a `cloud:/` file, `S`
+saves it onto the card (`sd:/`, or `flash:/` without an SD card).
+
+![The F1 file information panel](../resources/screenshots/explorer-info.png)
+
+### F3 — mount manager
+
+Shows what is in floppy drives 1–4 and in the Quick Disk. With a `.DSK`, a
+`.MZQ` or a directory selected:
+
+- `1`–`4` mount it into that floppy drive (a directory is served as a
+  Disk BASIC or CP/M disk, see [Devices](devices.md#use-a-directory-as-a-floppy));
+- `Q` mounts an `.MZQ` into the Quick Disk;
+- `B` boots it (DSK / MZQ).
+
+Mounts made here last until the next MZ-800 reset; then the drives return to
+what `mzpico.ini` configures.
+
+![The F3 mount manager](../resources/screenshots/explorer-mounts.png)
+
+### F4 — recent launches
+
+The last eight programs or images started from the explorer; `1`–`8`
+starts one again.
+
+![The F4 recent launches](../resources/screenshots/explorer-recent.png)
+
+### Add to the boot menu
+
+**SHIFT+F5** on an `.MZF`, `.M12`, `.DSK` or `.MZQ` on `sd:/` or `flash:/`
+asks for a key (`A`–`Z`, `0`–`9`; not `F`, `Q`, `C`, `M`) and a description,
+then writes `key_<x>=<description>|<path>` into `[menu]` of the
+`mzpico.ini` the card booted from. The path may be at most 40 characters.
+The menu shows the entry at its next start.
+
+## Text entry
+
+Names (rename, new directory, menu description) are typed with the MZ-800
+keyboard: letters are lowercase, **SHIFT** gives uppercase; `DEL` deletes
+left of the cursor, `INST` inserts a space, cursor Left/Right move, `HOME`
+jumps to the start, `CLR` clears; `CR` accepts, `BREAK` cancels.
+
+## See also
+
+- [Settings](settings.md) · [Devices](devices.md) · [Common setups](recipes.md)

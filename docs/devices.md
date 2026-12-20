@@ -1,0 +1,165 @@
+# Devices
+
+The card pretends to be several pieces of MZ-800 hardware at once. This page
+explains what each one does and how to set it up.
+
+| Device | What the MZ-800 sees |
+|--------|----------------------|
+| [Floppy drives](#floppy-drives) (`fdc`) | The MZ-800 floppy controller with four drives |
+| [Quick Disk](#quick-disk) (`qd`) | The MZ-1F11 Quick Disk drive |
+| [SRAM boot card](#sram-boot-card) (`sramdisk`) | A battery SRAM card the ROM boots from — it starts the boot menu |
+| [PicoRD RAM disk](#picord-ram-disk) (`pico_rd`) | MZPico's own RAM disk; BASIC supports it out of the box |
+| [Paged RAM disk](#paged-ram-disk) (`ramdisk`) | An MZ-1R18-style RAM disk *(Deluxe)* |
+| [Sound](#sound) (`psg`, `ctc`) | The SN76489 sound chip and the beeper *(Deluxe)* |
+| Management device (`pico_mgr`) | The file system access the menu, explorer and Settings use ([Unicard compatibility](unicard.md)) |
+
+## How to change a device
+
+Every device setting is on the Settings program's **Options** page:
+
+1. Press `S` in the boot menu, go down to **Options**, press `CR`.
+2. Pick the device's section (for example `fdc`) and press `CR`.
+3. Pick the setting, press `CR`, change it, `CR` again.
+4. `ESC` back to the page list, go to **Config**, choose **Restart the card**.
+
+To switch a device off, set its `enabled` to off; to add one, choose
+**Add a section…**. Details: [Settings → Options](settings.md#options).
+(Or edit `mzpico.ini` on a PC — all keys are in [Configuration](configuration.md).)
+
+Images can live on `sd:/` or `flash:/`. For disks you write to often, prefer
+the SD card: writing to the internal flash is several times slower.
+
+## Floppy drives
+
+### Play a disk now
+
+In the [file explorer](explorer.md), select a `.DSK` and press `CR`: it is
+mounted into drive 1 and booted. **F3** (mount manager) puts an image into
+any of the four drives without booting. These mounts last until the next
+reset.
+
+### Keep a disk in a drive
+
+In **Settings → Options → fdc**, set `image_disk1` … `image_disk4` to the
+image's path (for example `sd:/cpm.dsk`), then restart the card. `F` in the
+boot menu boots drive 1.
+
+- Only *extended* DSK images are supported — the common format of MZ-800
+  disk images. The older standard DSK variant is not.
+- Reading, writing and formatting all work. Formatting can make a fresh disk
+  from nothing: name a file that does not exist yet as the drive's image, and
+  format it from the MZ-800.
+- **Write protection**: `write_protected` protects all four drives,
+  `write_protected1` … `write_protected4` each one. A read-only image file is
+  protected too.
+
+### Use a directory as a floppy
+
+A drive can show the files of a directory as a disk — handy for moving files
+between the PC and the MZ-800. Set the drive's image to the directory, and
+optionally its format with `fs_disk1` … `fs_disk4`:
+
+- `basic` — a Sharp Disk BASIC disk (320 KB): the directory's `.mzf` files
+  are its files (up to 63).
+- `cpm` — an LEC CP/M 2.2 data disk (720 KB): every file of the directory,
+  under 8.3 names (up to 128 files).
+
+Without a format setting, a directory with `.mzf` files becomes `basic`, any
+other `cpm`. You can also mount a directory with the explorer's F3.
+
+The disk is fully writable: files saved by BASIC or copied under CP/M appear
+as real files in the directory, deletes and renames are mirrored, and
+**formatting the disk deletes all its files**. It reports only as much free
+space as the card really has.
+
+Limits: a directory disk cannot be booted (boot from an image and use the
+directory as a data disk); BASIC's BRD random-access files are not
+supported; CP/M file sizes round up to 128 bytes; long names are shortened
+for CP/M. Format a directory disk only with its own system.
+
+## Quick Disk
+
+The Quick Disk takes an `.MZQ` image or a **directory of `.mzf` files**.
+Mount an `.MZQ` now with the explorer (select it: `CR` boots it, **F3** →
+`Q` mounts it), or keep an image or directory in the drive with
+**Settings → Options → qd → image**.
+
+- With a directory, its `.mzf` files are the disk's content. Saving from the
+  MZ-800 creates a real `.mzf` file (named after the program; saving the same
+  name again overwrites it). Formatting deletes all `.mzf` files in the
+  directory.
+- An `.MZQ` image is written in place.
+- `write_protected` makes either kind read-only.
+
+Booting from the Quick Disk (`Q` in the menu) needs the 9Z-504M ROM; other
+ROMs have no Quick Disk driver.
+
+## SRAM boot card
+
+The MZ-800 can boot from a battery-backed SRAM card. MZPico emulates one —
+that is how the boot menu appears a moment after power-on or reset. At the
+monitor prompt, the `EB` command starts it too.
+
+Its image is `@menu` (the boot menu). It can be any `.MZF` program instead,
+which the machine then boots directly — but the menu, explorer and Settings
+start from `@menu`, so keep it unless you really want something else.
+Settings does not let you remove or switch off this device.
+
+## PicoRD RAM disk
+
+MZPico's own RAM disk. It works on **every board**, and the bundled BASIC
+(`@basic`) has a driver for it, so it is ready to use from BASIC.
+
+- By default it is backed by the file `flash:/pico_rd.img`: it keeps its
+  content when switched off and costs almost no RAM.
+- With an empty `image`, it lives in the Pico's RAM and is empty after
+  power-up.
+- `mode` = `cow` gives a large, fast disk from an image in the internal
+  flash — see [COW RAM disk](ramdisk-cow.md).
+
+For programmers, its ports (base `0x45`): `+0` control (any access: position
+0), `+1` data (the byte at the position, which then advances and wraps at
+`size`), `+2`/`+3`/`+4` the position's bytes 2/1/0 (a write replaces that
+byte), `+5` ADDRS (writes bytes 0, 1, 2 of the position in turn), `+6` ADDRI
+(skips forward by the byte written).
+
+## Paged RAM disk
+
+*(Deluxe board)* An MZ-1R18-style RAM disk with 64 KB pages, as MZ-1R18
+software expects. Add it with **Settings → Options → Add a section… →
+ramdisk**.
+
+- Set `size` to `131072` or more for software that switches pages — with
+  one page (the default 65536) every page select lands on page 0.
+- Backed by RAM (lost at power-off), or by a file through `image`.
+- `mode` = `cow` gives a large, fast disk from a flash image — see
+  [COW RAM disk](ramdisk-cow.md). Prince of Persia's RAM-disk version runs
+  this way.
+- The card has one COW disk: if both `ramdisk` and `pico_rd` use
+  `mode=cow`, the first section in the file gets it.
+- On the Frugal board use the PicoRD disk instead.
+
+## Sound
+
+*(Deluxe board)* Both MZ-800 sound sources play in stereo through the card's
+sound output:
+
+- **`psg`** — the SN76489 sound chip: three tone channels and noise, each
+  with its own place in the stereo picture.
+- **`ctc`** — the beeper: monitor beeps, BASIC `MUSIC`, MZ-700 melodies and
+  the 1-bit music of many games (including ZX Spectrum ports) — whether a
+  program uses the MZ-800 ports (`0xd0`–`0xd7`) or the MZ-700 memory
+  addresses (`0xE004`–`0xE008`).
+
+Set the volume and the stereo position by ear in
+**[Settings → Sound](settings.md#sound)**: the sliders apply at once and are
+saved when you leave them.
+
+The beep right at power-on plays before the card's sound has started; you
+hear it only from the machine's own speaker.
+
+## See also
+
+- [Settings](settings.md) — changing all of this on the MZ-800
+- [Common setups](recipes.md) — ready-made configurations
+- [Configuration](configuration.md) — every key of every section
