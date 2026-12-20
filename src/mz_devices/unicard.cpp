@@ -776,7 +776,12 @@ void UnicardDevice::streamNext() {
             const IniRow& e = ini_rows_[ini_i_++];
             strncpy(r, e.a.c_str(), 31);
             if (ini_mode_ == 2) { strncpy(r + 32, e.b.c_str(), 11); rec_[44] = e.flags; }
-            else strncpy(r + 32, e.b.c_str(), 79);
+            else if (e.a.size() > 31 || e.b.size() > 78) {
+                // did not fit: byte 111 = 1 tells the editor not to save it
+                // back (it would write the cut value); the value then has 78
+                strncpy(r + 32, e.b.c_str(), 78);
+                rec_[111] = 1;
+            } else strncpy(r + 32, e.b.c_str(), 79);
         }
         rec_count_ = INI_RECORD_SIZE;
         setOk();
@@ -819,7 +824,7 @@ static bool key_line(const char* t, const char* key, size_t keylen) {
 }
 
 static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char* key, const char* val) {
-    FILINFO fno;
+    static FILINFO fno;   // ~280 bytes with LFN: never on the ~2 KB core-1 stack
     FRESULT r = f_stat(path, &fno);
     if (r != FR_OK) return r;
     if (fno.fsize > 16384) return FR_DENIED;
@@ -915,6 +920,14 @@ static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char
         }
         p += len;
     }
+    // a deleted LAST section: its trailing comments (the default ini's
+    // commented-out templates) stay, as they do before a following section
+    if (del_sec && in_sec && pend) {
+        // no doubled blank line: the one before the deleted header stayed
+        const bool blank_end = o >= 2 && out[o - 1] == '\n' && (out[o - 2] == '\n' || (o >= 3 && out[o - 2] == '\r' && out[o - 3] == '\n'));
+        while (blank_end && (*pend == '\r' || *pend == '\n')) pend++;
+        emit(pend, strlen(pend));
+    }
     if (in_sec && !done) emit_kv();
     flush_blanks();
     if (!seen && vallen) {
@@ -942,13 +955,22 @@ static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char
 // SETCONFIG section key value: value empty = delete the key. Updates the
 // in-memory config GETCONFIG serves (the menu sees it at its next start)
 // and the ini file that was loaded at boot (sd:/ or flash:/), in place.
+static void ini_quote(char* out, const char* v);   // below
+
 void UnicardDevice::cmdSetConfig() {
     const char* sec = reinterpret_cast<char*>(buf_);
     const char* key = sec + strlen(sec) + 1;
     const char* val = key + strlen(key) + 1;
     if (!*sec || !*key || strchr(sec, ']') || strchr(key, '=')) { setError(uc::errBAD_PARAM); return; }
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
-    ffDone(setConfigKey(sec, key, val, val));
+    // the file gets the value as iniparser reads it back: quoted when it
+    // holds ; # quotes or edge blanks (the editor sends values unquoted)
+    char* q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // core-1 stack is ~2 KB
+    if (!q) { ffDone(FR_NOT_ENOUGH_CORE); return; }
+    ini_quote(q, val);
+    FRESULT r = setConfigKey(sec, key, val, q);
+    free(q);
+    ffDone(r);
 }
 
 // One key of the loaded config: `val` into the in-memory copy GETCONFIG
@@ -970,7 +992,6 @@ FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char
     return rewrite_ini(fil_, picoConfigPath.c_str(), sec, key, fileval);
 }
 
-#ifdef USE_PICO_W
 // An ini value as iniparser reads it back: unquoted values end at ';'/'#'
 // and lose surrounding blanks, so such values go in double quotes with '\'
 // escapes (iniparser's parse_quoted_value). out holds 2*len+3.
@@ -984,7 +1005,6 @@ static void ini_quote(char* out, const char* v) {
     *out++ = '"';
     *out = 0;
 }
-#endif
 
 // WIFISET ssid password (MZPico extension): connect to another network now
 // and keep it in [cloud] of the loaded ini. Empty password = open network
@@ -1155,8 +1175,11 @@ void UnicardDevice::cmdIni() {
             }
         } else if (t == 2) {
             if (ini_mode_ == 2 && sec_row >= 0 && lower(a) == "enabled") {
-                const std::string lv = lower(v);
-                const bool off = lv == "false" || lv == "0" || lv == "no" || lv == "off" || lv == "n";
+                // as iniparser_getboolean(..., true) reads it at boot: the
+                // first character decides (n/N/0/f/F false), anything else
+                // - "off", empty - keeps the default, true
+                const char c0 = v.empty() ? 0 : v[0];
+                const bool off = c0 == 'n' || c0 == 'N' || c0 == '0' || c0 == 'f' || c0 == 'F';
                 if (off) ini_rows_[sec_row].flags |= 4; else ini_rows_[sec_row].flags &= (uint8_t)~4;
             } else if (ini_mode_ == 3 && in_want) {
                 size_t i = 0;
