@@ -63,6 +63,12 @@ private:
 // "524288", "0x80000", "512K", "512k", "1M": bytes
 uint32_t cow_parse_size(const char* s);
 
+// Lend n free 1 KB pool slots of the COW RAM disk (CowStore::lend; all or
+// nothing, false without a COW disk) / give them back. Core 1 only.
+bool cow_loan(uint8_t** seg, uint32_t n);
+void cow_unloan(uint8_t* const* seg, uint32_t n);
+uint32_t cow_lendable(void);   // slots cow_loan() could lend now (0 without a COW disk)
+
 // REST / diagnostics (core 0). The JSON is the cow disk's state, whichever
 // device runs it ("device": "ramdisk" | "pico_rd"). Plain C linkage: the C
 // heap diagnostic embeds the brief form.

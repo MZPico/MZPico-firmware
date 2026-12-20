@@ -37,7 +37,7 @@ enum : uint8_t {
     cmdRTCSETD = 0x60, cmdRTCSETT = 0x61, cmdRTCGETD = 0x62, cmdRTCGETT = 0x63,
     // MZPico extensions (docs/unicard-migration-plan.md)
     cmdX_LISTVOL = 0x90, cmdX_GETCONFIG = 0x92, cmdX_WIFISTATUS = 0x93,
-    cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A,
+    cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B,
     // Internal: reported in status byte 1 while streaming a file
     cmdINTGETC = 0xF0, cmdINTPUTC = 0xF1
 };
@@ -125,6 +125,10 @@ private:
     static bool isCloudPath(const char* p);
     void startCloudDir(const char* path);
     void startCloudFile(const char* path);
+    static uint8_t* allocCloudBuf(uint32_t* cap);
+    bool allocCloudTarget();           // heap, else a COW pool loan -> file_sink_
+    void releaseCloudBuf();            // frees the heap buffer / returns the loan
+    FRESULT writeCloudBuf(const char* path, uint32_t len);
     void finishAsync();
     static void cloudSinkAdd(void* ctx, const char* name, size_t len, bool is_dir, uint32_t size);
     static void cloudDone(void* ctx, int result, const char* msg);
@@ -167,6 +171,7 @@ private:
     bool file_open_ = false;
     uint8_t file_mode_ = 0;
     const uint8_t* mem_ = nullptr;     // embedded pseudo-file (@menu etc.)
+    uint8_t* const* mem_seg_ = nullptr; // non-null: mem_ is CLOUD_SEG_SIZE pieces (a pool loan)
     uint32_t mem_size_ = 0, mem_pos_ = 0;
     uint16_t served_sum_ = 0;          // 16-bit sum of file bytes served since OPEN (SERVEDSUM)
 
@@ -181,8 +186,24 @@ private:
     volatile int async_result_ = 0;
     uint8_t* cloud_buf_ = nullptr;     // download target, allocated per transfer
     static constexpr uint32_t CLOUD_FILE_MAX = 0xBE00 + 128 + 256;
+    // A tight heap (a mode=cow RAM disk keeps ~80 KB) gets a smaller
+    // download buffer instead of none: the largest block that still leaves
+    // CLOUD_HEAP_RESERVE free for lwIP's receive pbufs (MEM_LIBC_MALLOC)
+    static constexpr uint32_t CLOUD_FILE_MIN = 4 * 1024;
+    static constexpr uint32_t CLOUD_HEAP_RESERVE = 4 * 1024;
+    static constexpr uint32_t CLOUD_ALLOC_STEP = 1024;
     CloudDirSink dir_sink_{};
     CloudFileSink file_sink_{};
+    // A CLOUD_FILE_MAX download in the heap's largest block topped up with
+    // lent COW pool slots: when the heap cannot give the full size (the
+    // pool is what consumed it)
+    static constexpr uint32_t CLOUD_LOAN_SEGS = (CLOUD_FILE_MAX + CLOUD_SEG_SIZE - 1) / CLOUD_SEG_SIZE;
+    // Segmented target: loan_seg_[0..heap_segs_) are 1 KB pieces of the
+    // heap buffer, the next loan_n_ entries lent pool slots
+    uint8_t* loan_seg_[CLOUD_LOAN_SEGS] = {};
+    uint8_t loan_n_ = 0;
+    uint8_t heap_segs_ = 0;
+    bool segmented_ = false;
     std::string copy_dst_;             // COPY from cloud: written when the download lands
 
     uint8_t rtc_day_ = 1, rtc_month_ = 1, rtc_year_ = 0, rtc_h_ = 0, rtc_m_ = 0, rtc_s_ = 0;

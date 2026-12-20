@@ -12,6 +12,9 @@
 #include "file.hpp"
 #include "config.hpp"
 #include "cloud_fs.hpp"
+#ifdef USE_PICO_W
+#include "cow_disk.hpp"
+#endif
 #include "embedded_mzf.hpp"
 #include "sharpmz_ascii.h"
 #include <cstring>
@@ -151,7 +154,7 @@ void UnicardDevice::softReset() {
 
 void UnicardDevice::closeFile() {
     if (file_open_) { f_close(&fil_); file_open_ = false; }
-    if (cloud_buf_) { free(cloud_buf_); cloud_buf_ = nullptr; }
+    releaseCloudBuf();
     mem_ = nullptr; mem_size_ = mem_pos_ = 0;
     file_mode_ = 0;
 }
@@ -370,7 +373,35 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // MZPico extensions
     case uc::cmdX_LISTVOL:    cmdListVol(); break;
     case uc::cmdX_GETCONFIG:  beginParams("S"); break;
-    case uc::cmdX_WIFISTATUS: { uint8_t s = static_cast<uint8_t>(cloud_wifi_state()); setOutput(&s, 1, false); break; }
+    case uc::cmdX_WIFISTATUS: {
+        // state, then the IPv4 address (4 bytes, zero when not connected);
+        // clients that read only the state byte are unaffected
+        uint8_t s[5];
+        s[0] = static_cast<uint8_t>(cloud_wifi_state());
+        cloud_wifi_ip(s + 1);
+        setOutput(s, sizeof(s), false);
+        break;
+    }
+    case uc::cmdX_CLOUDMAX: {
+        // Largest cloud file that can be loaded right now, in bytes (u32
+        // LE; 0 = none / no WiFi): the download allocation, probed and freed
+        uint8_t o[4] = {0, 0, 0, 0};
+#ifdef USE_PICO_W
+        uint32_t cap = 0;
+        if (!cloud_buf_ && !loan_n_) {
+            uint8_t* b = allocCloudBuf(&cap);
+            if (b) free(b); else cap = 0;
+            // topped up with lendable pool slots, as allocCloudTarget() does
+            if (cap < CLOUD_FILE_MAX) {
+                const uint32_t hs = cap >> CLOUD_SEG_SHIFT;
+                if (hs + cow_lendable() >= CLOUD_LOAN_SEGS) cap = CLOUD_FILE_MAX;
+            }
+        }
+        put_u32(o, cap);
+#endif
+        setOutput(o, sizeof(o), false);
+        break;
+    }
     case uc::cmdX_INFO:       cmdInfo(); break;
     // Sum of every data byte served from the open file since OPEN: lets a
     // loader verify what the Z80 actually received against what was sent
@@ -936,18 +967,89 @@ void UnicardDevice::startCloudDir(const char* path) {
 #endif
 }
 
+// The largest download buffer, up to CLOUD_FILE_MAX, that keeps the
+// reserve free (the size is unknown until the chunked download lands;
+// finishAsync() shrinks it to the received length). nullptr: none.
+uint8_t* UnicardDevice::allocCloudBuf(uint32_t* cap_out) {
+    for (uint32_t cap = CLOUD_FILE_MAX; ; cap -= CLOUD_ALLOC_STEP) {
+        uint8_t* b = static_cast<uint8_t*>(malloc(cap));
+        if (b) {
+            void* reserve = malloc(CLOUD_HEAP_RESERVE);
+            if (reserve) { free(reserve); *cap_out = cap; return b; }
+            free(b);
+        }
+        if (cap < CLOUD_FILE_MIN + CLOUD_ALLOC_STEP) return nullptr;
+    }
+}
+
+// The download target into file_sink_: the full CLOUD_FILE_MAX from the
+// heap; else the heap's largest block topped up to CLOUD_FILE_MAX with
+// lent COW RAM-disk pool slots (a cloud launch and the RAM disk are not
+// used at once, and only slots holding nothing are lent); else the
+// largest heap block alone. false: nothing at all.
+bool UnicardDevice::allocCloudTarget() {
+    uint32_t cap = 0;
+    cloud_buf_ = allocCloudBuf(&cap);
+    segmented_ = false;
+    loan_n_ = heap_segs_ = 0;
+#ifdef USE_PICO_W
+    if (cap < CLOUD_FILE_MAX) {
+        const uint32_t hs = cap >> CLOUD_SEG_SHIFT;          // whole 1 KB heap pieces
+        const uint32_t need = CLOUD_LOAN_SEGS - hs;
+        if (cow_loan(loan_seg_ + hs, need)) {
+            for (uint32_t i = 0; i < hs; i++) loan_seg_[i] = cloud_buf_ + (i << CLOUD_SEG_SHIFT);
+            heap_segs_ = static_cast<uint8_t>(hs);
+            loan_n_ = static_cast<uint8_t>(need);
+            if (!hs && cloud_buf_) { free(cloud_buf_); cloud_buf_ = nullptr; }
+            segmented_ = true;
+            file_sink_.buffer = nullptr;
+            file_sink_.segs = loan_seg_;
+            file_sink_.capacity = CLOUD_FILE_MAX;
+            file_sink_.length = 0;
+            return true;
+        }
+    }
+#endif
+    if (!cloud_buf_) return false;
+    file_sink_.buffer = cloud_buf_;
+    file_sink_.segs = nullptr;
+    file_sink_.capacity = cap;
+    file_sink_.length = 0;
+    return true;
+}
+
+void UnicardDevice::releaseCloudBuf() {
+#ifdef USE_PICO_W
+    if (loan_n_) cow_unloan(loan_seg_ + heap_segs_, loan_n_);
+#endif
+    loan_n_ = heap_segs_ = 0;
+    segmented_ = false;
+    if (cloud_buf_) { free(cloud_buf_); cloud_buf_ = nullptr; }
+    mem_seg_ = nullptr;
+}
+
+FRESULT UnicardDevice::writeCloudBuf(const char* path, uint32_t len) {
+    if (!segmented_) return writeBuffer(path, cloud_buf_, len);
+    FRESULT r = f_open(&fil_, path, FA_WRITE | FA_CREATE_ALWAYS);
+    if (r != FR_OK) return r;
+    for (uint32_t off = 0; off < len && r == FR_OK; off += CLOUD_SEG_SIZE) {
+        const uint32_t n = len - off < CLOUD_SEG_SIZE ? len - off : CLOUD_SEG_SIZE;
+        UINT bw = 0;
+        r = f_write(&fil_, loan_seg_[off >> CLOUD_SEG_SHIFT], n, &bw);
+        if (r == FR_OK && bw != n) r = FR_DISK_ERR;
+    }
+    FRESULT rc = f_close(&fil_);
+    return r != FR_OK ? r : rc;
+}
+
 void UnicardDevice::startCloudFile(const char* path) {
 #ifdef USE_PICO_W
     if (file_mode_ & FA_WRITE) { ffDone(FR_WRITE_PROTECTED); return; }
-    cloud_buf_ = static_cast<uint8_t*>(malloc(CLOUD_FILE_MAX));
-    if (!cloud_buf_) { ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
-    file_sink_.buffer = cloud_buf_;
-    file_sink_.capacity = CLOUD_FILE_MAX;
-    file_sink_.length = 0;
+    if (!allocCloudTarget()) { ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
     async_done_ = false;
     async_kind_ = AsyncKind::FILE;
     if (!cloud_submit_file(path, &file_sink_, cloudDone, this)) {
-        free(cloud_buf_); cloud_buf_ = nullptr;
+        releaseCloudBuf();
         ff_res_ = static_cast<FRESULT>(CLOUD_ERR_BUSY); setError(uc::errCLOUD);
         return;
     }
@@ -974,7 +1076,12 @@ void UnicardDevice::finishAsync() {
     phase_ = Phase::DONE;
     if (result) {
         if (async_kind_ == AsyncKind::DIR) freeSorted();
-        else if (cloud_buf_) { free(cloud_buf_); cloud_buf_ = nullptr; }
+        else releaseCloudBuf();
+        // A file that only overflowed a heap-reduced buffer is a memory
+        // shortage, not a file over the cloud limit
+        if (async_kind_ == AsyncKind::FILE && result == CLOUD_ERR_TOO_LARGE &&
+            file_sink_.capacity < CLOUD_FILE_MAX)
+            result = CLOUD_ERR_NO_MEMORY;
         async_kind_ = AsyncKind::NONE;
         ff_res_ = static_cast<FRESULT>(result);
         setError(uc::errCLOUD);
@@ -986,14 +1093,23 @@ void UnicardDevice::finishAsync() {
         stream_ = Stream::DIR_SORTED;
         ff_res_ = FR_OK;
         streamNext();
-    } else if (!copy_dst_.empty()) {
+        async_kind_ = AsyncKind::NONE;
+        return;
+    }
+    // Give back the unused tail of the download buffer (an in-place shrink)
+    if (!segmented_ && cloud_buf_ && file_sink_.length && file_sink_.length < file_sink_.capacity) {
+        void* p = realloc(cloud_buf_, file_sink_.length);
+        if (p) cloud_buf_ = static_cast<uint8_t*>(p);
+    }
+    if (!copy_dst_.empty()) {
         // COPY from the cloud: the download is written out here, under
         // EXWAIT of the status read that observed completion
-        ffDone(writeBuffer(copy_dst_.c_str(), cloud_buf_, file_sink_.length));
-        free(cloud_buf_); cloud_buf_ = nullptr;
+        ffDone(writeCloudBuf(copy_dst_.c_str(), file_sink_.length));
+        releaseCloudBuf();
         copy_dst_.clear();
     } else {
-        mem_ = cloud_buf_;
+        mem_ = segmented_ ? loan_seg_[0] : cloud_buf_;
+        mem_seg_ = segmented_ ? loan_seg_ : nullptr;
         mem_size_ = file_sink_.length;
         mem_pos_ = 0;
         file_mode_ = (file_mode_ & uc::FA_UNIMGR_ASCII_CNV) | FA_READ;
@@ -1111,7 +1227,10 @@ RAM_FUNC int UnicardDevice::readData(MZDevice* self, uint8_t, uint8_t* dt, uint8
     } else if (d->mem_) {
         d->cmd_ = uc::cmdINTGETC;
         if (d->mem_pos_ < d->mem_size_) {
-            ret = d->mem_[d->mem_pos_++];
+            ret = d->mem_seg_
+                ? d->mem_seg_[d->mem_pos_ >> CLOUD_SEG_SHIFT][d->mem_pos_ & (CLOUD_SEG_SIZE - 1)]
+                : d->mem_[d->mem_pos_];
+            d->mem_pos_++;
             if (d->file_mode_ & uc::FA_UNIMGR_ASCII_CNV) ret = sharpmz_cnv_to(ret);
         }
         d->served_sum_ += ret;

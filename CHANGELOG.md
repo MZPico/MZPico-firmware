@@ -2,6 +2,37 @@
 
 All notable changes to the MZPico firmware.
 
+## v0.6.1 — unreleased
+
+### Fixed
+
+- **Pico W: cloud programs failed with "Out of memory" next to a COW RAM
+  disk** (`[ramdisk] mode=cow`). A cloud file is downloaded whole into RAM
+  before the Z80 loads it, and the firmware always asked for one 49 KB
+  block; the COW pool (72 KB by default) left no block that large, so every
+  cloud launch failed whatever the file's size. The download target is now
+  the full 49 KB from the heap when available, else the heap's largest
+  block topped up with free 1 KB slots borrowed from the COW pool (only
+  empty slots, or ones identical to the image, never one holding a RAM-disk
+  change; they return when the file is closed, before the program starts),
+  else the largest heap block alone. A file too big for what is free now
+  reports "Out of memory" instead of "Cloud file too large".
+- **Pico W: cloud directory listings over ~11 KB failed** with "Cloud
+  request failed": the listing never acknowledged the received data, so the
+  TCP window closed and the server gave up.
+
+### Changed
+
+- Pico W: the lwIP receive pool shrinks from 24 to 8 buffers and the TCP
+  receive window from 8 to 4 segments, giving the heap 23 KB more (151 →
+  174 KB on Deluxe W). Downloads may be slightly slower.
+- Explorer F1 panel on WiFi boards: the card's IP address (REST API at
+  `:8080`) and `Cloud max`, the largest cloud MZF loadable right now
+  (protocol: `WIFISTATUS` 0x93 appends the IPv4 address; new `CLOUDMAX`
+  0x9B).
+- `/api/ramdisk` and `/api/heap` report `loaned`, the COW pool slots lent to
+  a cloud download.
+
 ## v0.6.0 — 2026-11-20
 
 > [!WARNING]
