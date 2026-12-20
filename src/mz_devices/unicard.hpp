@@ -4,7 +4,7 @@
 //
 // Protocol reference: mz800emu src/emulator/hw-generic/unicard/unimgr.c and
 // unimgr_commands.h (documented emulation, treated as the oracle), the
-// Unicard mk3 firmware emu_MZFREPO.c, and docs/unicard-migration-plan.md.
+// Unicard mk3 firmware emu_MZFREPO.c, and docs/design/unicard-migration-plan.md.
 #pragma once
 
 #include <cstdint>
@@ -36,7 +36,7 @@ enum : uint8_t {
     cmdOPEN = 0x50, cmdSEEK = 0x51, cmdTRUNC = 0x52, cmdSYNC = 0x53,
     cmdCLOSE = 0x54, cmdTELL = 0x55, cmdSIZE = 0x56,
     cmdRTCSETD = 0x60, cmdRTCSETT = 0x61, cmdRTCGETD = 0x62, cmdRTCGETT = 0x63,
-    // MZPico extensions (docs/unicard-migration-plan.md)
+    // MZPico extensions (docs/design/unicard-migration-plan.md)
     cmdX_LISTVOL = 0x90, cmdX_RESTART = 0x91, cmdX_INIDEFAULT = 0x94, cmdX_GETCONFIG = 0x92, cmdX_WIFISTATUS = 0x93,
     cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B, cmdX_WIFISET = 0x9C, cmdX_CARDINFO = 0x9D, cmdX_WIFISCAN = 0x9E, cmdX_INI = 0x9F,
     // MZPico extensions continue at 0xB0 (0x90-0x9F full, NET uses 0xA0-0xA9)

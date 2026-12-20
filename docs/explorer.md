@@ -85,7 +85,7 @@ starts one again.
 ### Add to the boot menu
 
 **SHIFT+F5** on an `.MZF`, `.M12`, `.DSK` or `.MZQ` on `sd:/` or `flash:/`
-asks for a key (`A`–`Z`, `0`–`9`; not `F`, `Q`, `C`, `M`) and a description,
+asks for a key (`A`–`Z`, `0`–`9`; not the built-in `F`, `Q`, `C`, `M`, `S`) and a description,
 then writes `key_<x>=<description>|<path>` into `[menu]` of the
 `mzpico.ini` the card booted from. The path may be at most 40 characters.
 The menu shows the entry at its next start.

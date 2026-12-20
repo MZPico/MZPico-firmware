@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host-side protocol harness for src/mz_devices/unicard.cpp (see docs/unicard-migration-plan.md)
+# Host-side protocol harness for src/mz_devices/unicard.cpp (see docs/design/unicard-migration-plan.md)
 set -e
 cd "$(dirname "$0")"
 R=../../src

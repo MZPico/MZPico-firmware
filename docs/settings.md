@@ -1,9 +1,7 @@
 # Settings
 
 Settings is the card's setup program on the MZ-800 itself. Press **`S`** in
-the [boot menu](boot-menu.md). (If your `[menu]` defines a `key_s` entry,
-that entry keeps the `S` key and Settings is not shown; add an entry such
-as `key_9=Settings|@setup` to reach it.)
+the [boot menu](boot-menu.md).
 
 ![Settings: the Card page](../resources/screenshots/settings-card.png)
 
@@ -100,7 +98,7 @@ the centre.
 | Key | Action |
 |-----|--------|
 | Up / Down | Pick a slider |
-| Left / Right | Move it by 5 (with **SHIFT** by 1) |
+| Left / Right | Move it by 5 (with **SHIFT** by 1); holding the key repeats |
 | `T` | Play a short test sound on that channel (the beeper rows: the monitor beep) |
 | `ESC` | Back to the page list |
 
