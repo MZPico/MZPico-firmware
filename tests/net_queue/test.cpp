@@ -187,6 +187,88 @@ static void races() {
     net_relay_test_loss_hook = nullptr;
     CHECK(net_relay_lost() == 0, "the old socket's loss after the close: not counted (%u)", net_relay_lost());
 
+    // 3a. two opens before core 0 takes either: the last one's first line,
+    // only it, and its lines after it
+    in_a_match();
+    net_relay_open("/a", "{\"op\":\"join\",\"code\":\"AAAA\"}");
+    net_relay_push("{\"op\":\"of-a\"}");
+    net_relay_open("/b", "{\"op\":\"join\",\"code\":\"BBBB\"}");
+    net_relay_push("{\"op\":\"of-b\"}");
+    net_relay_drain(fake_send);
+    net_relay_test_mark();
+    net_relay_drain(fake_send);
+    CHECK(g_wire == "{\"op\":\"join\",\"code\":\"BBBB\"}\n{\"op\":\"of-b\"}\n", "two opens before core 0 takes either: the last's (got:\n%s)",
+          g_wire.c_str());
+
+    // 3b. core 0 has built the first line's frame; core 1 opens twice (the
+    // second refills that buffer): the frame is not sent (the re-check)
+    in_a_match();
+    net_relay_open("/a", "{\"op\":\"join\",\"code\":\"AAAA\"}");
+    net_relay_test_mark();
+    net_relay_test_frame_hook = [] {
+        net_relay_open("/b", "{\"op\":\"join\",\"code\":\"BBBB\"}");
+        net_relay_open("/c", "{\"op\":\"join\",\"code\":\"CCCC\"}");
+    };
+    net_relay_drain(fake_send);
+    net_relay_test_frame_hook = nullptr;
+    CHECK(g_wire.empty(), "two opens while core 0 frames the first line: nothing sent on its socket (got '%s')", g_wire.c_str());
+    net_relay_test_mark();
+    net_relay_drain(fake_send);
+    CHECK(g_wire == "{\"op\":\"join\",\"code\":\"CCCC\"}\n", "... the last open's first line on its socket (got '%s')", g_wire.c_str());
+
+    // 3c. core 0 has read the requests (no close); core 1 then creates and
+    // leaves. The left room's socket must never start, nor its room line count.
+    in_a_match();
+    net_relay_test_poll_hook = [] { cmd_create(); net.exec(cmdLEAVE, nullptr, out, &outLen); };
+    uint32_t started0 = net_relay_test_started();
+    net_relay_test_poll(nullptr);
+    net_relay_test_poll_hook = nullptr;
+    net_relay_test_poll(nullptr);
+    net_relay_test_poll(nullptr);
+    net_relay_test_feed("{\"op\":\"room\",\"code\":\"GHST\",\"slot\":0}");
+    uint8_t st[8];
+    status(st);
+    CHECK(net_relay_test_started() == started0 && st[0] != stINROOM,
+          "CREATE and LEAVE after core 0 read the requests: no socket started (%u), no room (state %d)",
+          net_relay_test_started() - started0, st[0]);
+
+    // 3d. a LEAVE that core 0 has read, then CREATE and LEAVE before it takes
+    // it (core 0's clear of the flag lost the second close)
+    in_a_match();
+    net.exec(cmdLEAVE, nullptr, out, &outLen);
+    net_relay_test_poll_hook = [] { cmd_create(); net_relay_close(); };   // (a second LEAVE: the room is left already)
+    started0 = net_relay_test_started();
+    net_relay_test_poll(nullptr);
+    net_relay_test_poll_hook = nullptr;
+    net_relay_test_poll(nullptr);
+    net_relay_test_poll(nullptr);
+    net_relay_test_feed("{\"op\":\"room\",\"code\":\"GHST\",\"slot\":0}");
+    status(st);
+    CHECK(net_relay_test_started() == started0 && st[0] != stINROOM,
+          "LEAVE read by core 0, then CREATE and LEAVE: no socket started (%u), no room (state %d)",
+          net_relay_test_started() - started0, st[0]);
+
+    // 3e. LEAVE then CREATE before one poll of core 0: the leave still goes
+    // out on the old socket, the create on the new one
+    in_a_match();
+    net.exec(cmdLEAVE, nullptr, out, &outLen);
+    cmd_create();
+    net_relay_test_poll(fake_send);
+    std::string old_sock = g_wire;
+    g_wire.clear();
+    net_relay_drain(fake_send);
+    CHECK(old_sock == "{\"op\":\"leave\"}\n" && g_wire == CREATE_LINE,
+          "LEAVE and CREATE in one poll: the leave on the old socket (got '%s'), the create on the new (got '%s')",
+          old_sock.c_str(), g_wire.c_str());
+
+    // 3f. a loss, then 65536 opens without one: the lost word's 16-bit
+    // generation comes round, the old loss must not
+    in_a_match();
+    fill_ring();
+    feed_input(999, 0, 0, false);
+    for (int i = 0; i < 65536; i++) { net_relay_open("/w"); net_relay_test_mark(); }
+    CHECK(net_relay_lost() == 0, "a loss 65536 opens ago is not this socket's (%u)", net_relay_lost());
+
     // 2c. a loss of the current socket still counts
     in_a_match();
     fill_ring();

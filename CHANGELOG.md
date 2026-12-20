@@ -61,6 +61,10 @@ All notable changes to the MZPico firmware.
   the old socket lost could fail the new room with error 11. Each queued
   line now belongs to its socket, the create or join goes with the open,
   and only the current socket's losses count.
+- A NETLEAVE could be lost between the cores, and the card then opened a
+  socket for the room just left (NETLEAVE right after NETCREATE or
+  NETJOIN, before the card had started that socket). And a NETLEAVE
+  followed at once by NETCREATE or NETJOIN now sends its leave too.
 
 ### Changed
 

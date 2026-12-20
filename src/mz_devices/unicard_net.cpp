@@ -208,7 +208,7 @@ int UnicardNet::exec(uint8_t cmd, const uint8_t* p, uint8_t* out, int* outLen) {
         }
         case cmdLEAVE:
             if (state_ < stINROOM) return errNOROOM;
-            send("{\"op\":\"leave\"}");        // (core 0 sends it before the close)
+            send("{\"op\":\"leave\"}");        // (core 0 sends it before the close, a CREATE or JOIN right after too)
             net_relay_close();
             lost_seen_ = 0;
             state_ = linked() ? stREADY : stNOLINK; started_ = false; members_ = 0; ready_mask_ = 0; full_mask_ = 0;

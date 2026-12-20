@@ -88,6 +88,12 @@ void net_relay_drain(bool (*send)(const uint8_t* frame, unsigned len));
 void net_relay_test_feed(const char* line);  // host tests: a text frame as core 0 receives it
 void net_relay_test_mark();                  // host tests: core 0 starting the socket of the last open
 extern void (*net_relay_test_loss_hook)();   // host tests: called as core 0 finds no room for a record
+extern void (*net_relay_test_frame_hook)();  // host tests: called as core 0 has built the first line's frame
+extern void (*net_relay_test_poll_hook)();   // host tests: called as core 0 has read the open and close requests
+// host tests: core 0's poll of the requests (the close sends the socket's lines to send, if any)
+void net_relay_test_poll(bool (*send)(const uint8_t* frame, unsigned len));
+uint32_t net_relay_test_started();           // host tests: sockets started, all told
+uint32_t net_relay_test_closed();            // host tests: sockets closed, all told
 uint32_t net_relay_ring_used();              // host tests: bytes in the inbound ring
 uint32_t net_relay_ring_head();              // host tests: bytes written to it, all told
 #endif
