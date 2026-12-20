@@ -111,22 +111,29 @@ saved into `mzpico.ini` when you leave the slider.
 ## Clock
 
 The card's **date and time**. Files saved from the MZ-800 get them, and
-programs that read the Unicard clock get the real time.
+programs that read the Unicard clock get the real time. Summer time switches
+by itself, following the time zone.
 
 - On a **Pico W** the clock sets itself from the internet (NTP) as soon as
   WiFi connects, and again every few hours.
-- Without WiFi, set the date and time here; the card keeps it until
-  power-off.
+- Without WiFi, set the date and time here.
+- The card has no battery for its clock: the time is **lost when the card
+  restarts** — power-off, *Restart the card*, or a full restart with RESET
+  twice. A single MZ-800 RESET keeps it. On a Pico W, NTP sets it again
+  once WiFi is connected.
 
 The page shows the date, the time, the time zone and where the time came
 from (NTP and how many minutes ago, set by hand, or not set), and on a Pico W
-the NTP server. `CR` enters the page; pick a row and press `CR`:
+the NTP server. `CR` enters the page; pick an action and press `CR`:
 
 | Action | What it does |
 |--------|--------------|
-| Set the date and time | Type `YYYY-MM-DD HH:MM` |
-| Time zone | Pick one of 11 zones (Central Europe, UK/Ireland, Western and Eastern Europe, Moscow, US Eastern/Central/Mountain/Pacific, Japan, UTC) or **Other** to type a POSIX TZ string; applies at once, summer time switches by itself. Default: Central Europe |
+| Set the date and time | Type `YYYY-MM-DD HH:MM`; a date that does not exist (such as 30 February) is refused |
+| Time zone | Pick one of 11 zones (Central Europe, UK/Ireland, Western and Eastern Europe, Moscow, US Eastern/Central/Mountain/Pacific, Japan, UTC) or **Other** to type a POSIX TZ string. Applies at once; if you set the clock by hand, you are asked "Keep the time it showed? Y/N". Default: Central Europe |
 | NTP server | *(Pico W)* Type a server; empty = the default `pool.ntp.org`, `off` = no network time. Applies after *Restart the card* |
+
+If the time zone in the configuration cannot be understood, the card uses
+Central Europe and the page says "Zone not understood: …".
 
 The settings are stored in `[clock]`, see [Configuration](configuration.md#clock).
 

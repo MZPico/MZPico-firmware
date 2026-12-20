@@ -187,10 +187,11 @@ Settings → WiFi sets the first two for you.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `timezone` | text | `CET-1CEST,M3.5.0,M10.5.0/3` | Time zone as a POSIX TZ string (the default is Central Europe with EU summer time) |
+| `timezone` | text | `CET-1CEST,M3.5.0,M10.5.0/3` | Time zone as a POSIX TZ string (the default is Central Europe with EU summer time); a zone the card cannot read falls back to the default |
 | `ntp_server` | text | `pool.ntp.org` | NTP server *(Pico W)*; `off` disables NTP |
 
-Settings → Clock picks the zone from a list.
+Settings → Clock picks the zone from a list. A section on every board; in the
+Options list it is described as "Date and time".
 
 ## The default file
 

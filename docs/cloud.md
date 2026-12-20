@@ -48,7 +48,8 @@ the card's memory and started.
 As soon as WiFi connects — at start, after a reconnect, after a network
 change — the card sets its clock from an NTP server, and again every few
 hours. Files the MZ-800 saves get the right date and time, and Unicard
-software reads the real time.
+software reads the real time. Because the card has no battery for its clock,
+this is also how the time comes back after the card restarts.
 
 Choose your time zone in **Settings → Clock** (the default is Central
 Europe, with summer time). The server can be changed there too; `off`

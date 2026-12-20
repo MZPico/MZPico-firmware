@@ -68,9 +68,13 @@ Press RESET once: the card has restarted by then and the menu appears.
 
 ## The time is wrong
 
-- Without WiFi, set the date and time by hand after every power-up
-  (Settings → Clock): the card has no battery for its clock.
-- An hour off: pick your time zone in Settings → Clock.
+- The time is lost whenever the card restarts (power-off, *Restart the
+  card*, RESET twice): it has no battery for its clock. On a Pico W it comes
+  back by itself once WiFi connects; without WiFi set it again in
+  Settings → Clock.
+- An hour or more off: pick your time zone in Settings → Clock. If the page
+  says "Zone not understood", the zone text is wrong and Central Europe is
+  used — pick a zone from the list.
 
 ## Writing to the internal flash is slow
 
