@@ -19,20 +19,29 @@
 //  53 u8  system clock in MHz
 //  54 u8  config files: bit0 sd:/mzpico.ini, bit1 flash:/mzpico.ini,
 //        bit2 sd:/mzpico.bak, bit3 flash:/mzpico.bak exist
-//  55..63 reserved (0)
+//  55 u8  restarts since power-on (RESTART count, watchdog scratch[1])
+//  56..63 reserved (0)
 // Free space comes from f_getfree: on a large FAT32 card without valid
 // FSInfo the first call scans the FAT (seconds); it runs under EXWAIT.
 constexpr unsigned CARD_INFO_SIZE = 64;
 void card_info(uint8_t out[CARD_INFO_SIZE]);
 
-// RESTART (unicard 0x91): flush every device (images, RAM-disk write-back,
-// FatFS), then a watchdog reboot ~50 ms later - the caller answers the
-// Z80 first. The Z80 must not touch the card for ~1.5 s after the reply
-// (the reboot reaches listen_loop in ~70-100 ms), then reloads @menu: the
-// card comes back configured from mzpico.ini, the Z80 keeps running.
+// RESTART (unicard 0x91): card_restart() only requests it, so the port
+// handler answers at once; listen_loop's idle branch then runs
+// card_restart_now(): flush every device (images, RAM-disk write-back,
+// FatFS) - without /WAIT, the Z80 is not touching the card - count the
+// restart, mark it and reboot through the watchdog. The count (CARDINFO
+// offset 55) tells the Z80 when the NEW card answers: the old one keeps
+// reporting the old count while it flushes. On the marked boot, image
+// creation skips its EXWAIT bracket (bus.hpp boot_create_exwait).
 void card_restart(void);
+void card_restart_now(void);           // core 1, listen_loop idle branch; never returns
+bool card_restart_marker_take(void);   // at boot: was this a RESTART boot? (clears it)
 
 // INIDEFAULT (unicard 0x94): vol is "sd:" or "flash:". An existing
 // vol/mzpico.ini becomes vol/mzpico.bak (replacing an older backup), then
-// the built-in default configuration is written. Returns a FatFS result.
-int card_write_default_ini(const char* vol);
+// the built-in default configuration is written through f (the caller's
+// FIL: no ~600-byte static). Any failure after the rename puts the old
+// file back. Returns a FatFS result.
+#include "ff.h"
+int card_write_default_ini(const char* vol, FIL& f);

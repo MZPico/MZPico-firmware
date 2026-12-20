@@ -173,10 +173,10 @@ int CowDisk::open(dictionary* ini, const std::string& id, const std::string& ima
     FILINFO fno;
     const bool may_create = learn != 0 &&
         (f_stat(image.c_str(), &fno) != FR_OK || (cfg.size && fno.fsize < cfg.size));
-    if (may_create) set_exwait();
+    if (may_create) boot_create_exwait(true);
     char why[96];
     const int r = cowImage.open(cfg, cow, why, sizeof(why), cow_now_us, nullptr);
-    if (may_create) release_exwait();
+    if (may_create) boot_create_exwait(false);
     if (r != 0) return fail(why);
 
     CowLearnCfg lc;

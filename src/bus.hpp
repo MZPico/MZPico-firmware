@@ -92,4 +92,14 @@ ALWAYS_INLINE void release_exwait(void) {
   sio_hw->gpio_oe_clr = 1u << EXWAIT_PIN;
 }
 
+// Boot-time image creation is bracketed with EXWAIT so the Z80 (still in
+// power-on reset) freezes on its first bus cycle. After a Settings RESTART
+// the Z80 is RUNNING (waiting for the card without I/O): holding /WAIT
+// would freeze it mid-loop and stop its DRAM refresh, so no bracket then.
+extern bool boot_after_restart;   // device.cpp, from the watchdog scratch marker
+ALWAYS_INLINE void boot_create_exwait(bool on) {
+  if (boot_after_restart) return;
+  if (on) set_exwait(); else release_exwait();
+}
+
 #endif

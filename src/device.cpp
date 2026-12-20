@@ -35,6 +35,7 @@
 #include "fatfs_disk.h"
 #include "iniparser.h"
 #include "embedded_mzf.hpp"
+#include "card_info.hpp"
 #ifdef USE_PICO_W
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
@@ -63,6 +64,8 @@ static const uint control_pins[] = { IORQ_PIN, RD_PIN, WR_PIN };
 static const uint control_pins_count = sizeof(control_pins) / sizeof(control_pins[0]);
 
 volatile bool shutting_down = false;
+bool boot_after_restart = false;          // bus.hpp boot_create_exwait
+volatile bool restart_requested = false;  // card_info.cpp card_restart
 
 // ---- Globals ----
 static PIO  pio = pio1;
@@ -257,6 +260,12 @@ RAM_FUNC static void listen_loop(void) {
             }
             #endif
         }
+        else if (restart_requested) {
+            // Settings RESTART, answered already: the Z80 waits without
+            // touching the card, so this flush holds no /WAIT (DRAM refresh
+            // keeps running) - unlike doing it in the port handler
+            card_restart_now();
+        }
         else if (soft_reset_pending) {
             // Z80 soft reset: the bus is quiet (Z80 held in reset), so
             // this runs within the reset pulse. Devices return to
@@ -368,6 +377,7 @@ void halt(void) {
 void device_main1(void) {
     // Ensure this core can be safely locked out during flash operations
     multicore_lockout_victim_init();
+    boot_after_restart = card_restart_marker_take();
     mount_devices();
     // Clean up temporary cloud files: purge flash:/tmp directory on startup
 
