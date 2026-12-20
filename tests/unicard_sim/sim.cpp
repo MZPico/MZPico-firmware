@@ -314,7 +314,7 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off, int n) { return std::string((const char*)r.data() + off, strnlen((const char*)r.data() + off, n)); };
       auto types = ini_stream(0, "");
       std::string tl; for (auto& r : types) tl += str(r, 0, 12) + " ";
-      CHECK(tl == "sramdisk fdc qd pico_rd pico_mgr menu ", "INI types (frugal, no W): '%s'", tl.c_str());
+      CHECK(tl == "sramdisk fdc qd pico_rd pico_mgr clock menu ", "INI types (frugal, no W): '%s'", tl.c_str());
       auto fk = ini_stream(1, "fdc");
       CHECK(fk.size() == 17 && str(fk[0], 0, 20) == "image_disk1" && fk[0][20] == 4 && str(fk.back(), 0, 20) == "write_ports", "INI fdc catalog: %zu keys", fk.size());
       auto ck = ini_stream(1, "ctc");
