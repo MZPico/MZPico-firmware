@@ -8,6 +8,7 @@
 #include "config.hpp"
 #include "heap_diag.h"
 #include "board.h"
+#include "clock.hpp"
 #include "hardware/watchdog.h"
 #include "mz_devices.hpp"
 #include "fatfs_disk.h"
@@ -39,7 +40,7 @@ void request_card_restart(void);                     // device.cpp
 
 void card_info(uint8_t out[CARD_INFO_SIZE]) {
     memset(out, 0, CARD_INFO_SIZE);
-    out[0] = 2;
+    out[0] = 3;
 #ifdef BOARD_DELUXE
     out[1] |= 0x01;
 #endif
@@ -79,6 +80,9 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
     for (int i = 0; i < 4; i++)
         if (f_stat(cfg[i], &fno) == FR_OK) out[54] |= (uint8_t)(1u << i);
     out[55] = (uint8_t)RESTART_COUNT;
+    clock_apply_pending();
+    out[56] = clock_source();
+    put32(out + 57, clock_ntp_age());
 }
 
 void card_restart(void) { request_card_restart(); }

@@ -43,4 +43,19 @@
 #define LWIP_ALTCP_TLS           0
 #define LWIP_ALTCP_TLS_MBEDTLS   0
 
+// SNTP (apps/sntp, the card's clock: src/clock.cpp). Asked at once when WiFi
+// comes up (clock_ntp_on_connected), then every 6 hours. The answer only
+// goes into a core 0 -> core 1 handoff; core 1 sets the RTC.
+#define SNTP_SERVER_DNS             1
+#define SNTP_STARTUP_DELAY          0
+#define SNTP_UPDATE_DELAY           (6UL * 60 * 60 * 1000)
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C"
+#endif
+void clock_ntp_result(uint32_t sec, uint32_t us);
+#define SNTP_SET_SYSTEM_TIME_US(sec, us) clock_ntp_result((sec), (us))
+// one more lwIP timer for SNTP (not counted by LWIP_NUM_SYS_TIMEOUT_INTERNAL)
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1)
+
 #endif // LWIPOPTS_H

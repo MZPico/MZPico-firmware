@@ -79,6 +79,9 @@ static const IniKey KEYS[] = {
     S("cloud", "wifi_password", "", "Password (none = open)"),
     S("cloud", "net_relay", "api.mzpico.com", "NET relay host"),
     I("cloud", "net_port", 1, 65535, "80", "NET relay port"),
+    // clock.cpp (read on every board: the zone also dates files)
+    S("cloud", "timezone", "", "POSIX TZ, empty: Central EU"),
+    S("cloud", "ntp_server", "pool.ntp.org", "NTP server, off = no sync"),
     // device.cpp: every device section
     B("*", "enabled", "true", "Device switched on"),
     { "*", "base_port", INI_PORT, 0, 255, "", "", "First I/O port (hex)" },

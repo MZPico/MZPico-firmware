@@ -36,6 +36,7 @@
 #include "iniparser.h"
 #include "embedded_mzf.hpp"
 #include "card_info.hpp"
+#include "clock.hpp"
 #ifdef USE_PICO_W
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
@@ -403,6 +404,11 @@ void device_main1(void) {
     if (!ini) {
         halt();
     }
+    // The calendar clock: RTC, time zone (file dates, Unicard RTC commands)
+    // and the NTP server; read on every board (the zone also dates files on
+    // boards without WiFi). Microseconds: no cost to the boot race.
+    clock_boot_init(iniparser_getstring(ini, "cloud:timezone", ""),
+                    iniparser_getstring(ini, "cloud:ntp_server", ""));
     int sectionNumber = iniparser_getnsec(ini);
 
     for (int i=0; i < sectionNumber; i++) {

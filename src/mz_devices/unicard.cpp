@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #ifndef UNICARD_HOST_SIM
+#include "clock.hpp"
 #include "hardware/rtc.h"
 #include "pico/util/datetime.h"
 #include <malloc.h>
@@ -114,10 +115,7 @@ int UnicardDevice::readConfig(dictionary*) {
         snprintf(vol, sizeof(vol), "%s:", devices[0].name);
         f_chdrive(vol);
     }
-#ifndef UNICARD_HOST_SIM
-    rtc_init();
-#endif
-    return 0;
+    return 0;   // the RTC is started by clock_boot_init (device_main1)
 }
 
 int UnicardDevice::flush() {
@@ -983,6 +981,10 @@ void UnicardDevice::cmdSetConfig() {
     ini_quote(q, val);
     FRESULT r = setConfigKey(sec, key, val, q);
     free(q);
+#ifndef UNICARD_HOST_SIM
+    // the zone applies at once (file dates, RTC commands, the next NTP sync)
+    if (r == FR_OK && !strcasecmp(sec, "cloud") && !strcasecmp(key, "timezone")) clock_set_tz(val);
+#endif
     ffDone(r);
 }
 
@@ -1296,6 +1298,7 @@ void UnicardDevice::cmdFddMount() {
 
 void UnicardDevice::cmdRtcGet(bool date) {
 #ifndef UNICARD_HOST_SIM
+    clock_apply_pending();            // an NTP answer core 0 received meanwhile
     datetime_t t;
     if (rtc_running() && rtc_get_datetime(&t)) {
         rtc_day_ = t.day; rtc_month_ = t.month; rtc_year_ = static_cast<uint8_t>(t.year - 1980);
@@ -1316,7 +1319,9 @@ void UnicardDevice::cmdRtcSet(bool date) {
     t.year = static_cast<int16_t>(1980 + rtc_year_); t.month = rtc_month_; t.day = rtc_day_;
     t.dotw = 0; t.hour = rtc_h_; t.min = rtc_m_; t.sec = rtc_s_;
     if (!rtc_set_datetime(&t)) { setError(uc::errBAD_PARAM); return; }
+    clock_mark_manual();
 #endif
+    ff_res_ = FR_OK;                  // status byte 3: no stale FatFS code
     setOk();
     phase_ = Phase::DONE;
 }
