@@ -89,7 +89,7 @@ foreach(MZF_FILE ${MZF_FILES})
 endforeach()
 
 add_custom_target(generate_mzf_headers ALL DEPENDS ${GENERATED_HEADERS})
-add_dependencies(generate_mzf_headers build_explorer build_menu)
+add_dependencies(generate_mzf_headers build_explorer build_menu build_setup)
 
 # Initialize the Raspberry Pi Pico SDK
 pico_sdk_init()

@@ -168,6 +168,9 @@ int main() {
     CHECK(rd() == 0x01 && rd() == 'M', "@menu first bytes after SIZE");
     cmd(uc::cmdSEEK); wr(1); wr(1); wr(0); wr(0); wr(0); rd(); CHECK(st() & 0x20, "@menu EOF after seek-from-end + read");
     cmd(uc::cmdOPEN); wr(FA_WRITE); wstr("@menu"); { uint8_t s[4]; st4(s); CHECK(s[0] & 0x80, "@menu not writable"); }
+    cmd(uc::cmdOPEN); wr(FA_READ); wstr("@setup"); st_is(0x08, 0x50, 0x00, 0x00, "OPEN @setup");
+    CHECK(rd() == 0x01 && rd() == 'S' && rd() == 'E', "@setup served");
+    cmd(uc::cmdCLOSE);
     cmd(uc::cmdCLOSE);
 
     // --- 10b. the full 42 KB @basic image, byte-exact through the loader sequence

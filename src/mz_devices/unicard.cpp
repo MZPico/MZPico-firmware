@@ -880,11 +880,12 @@ void UnicardDevice::cmdGetConfig() {
     streamNext();
 }
 
-// "@menu", "@explorer", "@basic": embedded MZF images served read-only
+// "@menu", "@explorer", "@setup", "@basic": embedded MZF images served read-only
 void UnicardDevice::mountEmbedded(const std::string& path, bool& handled) {
     handled = true;
     if (path == "@menu")          { mem_ = mzf_menu;     mem_size_ = sizeof(mzf_menu); }
     else if (path == "@explorer") { mem_ = mzf_explorer; mem_size_ = sizeof(mzf_explorer); }
+    else if (path == "@setup")    { mem_ = mzf_setup;    mem_size_ = sizeof(mzf_setup); }
     else if (path == "@basic")    { mem_ = mzf_basic;    mem_size_ = sizeof(mzf_basic); }
     else handled = false;
     mem_pos_ = 0;

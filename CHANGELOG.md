@@ -6,8 +6,10 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
-- **Settings in the boot menu** (`S`, Pico W): shows the configured
-  network, the WiFi state and the IP; `W` asks for the network name and
+- **Settings** (`S` in the boot menu, Pico W): a new embedded program,
+  `@setup` (like the explorer, so it can grow without slowing the menu's
+  boot), that shows the configured network, the WiFi state and the IP; `W`
+  asks for the network name and
   password, the card leaves its network and joins the new one at once (no
   reboot), saves both into `[cloud]` of the `mzpico.ini` it booted from
   (sd:/ or flash:/), and the screen waits for the outcome (the IP, `Failed`,
