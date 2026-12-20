@@ -235,6 +235,14 @@ int main() {
     CHECK(slurp() == "; top\r\n[menu]\r\nkey_b=x\r\n\r\n; end note\r\n\r\n; Floppy\r\n[fdc]\r\nimage_disk1=a\r\n", "section deleted: '%s'", slurp().c_str());
     cmd(uc::cmdX_SETCONFIG); wstr("fdc"); wstr("*"); wr(0x0D); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG delete last section");
     CHECK(slurp() == "; top\r\n[menu]\r\nkey_b=x\r\n\r\n; end note\r\n\r\n", "last section deleted: '%s'", slurp().c_str());
+    // values are written as iniparser reads them back: quoted when needed
+    writefile(root + "/mzpico.ini", "[cloud]\r\n");
+    cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_password"); wstr("ab#cd1234"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG quoted value");
+    CHECK(slurp() == "[cloud]\r\nwifi_password=\"ab#cd1234\"\r\n", "quoted: '%s'", slurp().c_str());
+    // deleting the LAST section keeps the comments after it (default ini templates)
+    writefile(root + "/mzpico.ini", "[psg]\r\n;volume=20\r\n\r\n[ctc]\r\nvolume=20\r\n\r\n; ---- Optional ----\r\n;[cloud]\r\n");
+    cmd(uc::cmdX_SETCONFIG); wstr("ctc"); wstr("*"); wr(0x0D); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG delete last section");
+    CHECK(slurp() == "[psg]\r\n;volume=20\r\n\r\n; ---- Optional ----\r\n;[cloud]\r\n", "trailing comments kept: '%s'", slurp().c_str());
     // a last line without its newline: the appended key gets its own line
     writefile(root + "/mzpico.ini", "[cloud]\r\nnet_port=80");
     cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_password"); wstr("password1"); st_is(0x00, 0x99, 0x00, 0x00, "SETCONFIG append after an unterminated line");
@@ -301,14 +309,14 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off, int n) { return std::string((const char*)r.data() + off, strnlen((const char*)r.data() + off, n)); };
       auto types = ini_stream(0, "");
       std::string tl; for (auto& r : types) tl += str(r, 0, 12) + " ";
-      CHECK(tl == "sramdisk fdc qd ramdisk pico_rd pico_mgr menu ", "INI types (frugal, no W): '%s'", tl.c_str());
+      CHECK(tl == "sramdisk fdc qd pico_rd pico_mgr menu ", "INI types (frugal, no W): '%s'", tl.c_str());
       auto fk = ini_stream(1, "fdc");
       CHECK(fk.size() == 17 && str(fk[0], 0, 20) == "image_disk1" && fk[0][20] == 4 && str(fk.back(), 0, 20) == "write_ports", "INI fdc catalog: %zu keys", fk.size());
       auto ck = ini_stream(1, "ctc");
       CHECK(ck.size() == 3 && str(ck[2], 0, 20) == "enabled", "INI ctc catalog: volume, pan, enabled (%zu)", ck.size());
       auto rk = ini_stream(1, "ramdisk");
       { bool learn = false; for (auto& r : rk) if (str(r, 0, 20) == "learn") learn = str(r, 45, 24) == "auto|true|false|frozen" && r[20] == 3; CHECK(learn, "INI ramdisk catalog has the cow learn choice"); }
-      { auto& v = rk[1]; uint32_t mx = v[25] | v[26] << 8 | v[27] << 16 | (uint32_t)v[28] << 24; CHECK(str(v, 0, 20) == "size" && mx == 16777216 && str(v, 29, 16) == "65536", "INI ramdisk size range/default"); }
+      { auto& v = rk[1]; uint32_t mx = v[25] | v[26] << 8 | v[27] << 16 | (uint32_t)v[28] << 24; (void)mx; CHECK(str(v, 0, 20) == "size" && v[20] == 0 && str(v, 29, 16) == "65536", "INI ramdisk size: text (K/M accepted), default"); }
       writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[ fdc ]\r\nimage_disk1 = sd:/a.dsk ; note\r\nenabled=false\r\n[cloud]\r\nwifi_password=\"a;b\\\"c\"\r\n[fdc]\r\nimage_disk1=sd:/b.dsk\r\n[foo2]\r\nx=1");
       auto secs = ini_stream(2, "");
       std::string sl; for (auto& r : secs) sl += str(r, 0, 32) + "/" + str(r, 32, 12) + "/" + std::to_string(r[44]) + " ";
@@ -318,6 +326,10 @@ int main() {
       auto cl = ini_stream(3, "cloud");
       CHECK(cl.size() == 1 && str(cl[0], 32, 80) == "a;b\"c", "INI quoted value: '%s'", cl.empty() ? "" : str(cl[0], 32, 80).c_str());
       CHECK(ini_stream(3, "nosuch").empty(), "INI unknown section: no keys");
+      // enabled= as iniparser_getboolean reads it at boot: the first character
+      writefile(root + "/mzpico.ini", "[fdc]\r\nenabled=off\r\n[qd]\r\nenabled=f\r\n[menu]\r\nkey_x=" + std::string(90, 'v') + "\r\n");
+      { auto ss = ini_stream(2, ""); CHECK(ss.size() == 3 && !(ss[0][44] & 4) && (ss[1][44] & 4), "INI enabled: off = true (default), f = false"); }
+      { auto mv = ini_stream(3, "menu"); CHECK(mv.size() == 1 && mv[0][111] == 1 && str(mv[0], 32, 80).size() == 78, "INI long value: cut to 78 and flagged"); }
       cmd(uc::cmdX_INI); wr(9); wstr(""); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "INI bad mode"); }
     }
 

@@ -7,7 +7,7 @@ static const IniSection SECTIONS[] = {
     { "sramdisk", 0, 1, "SRAM card (boot)" },
     { "fdc",      0, 1, "Floppy drives" },
     { "qd",       0, 1, "Quick Disk" },
-    { "ramdisk",  0, 1, "Paged RAM disk" },
+    { "ramdisk",  1, 1, "Paged RAM disk" },   // Deluxe only (RamDisk::supportedOnBoard)
     { "pico_rd",  0, 1, "MZPico RAM disk" },
     { "pico_mgr", 0, 1, "Menu and explorer" },
     { "psg",      1, 1, "SN76489 sound" },
@@ -48,11 +48,11 @@ static const IniKey KEYS[] = {
     B("qd", "write_protected", "false", "Write protected"),
     // ramdisk.cpp / pico_rd.cpp
     P("ramdisk", "image", "", "Image file (empty = RAM)"),
-    I("ramdisk", "size", 0, 16777216, "65536", "Bytes, 64 KB pages"),
+    S("ramdisk", "size", "65536", "Bytes or K/M, 64 KB pages"),   // cow_parse_size: 512K, 1M, hex
     B("ramdisk", "read_only", "false", "Write protected"),
     C("ramdisk", "mode", "auto", "auto|file|ram|cow", "Backing: file, RAM, cow"),
     P("pico_rd", "image", "", "Image file (empty = RAM)"),
-    I("pico_rd", "size", 0, 16777216, "65536", "Size in bytes"),
+    S("pico_rd", "size", "65536", "Bytes or K/M"),
     B("pico_rd", "read_only", "false", "Write protected"),
     C("pico_rd", "mode", "auto", "auto|file|ram|cow", "Backing: file, RAM, cow"),
     // cow_disk.cpp (mode=cow, ramdisk and pico_rd)
