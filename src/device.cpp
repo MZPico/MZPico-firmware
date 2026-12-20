@@ -117,6 +117,14 @@ static volatile bool soft_reset_pending = false;
 static volatile uint32_t last_soft_reset_ms = 0;
 static volatile uint32_t last_reset_irq_ms = 0;
 
+// Settings RESTART (card_info.cpp card_restart): handled in listen_loop's
+// soft-reset branch, which the idle loop already tests
+void request_card_restart(void) {
+    restart_requested = true;
+    __asm volatile("" ::: "memory");
+    soft_reset_pending = true;
+}
+
 RAM_FUNC static void reset_handler(void) {
     pio_interrupt_clear(pio0, 0);
 
@@ -260,13 +268,14 @@ RAM_FUNC static void listen_loop(void) {
             }
             #endif
         }
-        else if (restart_requested) {
-            // Settings RESTART, answered already: the Z80 waits without
-            // touching the card, so this flush holds no /WAIT (DRAM refresh
-            // keeps running) - unlike doing it in the port handler
-            card_restart_now();
-        }
         else if (soft_reset_pending) {
+            // A Settings RESTART rides on this flag (request_card_restart):
+            // the idle loop must not test one more variable per pass - its
+            // length is the latency to the next set_exwait(), a hard,
+            // board-dependent budget (see the Deluxe bus timing notes).
+            // Answered already: the Z80 waits without touching the card,
+            // so the flush holds no /WAIT.
+            if (restart_requested) card_restart_now();
             // Z80 soft reset: the bus is quiet (Z80 held in reset), so
             // this runs within the reset pulse. Devices return to
             // power-on register state, mounted images and core 0 (WiFi

@@ -35,7 +35,7 @@ static FILINFO fno;   // shared, ~280 bytes with LFN: never on the ~2 KB core st
 #define RESTART_COUNT watchdog_hw->scratch[1]
 #define RESTART_MARK  watchdog_hw->scratch[2]
 static const uint32_t RESTART_MAGIC = 0x52535452;   // "RSTR"
-extern volatile bool restart_requested;             // device.cpp
+void request_card_restart(void);                     // device.cpp
 
 void card_info(uint8_t out[CARD_INFO_SIZE]) {
     memset(out, 0, CARD_INFO_SIZE);
@@ -81,7 +81,7 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
     out[55] = (uint8_t)RESTART_COUNT;
 }
 
-void card_restart(void) { restart_requested = true; }
+void card_restart(void) { request_card_restart(); }
 
 void card_restart_now(void) {
     // Not via shutting_down: flash_guard_enter would park this core at the
