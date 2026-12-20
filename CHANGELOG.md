@@ -40,6 +40,8 @@ All notable changes to the MZPico firmware.
   `:8080`) and `Cloud max`, the largest cloud MZF loadable right now
   (protocol: `WIFISTATUS` 0x93 appends the IPv4 address; new `CLOUDMAX`
   0x9B).
+- Explorer F1 panel: the firmware version (`Firmware: v0.6.1 Deluxe W`).
+  The `REV` text gains a ` W` suffix on Pico W builds.
 - `/api/ramdisk` and `/api/heap` report `loaned`, the COW pool slots lent to
   a cloud download.
 
