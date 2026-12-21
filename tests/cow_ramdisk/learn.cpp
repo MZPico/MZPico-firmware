@@ -238,7 +238,7 @@ static void test_create() {
     d2.close();
 
     // A prepared image (no trailer): learn=false = plain cow, untouched;
-    // auto (v0.6.1) = learn, the trailer appended
+    // auto (v0.7.0) = learn, the trailer appended
     write_file("flash:/PREP.IMG", 128 * 1024, 7);
     LDisk p;
     CHECK(p.open("flash:/PREP.IMG", 0, 16, 0) == 0);

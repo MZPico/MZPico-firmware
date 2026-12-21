@@ -276,7 +276,7 @@ int CowImage::open(const CowImageCfg& cfg, CowStore& store, char* err, size_t er
                 memcpy(hot, chk + COW_TR_HOT, 3 * COW_HOT_BYTES);
         }
     }
-    // learn: on unless learn=false (v0.6.1; before, auto meant "only an
+    // learn: on unless learn=false (v0.7.0; before, auto meant "only an
     // image the card created"). An image prepared elsewhere gets the
     // trailer appended at `size` - automatically only when nothing lies
     // past `size` (it would be overwritten): a longer file needs learn=true
