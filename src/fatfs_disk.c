@@ -36,7 +36,7 @@ bool fatfs_is_mounted() { return flashfs_is_mounted; }
 
 // The default configuration (also SETTINGS "restore defaults", INIDEFAULT):
 // every device section present, curated common options commented out;
-// README.md is the full option reference. Section order matters - it is
+// docs/configuration.md is the full option reference. Section order matters - it is
 // device registration order, which decides read priority on shared ports.
 const char mzpico_default_ini[] =
     "; MZPico default configuration. Full option reference: docs/configuration.md\r\n"

@@ -10,4 +10,6 @@ User documentation starts at the [README](../../README.md).
 | [ramdisk-cow-learn.md](ramdisk-cow-learn.md) | COW RAM disk and learn in full detail: write-back, stalls, hot blocks, convergence, wear cap, counters |
 | [manager-cleanup-plan.md](manager-cleanup-plan.md) | Clean-up plan for the Z80 manager programs |
 
+Screenshots used by the docs: [resources/screenshots/](../../resources/screenshots/README.md).
+
 See also [Building from source](../building.md).

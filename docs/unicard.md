@@ -34,15 +34,17 @@ design and the exact contract MZPico follows are in
 - **Supported**: RESET, ASCII, SHASCII, STSR, STORNO, REV, REVD, FDDMOUNT
   (drives 1–4 = ids 0–3, Quick Disk = id 5; a mount lasts until the next
   reset), GETFREE, CHDIR, GETCWD, STAT, UNLINK, RENAME, MKDIR, READDIR,
-  FILELIST, NEXT, OPEN, SEEK, TRUNC, SYNC, CLOSE, TELL, SIZE, and the clock
+  FILELIST, NEXT, OPEN, SEEK, TRUNC, SYNC, CLOSE, TELL, SIZE, INTCALLER
+  (answers one 0 byte), and the clock
   commands RTCGETD / RTCGETT / RTCSETD / RTCSETT (local time; set by NTP on
   a Pico W). OPEN also accepts the built-in programs `@menu`, `@explorer`,
   `@setup`, `@basic` (read-only).
-- **Answered "not implemented"**: CHMOD, UTIME, INTCALLER, the USART and
+- **Answered "not implemented"**: CHMOD, UTIME, the USART and
   network commands, BOOT, GDGSYNC.
 - **Identification**: `REVD` returns subtype `'M'` (0x4D) for MZPico and a
   board byte (0 Frugal, 1 Deluxe, +0x80 with WiFi); `REV` returns
-  "MZPico v&lt;version&gt; &lt;board&gt;".
+  `MZPico <version> <Frugal|Deluxe>`, with ` W` appended on a Pico W
+  (e.g. `MZPico v0.7.0 Deluxe W`).
 - **Errors**: on an error MZPico puts its own error code into status byte 2
   (1 not implemented, 2 bad parameter, 3 overflow, 4 no file, 5 busy,
   6 file system — the FatFS code in byte 3, 7 cloud — the cloud code in

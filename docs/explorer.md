@@ -18,7 +18,7 @@ The explorer browses the card's storage — `sd:/`, `flash:/` and, on a Pico W,
 | `F5` | Back to the boot menu |
 
 The explorer shows directories and launchable files (`.MZF`, `.M12`,
-`.DSK`, `.MZQ`); **SHIFT+F4** toggles all files. A directory lists at most
+`.DSK`, `.MZQ`); `SHIFT`+`F4` toggles all files. A directory lists at most
 600 entries. The explorer remembers where you were (and your recent
 launches) in `mzpico.sav` on the card.
 
@@ -36,19 +36,20 @@ explorer is open and you have not typed anything yet, the view jumps to
 | `.MZQ` | Mounted into the Quick Disk and booted through the ROM |
 
 Programs from `cloud:/` are downloaded into the card's RAM first; files up
-to about 49 KB load, the F1 panel shows the current limit (`Cloud max`).
+to about 49 KB load, the `F1` panel shows the current limit (`Cloud max`).
 
 ## Function keys
 
-The footer shows the keys; holding **SHIFT** switches it to the second set.
+The footer shows the keys — `Inf Dev Mnt Rec Quit`; holding `SHIFT` switches
+it to `Del Ren Mkd All Menu`.
 
-| Key | Action | SHIFT + key | Action |
-|-----|--------|-------------|--------|
-| `F1` | File information | `SHIFT+F1` | Delete the selected file or (empty) directory, after `Y` |
-| `F2` | Next device | `SHIFT+F2` | Rename |
-| `F3` | Mount manager | `SHIFT+F3` | New directory |
-| `F4` | Recent launches | `SHIFT+F4` | Show all files / only launchable ones |
-| `F5` | Back to the menu | `SHIFT+F5` | Add the selected file to the boot menu |
+| Key | Footer | Action | `SHIFT` + key | Footer | Action |
+|-----|--------|--------|---------------|--------|--------|
+| `F1` | Inf | File information | `SHIFT`+`F1` | Del | Delete the selected file or (empty) directory, after `Y` |
+| `F2` | Dev | Next device | `SHIFT`+`F2` | Ren | Rename |
+| `F3` | Mnt | Mount manager | `SHIFT`+`F3` | Mkd | New directory |
+| `F4` | Rec | Recent launches | `SHIFT`+`F4` | All | Show all files / only launchable ones |
+| `F5` | Quit | Back to the menu | `SHIFT`+`F5` | Menu | Add the selected file to the boot menu |
 
 ### F1 — file information
 
@@ -56,7 +57,8 @@ Name, type and size; for an MZF its Sharp name, attribute, load and execute
 addresses; for a DSK its tracks, sides and creator. At the bottom: the
 firmware version, and on a Pico W the card's IP address and `Cloud max`
 (the largest cloud program that fits right now). On a `cloud:/` file, `S`
-saves it onto the card (`sd:/`, or `flash:/` without an SD card).
+saves it onto the card, into the root of `sd:/` (or of `flash:/` without an
+SD card).
 
 ![The F1 file information panel](../resources/screenshots/explorer-info.png)
 
@@ -84,7 +86,7 @@ starts one again.
 
 ### Add to the boot menu
 
-**SHIFT+F5** on an `.MZF`, `.M12`, `.DSK` or `.MZQ` on `sd:/` or `flash:/`
+`SHIFT`+`F5` on an `.MZF`, `.M12`, `.DSK` or `.MZQ` on `sd:/` or `flash:/`
 asks for a key (`A`–`Z`, `0`–`9`; not the built-in `F`, `Q`, `C`, `M`, `S`) and a description,
 then writes `key_<x>=<description>|<path>` into `[menu]` of the
 `mzpico.ini` the card booted from. The path may be at most 40 characters.
@@ -93,9 +95,10 @@ The menu shows the entry at its next start.
 ## Text entry
 
 Names (rename, new directory, menu description) are typed with the MZ-800
-keyboard: letters are lowercase, **SHIFT** gives uppercase; `DEL` deletes
+keyboard: letters are lowercase, `SHIFT` gives uppercase; `DEL` deletes
 left of the cursor, `INST` inserts a space, cursor Left/Right move, `HOME`
-jumps to the start, `CLR` clears; `CR` accepts, `BREAK` cancels.
+jumps to the start, `CLR` clears; `CR` accepts, `ESC` cancels. (`ESC` in
+these docs is the MZ-800's **BREAK** key.)
 
 ## See also
 

@@ -13,7 +13,7 @@ one key from the boot menu.
    (`sd:/games`, `sd:/demos`, …). `.MZF` programs, `.DSK` floppy images and
    `.MZQ` Quick Disk images all start with `CR` in the explorer.
 2. For your favourites: in the explorer select the file and press
-   **SHIFT+F5**, press a key (say `P`) and type a name. The boot menu now has
+   `SHIFT`+`F5`, press a key (say `P`) and type a name. The boot menu now has
    `P` for it.
 
 No configuration is needed for this. The menu entries end up in `[menu]`:
@@ -67,6 +67,10 @@ image=sd:/qd
 
 **Goal:** a 512 KB RAM disk that is fast enough for programs that stream
 from it.
+
+This is for the **PicoRD build** of Prince of Persia (any board). Its
+MZ-1R18 build needs the paged `ramdisk` instead — Deluxe only, same settings
+in a `ramdisk` section.
 
 1. Copy the program's RAM-disk image onto the internal flash over USB (or
    let the card create one).

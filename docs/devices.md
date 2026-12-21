@@ -34,7 +34,7 @@ the SD card: writing to the internal flash is several times slower.
 ### Play a disk now
 
 In the [file explorer](explorer.md), select a `.DSK` and press `CR`: it is
-mounted into drive 1 and booted. **F3** (mount manager) puts an image into
+mounted into drive 1 and booted. `F3` (mount manager) puts an image into
 any of the four drives without booting. These mounts last until the next
 reset.
 
@@ -62,10 +62,12 @@ optionally its format with `fs_disk1` … `fs_disk4`:
 - `basic` — a Sharp Disk BASIC disk (320 KB): the directory's `.mzf` files
   are its files (up to 63).
 - `cpm` — an LEC CP/M 2.2 data disk (720 KB): every file of the directory,
-  under 8.3 names (up to 128 files).
+  under 8.3 names, up to 128 directory entries (a file larger than 16 KB
+  takes more than one entry).
 
 Without a format setting, a directory with `.mzf` files becomes `basic`, any
-other `cpm`. You can also mount a directory with the explorer's F3.
+other `cpm`. You can also mount a directory with the explorer's `F3`. A
+directory can be mounted on only one drive at a time.
 
 The disk is fully writable: files saved by BASIC or copied under CP/M appear
 as real files in the directory, deletes and renames are mirrored, and
@@ -80,16 +82,18 @@ for CP/M. Format a directory disk only with its own system.
 ## Quick Disk
 
 The Quick Disk takes an `.MZQ` image or a **directory of `.mzf` files**.
-Mount an `.MZQ` now with the explorer (select it: `CR` boots it, **F3** →
+Mount an `.MZQ` now with the explorer (select it: `CR` boots it, `F3` →
 `Q` mounts it), or keep an image or directory in the drive with
 **Settings → Options → qd → image**.
 
-- With a directory, its `.mzf` files are the disk's content. Saving from the
+- With a directory, its `.mzf` files are the disk's content, in the order
+  of the directory; booting from the Quick Disk loads the first one. Saving from the
   MZ-800 creates a real `.mzf` file (named after the program; saving the same
   name again overwrites it). Formatting deletes all `.mzf` files in the
   directory.
 - An `.MZQ` image is written in place.
-- `write_protected` makes either kind read-only.
+- `write_protected` makes either kind read-only; an `.MZQ` file with the
+  read-only attribute is protected too.
 
 Booting from the Quick Disk (`Q` in the menu) needs the 9Z-504M ROM; other
 ROMs have no Quick Disk driver.
@@ -108,7 +112,8 @@ Settings does not let you remove or switch off this device.
 ## PicoRD RAM disk
 
 MZPico's own RAM disk. It works on **every board**, and the bundled BASIC
-(`@basic`) has a driver for it, so it is ready to use from BASIC.
+(`@basic`, with Quick Disk and PicoRD support) has a driver for it, so it is
+ready to use from BASIC. The PicoRD build of Prince of Persia uses it.
 
 - By default it is backed by the file `flash:/pico_rd.img`: it keeps its
   content when switched off and costs almost no RAM.
@@ -117,11 +122,8 @@ MZPico's own RAM disk. It works on **every board**, and the bundled BASIC
 - `mode` = `cow` gives a large, fast disk from an image in the internal
   flash — see [COW RAM disk](ramdisk-cow.md).
 
-For programmers, its ports (base `0x45`): `+0` control (any access: position
-0), `+1` data (the byte at the position, which then advances and wraps at
-`size`), `+2`/`+3`/`+4` the position's bytes 2/1/0 (a write replaces that
-byte), `+5` ADDRS (writes bytes 0, 1, 2 of the position in turn), `+6` ADDRI
-(skips forward by the byte written).
+Programmers: its port interface is described in
+[design/picord-ports.md](design/picord-ports.md).
 
 ## Paged RAM disk
 
@@ -133,8 +135,8 @@ ramdisk**.
   one page (the default 65536) every page select lands on page 0.
 - Backed by RAM (lost at power-off), or by a file through `image`.
 - `mode` = `cow` gives a large, fast disk from a flash image — see
-  [COW RAM disk](ramdisk-cow.md). Prince of Persia's RAM-disk version runs
-  this way.
+  [COW RAM disk](ramdisk-cow.md). The MZ-1R18 build of Prince of Persia
+  runs this way (its PicoRD build uses the PicoRD disk, on any board).
 - The card has one COW disk: if both `ramdisk` and `pico_rd` use
   `mode=cow`, the first section in the file gets it.
 - On the Frugal board use the PicoRD disk instead.

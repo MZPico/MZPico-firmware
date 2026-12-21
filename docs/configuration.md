@@ -23,8 +23,9 @@ which images they use, the boot menu, WiFi and the clock.
 - Instead of `base_port`, explicit `read_ports=` / `write_ports=` lists may
   be given (comma-separated, decimal or `0x` hex). Their length must match
   the device's port count exactly, or **boot halts**.
-- Built-in images are named `@menu`, `@explorer`, `@setup`, `@basic`; files
-  are `sd:/path` or `flash:/path`.
+- Files are named `sd:/path` or `flash:/path`. The built-in programs
+  `@menu`, `@explorer`, `@setup` and `@basic` can be started from `[menu]`
+  entries; the SRAM boot card accepts `@menu` and `@explorer`.
 - Sections of unknown types are ignored. A device the board cannot support,
   or whose buffers do not fit in RAM, is **skipped at boot**; the machine
   boots without it. One `mzpico.ini` can therefore be shared between boards.
@@ -41,10 +42,10 @@ which images they use, the boot menu, WiFi and the clock.
 | `sramdisk`, `qd`, `fdc`, `pico_rd`, `pico_mgr` | ✓ | ✓ |
 | `ramdisk`, `psg`, `ctc` | — | ✓ |
 | `[cloud]` (WiFi) | Pico W | Pico W |
+| `[clock]` | ✓ | ✓ |
 
-`psg` and `ctc` need the Deluxe board's I2S sound output (`ctc` also its
-memory-write snooping); `ramdisk` needs the Deluxe board's 16-bit bus
-capture — use `pico_rd` for a RAM disk on Frugal.
+`psg` and `ctc` need the Deluxe board's sound output; `ramdisk` needs the
+Deluxe board's full address bus — use `pico_rd` for a RAM disk on Frugal.
 
 ## Keys common to every device
 
@@ -90,7 +91,7 @@ key_p=CP/M|sd:/cpm.dsk
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `image` | path | `@menu` | Boot image: an `.MZF` file or a built-in image |
+| `image` | path | `@menu` | Boot image: an `.MZF` file, `@menu` or `@explorer` |
 | `allow_boot` | on/off | `true` | Answer the ROM's boot probe |
 | `read_only` | on/off | `true` | Write protected |
 | `in_ram` | on/off | `false` | Copy the image into RAM (writable; costs its size) |
@@ -119,7 +120,7 @@ key_p=CP/M|sd:/cpm.dsk
 | `image` | path | — | Backing file; none = volatile RAM |
 | `size` | size | `65536` | Bytes, `K`/`M` accepted (`512K`, `1M`), whole 64 KB pages; **131072 or more for page switching**. With `mode=cow`: the image's size |
 | `read_only` | on/off | `false` | Write protected |
-| `mode` | `file` / `ram` / `cow` | file | `cow`: the fast flash-image mode, see [COW RAM disk](ramdisk-cow.md) |
+| `mode` | `auto` / `file` / `ram` / `cow` | `auto` | Only `cow` changes anything: the fast flash-image mode, see [COW RAM disk](ramdisk-cow.md). Otherwise the disk is the `image` file if one is set, else RAM |
 | `cow_pool`, `learn`, `learn_*` | | | `mode=cow` only, see [below](#modecow-keys) |
 
 ### `[pico_rd]` — PicoRD RAM disk
@@ -127,17 +128,17 @@ key_p=CP/M|sd:/cpm.dsk
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `image` | path | — | Backing file; none = volatile RAM |
-| `size` | size | `65536` | Bytes, `K`/`M` accepted |
+| `size` | size | `65536` | Bytes, `K`/`M` accepted. With an `image` and no `size`: the file's size (an empty image file without `size` skips the device) |
 | `read_only` | on/off | `false` | Write protected |
-| `mode` | `file` / `ram` / `cow` | file | `cow`: as for `[ramdisk]` |
+| `mode` | `auto` / `file` / `ram` / `cow` | `auto` | As for `[ramdisk]`: only `cow` changes anything |
 | `cow_pool`, `learn`, `learn_*` | | | `mode=cow` only, see below |
 
 #### `mode=cow` keys
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `cow_pool` | 1–255 | `72` | SRAM pool in KB (1 KB blocks) |
-| `learn` | `true` / `false` / `frozen` | on | Write changes back into the image; `false` keeps a prepared image untouched |
+| `cow_pool` | 1–255 | `72` | RAM pool in KB (1 KB blocks) |
+| `learn` | `auto` / `true` / `false` / `frozen` | `auto` = on | Write changes back into the image; `false` keeps a prepared image untouched, `frozen` stops learning |
 | `learn_converge` | 1–1000 | `2` | Sessions without write-back until the image counts as learned |
 | `learn_freeze_after` | 0–1000 | `0` | Freeze after N sessions that still write back (`0` = never) |
 | `learn_batch` | 1–32 | `4` | Blocks written back per stall |
