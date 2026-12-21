@@ -58,7 +58,7 @@ if(USE_PICO_W AND FLASH_SIZE STREQUAL "16M")
         "16M + Pico W leaves only ~70KB of heap (the 16M flash map costs "
         "60KB of RAM, WiFi another ~60KB): the default device set does not "
         "fit. Trim mzpico.ini (e.g. file-backed pico_rd, no ramdisk) - see "
-        "the RAM budget section in README.md. Devices whose buffers do not "
+        "docs/configuration.md#ram-budget. Devices whose buffers do not "
         "fit are skipped at boot.")
 endif()
 

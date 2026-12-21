@@ -17,9 +17,11 @@ Only the steps you really need. Details are linked at the end.
    defaults. (Without an SD card, connect the card to USB with the MZ-800
    off: its internal flash appears as the `MZ800PICO` drive.)
 
-3. **Insert the card with the MZ-800 switched OFF.** Put the SD card into
-   the card's slot, then plug the card into the MZ-800's expansion slot
-   (the Deluxe board fits the upper slot rails).
+3. **Insert the card with the MZ-800 switched OFF.** Disconnect the USB
+   cable first — a card powered from USB starts as a USB drive and does not
+   serve the MZ-800. Put the SD card into the card's slot, then plug the
+   card into the MZ-800's expansion slot (the Deluxe board fits the upper
+   slot rails).
 
 4. **Switch the MZ-800 on.** The MZPico boot menu appears:
 
@@ -33,12 +35,14 @@ Only the steps you really need. Details are linked at the end.
    | `F` / `Q` / `C` | Boot from floppy / Quick Disk / cassette |
    | `M` | Monitor |
 
-5. **Load a program.** Press `E`, choose the device with **F2** (`sd`,
+5. **Load a program.** Press `E`, choose the device with `F2` (`sd`,
    `flash`), move with the cursor keys (type a letter to jump), and press
-   `CR` on a program or disk image to start it. **F5** returns to the menu.
+   `CR` on a program or disk image to start it. `F5` returns to the menu.
+   `ESC` in these docs is the MZ-800's **BREAK** key: it closes a panel or
+   goes back.
 
 6. **Pico W only: connect to WiFi.** Press `S`, go down to **WiFi**, press
-   `CR`, pick your network from the list, type its password (SHIFT for
+   `CR`, pick your network from the list, type its password (`SHIFT` for
    uppercase), `CR`. From now on the card connects by itself: the explorer
    shows the `cloud` device with downloadable software, and the clock is set
    automatically (Settings → Clock).

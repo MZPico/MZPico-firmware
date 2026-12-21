@@ -4,8 +4,8 @@
 
 | Board | What it is |
 |-------|------------|
-| [Frugal Board](https://github.com/MZPico/MZPico-800-Frugal-Board) | Minimal build with an optional MicroSD slot; the Pico sees the low 8 address bits (port numbers only) |
-| [Deluxe Board](https://github.com/MZPico/MZPico-800-Deluxe-board) | Level shifters, full 16-bit I/O addressing, an I2S sound card; fits the MZ-800's upper slot rails |
+| [Frugal Board](https://github.com/MZPico/MZPico-800-Frugal-Board) | The minimal card, with an optional MicroSD slot |
+| [Deluxe Board](https://github.com/MZPico/MZPico-800-Deluxe-board) | The full card: the whole address bus, a stereo sound output; fits the MZ-800's upper slot rails |
 
 ![MZPico Frugal board](../resources/MZPico-frugal-Purple16m.jpg)
 ![MZPico Deluxe board in the MZ-800](../resources/MZPico-deluxe-inserted.jpg)
@@ -38,8 +38,13 @@ NTP time and NET multiplayer, at the cost of some RAM.
 3. The Pico reboots with the new firmware.
 
 Updating the firmware never touches the files on the flash volume or the SD
-card. (Exception: coming to v0.6.0 or newer from an older release on a 2 MB
-Pico, see [the flash layout change](troubleshooting.md#the-flash-shows-no-medium-after-an-update).)
+card — with one exception:
+
+> **Coming from a release older than v0.6.0 on a 2 MB Pico?** Copy the files
+> off the `MZ800PICO` drive over USB **before** updating: the new firmware
+> needs the flash formatted once (with `mzpico_format_2m_<version>.uf2`),
+> which erases it. See
+> [the flash layout change](troubleshooting.md#the-flash-shows-no-medium-after-an-update).
 
 ## Two modes: USB or MZ-800
 

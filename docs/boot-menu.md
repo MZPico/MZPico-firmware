@@ -24,7 +24,9 @@ IPL screen.
 ## Your own entries
 
 The easiest way is the explorer: select a program or disk image and press
-**SHIFT+F5** (see [below](#adding-an-entry-from-the-explorer)). Each entry is a
+`SHIFT`+`F5` (see [below](#adding-an-entry-from-the-explorer)). Another way is
+**Settings → Options → menu → Add a key…** (key `key_<letter>`, value
+`<text>|<what to start>`). Each entry is a
 line in the `[menu]` section of `mzpico.ini`. The default menu has `B` Basic
 and `E` Explorer; with three entries of your own it looks like this:
 
@@ -47,13 +49,14 @@ Each line is `key_<letter or digit>=<text>|<what to start>`:
   - `.MZF` / `.M12`: loaded and started.
   - `.DSK`: mounted into floppy drive 1 and booted through the ROM.
   - `.MZQ`: mounted into the Quick Disk and booted through the ROM.
-- Up to 13 entries of your own fit next to the built-in ones.
+- Up to 13 `[menu]` entries fit in total (the default `B` and `E` count);
+  Settings (`S`) is always added on top.
 - `F`, `Q`, `C`, `M` and `S` belong to the built-in entries; don't use them
   for your own.
 
 ### Adding an entry from the explorer
 
-In the explorer, select the file and press **SHIFT+F5**, then press the key
+In the explorer, select the file and press `SHIFT`+`F5`, then press the key
 for it and type its name. The line is written into the `mzpico.ini` the card
 booted from, and the menu shows it at its next start (see
 [Explorer](explorer.md#add-to-the-boot-menu)).
@@ -62,9 +65,8 @@ booted from, and the menu shows it at its next start (see
 
 The menu is served by the `[sramdisk]` device, an emulated SRAM boot card:
 
-- it boots on power-up and reset (port `0xF8`);
-- at the monitor prompt, the `EB` command starts it too (ports `0xF8` or
-  `0xA8`).
+- it boots on power-up and reset;
+- at the monitor prompt, the `EB` command starts it too.
 
 `[sramdisk] image=` can boot any other `.MZF` instead of the menu — see
 [Devices](devices.md#sram-boot-card).

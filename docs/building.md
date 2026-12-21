@@ -49,6 +49,9 @@ cmake --build build-w -j$(nproc)
 
 Frugal board, 16 MB purple clone: `-DBOARD=FRUGAL -DFLASH_SIZE=16M`.
 
+16 MB together with `USE_PICO_W=ON` is not supported: too little RAM is left
+for the default devices (CMake warns).
+
 The build directory then holds `mzpico_<board>_<flash>[_w][_<version>].uf2`
 (the firmware) and `mzpico_format_<flash>[_<version>].uf2` (the flash
 formatter). The link fails if the firmware would overlap the flash
@@ -65,6 +68,8 @@ the protocol and storage logic:
 | `bash tests/unicard_sim/run.sh` | The Unicard file interface and all MZPico extensions, replayed against the real device code |
 | `bash tests/cow_ramdisk/run.sh` | The COW RAM disk and learn on top of the real flash filesystem |
 | `bash tests/net_queue/run.sh` | The NET multiplayer queues |
+| `bash tests/clock_tz/run.sh` | The clock: time zone rules, summer time, setting the date and time |
+| `bash tests/sound_levels/run.sh` | Sound volume and pan levels |
 
 ## See also
 

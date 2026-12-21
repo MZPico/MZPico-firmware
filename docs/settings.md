@@ -35,12 +35,12 @@ need:
 | Key | Action |
 |-----|--------|
 | Cursor Up / Down | Pick a page |
-| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network) |
+| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network; on the Card page `CR` does nothing, `R` refreshes) |
 | inside a page | Up / Down pick a row, `CR` edits or runs it, `ESC` back to the page list |
 | `ESC` (in the page list) | Back to the boot menu |
 
 Text is typed as in the [explorer](explorer.md#text-entry): lowercase
-letters, **SHIFT** for uppercase. Questions that change files ask `Y`/`N`
+letters, `SHIFT` for uppercase. Questions that change files ask `Y`/`N`
 first.
 
 Most changes are written into the `mzpico.ini` the card booted from at once
@@ -78,7 +78,9 @@ address and the REST API port.
    and saves `wifi_ssid` / `wifi_password` into `[cloud]` of the
    `mzpico.ini` it booted from. The page waits up to about a minute for the
    outcome: the IP address, `Failed` (wrong password or name), or
-   `Still connecting`.
+   `Still connecting`. If the network was joined but the file could not be
+   written, the page adds "Not saved to mzpico.ini" (the card then forgets
+   the network at its next restart).
 
 ![Settings: the WiFi page](../resources/screenshots/settings-wifi.png)
 
@@ -91,19 +93,21 @@ address and the REST API port.
 - **PSG** (`[psg]`): Volume, and the pan of Tone 1, Tone 2, Tone 3 and Noise;
 - **Beeper** (`[ctc]`): volume and pan.
 
-Only sound devices that are configured and switched on are listed. A volume
+Only sound devices that are configured and switched on are listed; with
+none, the page says "No sound device in the ini" (add `psg` or `ctc` on the
+Options page). A volume
 slider fills up to its knob; a pan slider runs from L to R with a mark in
 the centre.
 
 | Key | Action |
 |-----|--------|
 | Up / Down | Pick a slider |
-| Left / Right | Move it by 5 (with **SHIFT** by 1); holding the key repeats |
+| Left / Right | Move it by 5 (with `SHIFT` by 1); holding the key repeats |
 | `T` | Play a short test sound on that channel (the beeper rows: the monitor beep) |
 | `ESC` | Back to the page list |
 
 Every change is heard at once ("Changes are heard at once" at the top of the
-page); the footer reads `Lt/Rt move  SHIFT fine  T test  ESC`. The value is
+page); the footer reads `Lt/Rt move SHIFT fine T test ESC`. The value is
 saved into `mzpico.ini` when you leave the slider.
 
 ![Settings: the Sound sliders](../resources/screenshots/settings-sound.png)
@@ -133,7 +137,7 @@ the NTP server. `CR` enters the page; pick an action and press `CR`:
 | NTP server | *(Pico W)* Type a server; empty = the default `pool.ntp.org`, `off` = no network time. Applies after *Restart the card* |
 
 If the time zone in the configuration cannot be understood, the card uses
-Central Europe and the page says "Zone not understood: …".
+Central Europe and the page says "Zone not understood: CET".
 
 The settings are stored in `[clock]`, see [Configuration](configuration.md#clock).
 
@@ -190,7 +194,8 @@ Every `mzpico.ini` setting, edited on the MZ-800.
 | `DEL` | Remove the section (after `Y`) | Reset the key to its default (removes it) |
 | `ESC` | Back | Back to the section list |
 
-- **Add a section…** offers the device types this board supports; a second
+- **Add a section…** offers the device types this board supports, plus
+  `cloud` (Pico W), `clock` and `menu`; a second
   device of a type gets a numbered name (`fdc2`) and asks for its own
   `base_port`.
 - `[pico_mgr]` and `[sramdisk]` are needed for the menu: they cannot be

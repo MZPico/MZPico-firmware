@@ -15,7 +15,7 @@ connects to your WiFi network and adds:
 2. The card scans; pick your network from the list (strongest first; `open`
    marks networks without a password). For a hidden network choose
    **Other network…** and type its name.
-3. Type the password (SHIFT for uppercase) and press `CR`.
+3. Type the password (`SHIFT` for uppercase) and press `CR`.
 
 The card joins at once and remembers the network: from now on it connects by
 itself at every start. The WiFi page shows the state and the card's IP
@@ -34,13 +34,13 @@ stays on when connected.
 
 ## Run software from the cloud
 
-In the [file explorer](explorer.md) press **F2** until the device is
+In the [file explorer](explorer.md) press `F2` until the device is
 `cloud`, browse as usual and press `CR` on a program. It is downloaded into
 the card's memory and started.
 
-- Programs up to about 49 KB load. The explorer's **F1** panel shows the
+- Programs up to about 49 KB load. The explorer's `F1` panel shows the
   current limit (`Cloud max`) — a large COW RAM disk in use can lower it.
-- To keep a copy, press **F1** on the file, then `S`: it is saved onto the SD
+- To keep a copy, press `F1` on the file, then `S`: it is saved onto the SD
   card (or the internal flash without an SD card).
 
 ## Network time

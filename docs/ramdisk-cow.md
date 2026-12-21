@@ -14,6 +14,8 @@ ordinary file-backed disk is too slow. The `cow` mode solves this:
   needs and later starts run without waiting.
 
 Either RAM disk can use it: `pico_rd` (every board) or `ramdisk` (Deluxe).
+Use the one your program's build expects: the PicoRD build of Prince of
+Persia needs `pico_rd`, its MZ-1R18 build needs `ramdisk` (Deluxe only).
 
 ## Set up a COW RAM disk
 
@@ -61,7 +63,7 @@ size=512K
 | Setting | Default | Meaning |
 |---------|---------|---------|
 | `cow_pool` | `72` | RAM pool in KB for changed blocks (1–255) |
-| `learn` | on | `false`: never write to the image; `frozen`: stop learning, keep what was learned |
+| `learn` | `auto` = on | `false`: never write to the image; `frozen`: stop learning, keep what was learned. (With `auto`, an image file longer than `size` is left untouched.) |
 | `learn_converge` | `2` | Starts without new write-backs until the image counts as learned |
 | `learn_freeze_after` | `0` | Stop learning after N starts that still write back (`0` = never) |
 | `learn_batch`, `learn_reserve`, `learn_cap`, `learn_sync`, `learn_sync_ms` | | Fine tuning — see the technical details |

@@ -5,6 +5,7 @@
 - **Press RESET twice within a few seconds.** This restarts the card
   completely. If the menu still does not come, press RESET once more: after a
   full restart the card can be a moment later than the MZ-800 looking for it.
+  (How RESET behaves: [Getting started](getting-started.md#resetting-the-mz-800).)
 - **Was the card connected to USB?** A card that started while powered from
   USB, before the MZ-800 was on, stays in USB mode. Unplug USB, switch the
   MZ-800 off and on.
@@ -14,6 +15,18 @@
   `mzpico.ini` on a PC — without one on the SD card, the one on the internal
   flash is used. A backup made by Settings is `mzpico.bak` next to it:
   rename it to `mzpico.ini`.
+- **No `mzpico.ini` at all?** Without one on the SD card *and* on the
+  internal flash, the card stops at boot. A blank flash is formatted (with
+  a default file) the first time the card is used over USB, but flash that
+  already holds something — a Pico used for another project — is never
+  formatted by itself. Flash the formatter (`mzpico_format_2m_<version>.uf2`
+  or `_16m_`) and then the firmware again, or put a `mzpico.ini` on the SD
+  card.
+- **A device the menu needs did not fit in RAM?** If the configuration asks
+  for more RAM than the board has (large RAM-backed disks), the device that
+  fails to get it may be one the menu depends on, and the menu looks dead.
+  Use file-backed images or smaller sizes (see
+  [Configuration → RAM budget](configuration.md#ram-budget)).
 - **`[pico_mgr]` or `[sramdisk]` removed or switched off?** The menu needs
   both. Settings refuses this, but an edited file may not — add them back:
 
@@ -26,16 +39,20 @@
 ## A device is missing
 
 A device that is configured but does not show up (for example, a drive the
-explorer does not list) was **skipped at boot**:
+explorer does not list) was **skipped at boot**. Open **Settings → Options**:
+the section list shows why for most cases.
 
 - it needs a board you do not have (`ramdisk`, `psg`, `ctc` are Deluxe only;
-  Settings → Options marks such sections "(other board)");
-- it is switched off (`enabled` off);
+  marked "(other board)");
+- it is switched off (marked "(switched off)"): open the section, set
+  `enabled` to on, then **Config → Restart the card**;
 - **it did not fit in RAM.** RAM-backed RAM disks and large pools take the
   most. Use file-backed images or smaller sizes — see
   [Configuration → RAM budget](configuration.md#ram-budget). The Pico W and
   16 MB builds have less RAM to spare.
-- two devices use the same ports: give each its own `base_port`.
+- two devices are set to the same ports: they conflict and do not work —
+  give each its own `base_port` (Settings → Options → the section →
+  `base_port`).
 
 ## The flash shows "no medium" after an update
 
