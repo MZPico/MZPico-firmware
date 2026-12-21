@@ -2,7 +2,7 @@
 
 All notable changes to the MZPico firmware.
 
-## v0.7.0 — unreleased
+## v0.7.0 — 2026-12-21
 
 ### Added
 
@@ -170,6 +170,8 @@ All notable changes to the MZPico firmware.
   socket for the room just left (NETLEAVE right after NETCREATE or
   NETJOIN, before the card had started that socket). And a NETLEAVE
   followed at once by NETCREATE or NETJOIN now sends its leave too.
+- Explorer: adding a file to the boot menu (SHIFT+F5) refuses the key S
+  too, like F, Q, C and M — an `S` entry hid Settings from the menu.
 
 ### Changed
 
@@ -190,7 +192,7 @@ All notable changes to the MZPico firmware.
   `:8080`) and `Cloud max`, the largest cloud MZF loadable right now
   (protocol: `WIFISTATUS` 0x93 appends the IPv4 address; new `CLOUDMAX`
   0x9B).
-- Explorer F1 panel: the firmware version (`Firmware: v0.6.1 Deluxe W`).
+- Explorer F1 panel: the firmware version (`Firmware: v0.7.0 Deluxe W`).
   The `REV` text gains a ` W` suffix on Pico W builds.
 - Pico W: a `[cloud]` section with `wifi_ssid` and no `wifi_password` joins
   an open network (before, the card did not try to connect at all).
@@ -203,6 +205,12 @@ All notable changes to the MZPico firmware.
   `MZPico`). The `netq/1` token tells the relay that the card keeps up
   without the Z80; the BomberNet relays pace their input lines to a card
   without it.
+- **Documentation reorganised**: a short README and task-oriented pages
+  under `docs/` (quick start, getting started, boot menu, explorer,
+  common setups, Settings, devices, Wi-Fi and cloud, the full
+  `mzpico.ini` reference, Unicard, building, troubleshooting), written
+  Settings-first, with real screenshots; the design notes moved to
+  `docs/design/`.
 
 ## v0.6.0 — 2026-11-20
 

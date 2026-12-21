@@ -25,7 +25,7 @@ size=512K
   `flash:` volume (copy it there over USB: power the MZPico from USB with
   the MZ-800 off, and it appears as the `MZ800PICO` drive), at least
   `size` bytes — or none at all, see *learn*. **Learn is on by default
-  (v0.6.1)**: the card appends a 512-byte trailer to the file and writes
+  (v0.7.0)**: the card appends a 512-byte trailer to the file and writes
   changed blocks back into it when the pool runs full, so the image
   changes. To keep a prepared image exactly as copied, set `learn=false`:
   the file is then never written, the pool starts empty at every card
