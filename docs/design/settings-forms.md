@@ -214,6 +214,11 @@ this page calls FatFS). No Z80 change.
   it "no" and the change is refused - a disk that takes the last RAM makes
   boot skip whatever allocates next, `[pico_mgr]` (the menu) included: in
   the default ini it comes after `[pico_rd]`.
+- **One way to create a disk.** Devices -> "Switched on" for a `[pico_rd]`
+  / `[ramdisk]` that is not in the file is handed to this page
+  (`rdpage::plan_new`, called from the `form::plan` dispatcher, not from
+  `plan_device` under `plan_here`'s frame): the same default storage, fit
+  check and refusal; the answer's row is the Devices page's.
 - **Limits of the measurement**: it is this boot's - other devices changed
   since (not restarted yet), a device that was itself skipped for RAM at
   this boot, or heap held for a moment (a cloud transfer) shift it. The

@@ -230,7 +230,27 @@ int main(int argc, char** argv) {
         card(150);
         WROTE(set("[fdc]\r\nbase_port=0x40\r\n[pico_rd]\r\nenabled=false\r\n", "pico_rd", NEXT, "enabled"), "REFUSED Port 45 is used by fdc");
         WROTE(set("[fdc]\r\nbase_port=0x40\r\n", "pico_rd", NEXT, "enabled"), "REFUSED Port 45 is used by fdc");
+        // Devices -> "Switched on" for a disk that is not in the file makes
+        // the same change (form::plan hands it to this page), and answers
+        // for the Devices page's row
+        card(150);
+        g_files.clear();
+        r = set("[pico_mgr]\r\n", "pico_rd", NEXT, "enabled", "", "dev=pico_rd");
+        WROTE(r, "enabled=true image=flash:/pico_rd.img size=64K");
+        CHECK(!strcmp(r.p.msg, SAVED) && r.p.find_page == "dev=pico_rd" && r.p.find_key == "enabled", "Devices adds the PicoRD as this page does: '%s' -> %s", r.p.msg, r.p.find_page.c_str());
+        card(40, 10);
+        g_files.clear();
+        WROTE(set("[pico_mgr]\r\n", "pico_rd", NEXT, "enabled", "", "dev=pico_rd"), "REFUSED Needs 64K of RAM, has 40K");
+        card(150);
+        WROTE(set("[fdc]\r\nbase_port=0x40\r\n", "pico_rd", NEXT, "enabled", "", "dev=pico_rd"), "REFUSED Port 45 is used by fdc");
+        // a disk that is in the file stays the Devices page's own: one key
+        WROTE(set("[pico_rd]\r\nsize=128K\r\nenabled=false\r\n", "pico_rd", NEXT, "enabled", "", "dev=pico_rd"), "enabled=");
+        if (DELUXE) {
+            card(70);
+            WROTE(set(def, "ramdisk", NEXT, "enabled", "", "dev=ramdisk"), "enabled=true image=flash:/ramdisk.img");
+        } else CHECK(!set(def, "ramdisk", NEXT, "enabled", "", "dev=ramdisk").ok, "Devices: no paged disk on Frugal");
         // switching on what does not fit is refused; its rows are there to change it first
+        card(150);
         const std::string big = "[pico_rd]\r\nsize=128K\r\nenabled=false\r\n";
         card(100);
         WROTE(set(big, "pico_rd", NEXT, "enabled"), "REFUSED Needs 128K of RAM, has 100K");

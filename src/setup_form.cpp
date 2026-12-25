@@ -1005,6 +1005,13 @@ bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
 
 bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (rdpage::is_page(page)) return rdpage::plan(c, page, act, sec, key, value, p);
+    // Devices -> "Switched on" for a RAM disk that is not in the file: the
+    // RAM disks page creates it (its default storage, its fit check). From
+    // here, not from plan_device under plan_here's frame: it calls FatFS
+    if (!strncmp(page, DEV_PAGE, 4) && !strcasecmp(key, "enabled") && (act == ACT_NEXT || act == ACT_DEFAULT) && rdpage::plan_new(c, act, page + 4, p)) {
+        if (!p.code) { p.find_page = page; p.find_key = "enabled"; }
+        return true;
+    }
     if (drives::is_page(page)) return drives::plan(c, page, act, key, value, p);
     if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
     return plan_here(c, page, act, sec, key, value, p);

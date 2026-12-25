@@ -17,6 +17,12 @@ extern const char PAGE[];              // "RAMdisks": the label in the page list
 bool is_page(const char* page);        // PAGE or "rdadv=<section>"
 bool build(const form::Ctx& c, const char* page, form::Header& h, form::Sink sink, void* user);
 bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, form::Plan& p);
+// The Devices page's "Switched on" for a RAM disk the ini does not have:
+// the change this page's switch makes (the PicoRD as a file on flash:/,
+// the fit check, the port check). false: `sec` is not such a disk - the
+// Devices page does it its own way. p.row is this page's: the caller sets
+// find_page/find_key for its own
+bool plan_new(const form::Ctx& c, uint8_t act, const char* sec, form::Plan& p);
 
 // ---- what the page asks the card ----
 

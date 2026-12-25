@@ -394,7 +394,7 @@ section name and all the ports of the selected device.
 
 | Row | `CR` |
 |-----|------|
-| **Switched on** | Switches the device on or off (`enabled`). `[pico_mgr]` and `[sramdisk]` stay on: "Needed for the menu" |
+| **Switched on** | Switches the device on or off (`enabled`). `[pico_mgr]` and `[sramdisk]` stay on: "Needed for the menu". A RAM disk that is not in the file is added as the [RAM disks](#ram-disks) page adds it: the MZPico RAM disk as a 64K file on `flash:/`, with the same check that it fits |
 | **Base port** | Type the first I/O port (`0xB8`; `0x` = hex). `DEL` puts the default back. The beeper has fixed ports; a device with `read_ports`/`write_ports` lists is edited on Options |
 | **All its settings…** | The device's section as on the [Options](#options) page (images, write protection, …) |
 

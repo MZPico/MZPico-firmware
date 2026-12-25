@@ -729,6 +729,20 @@ NOINLINE static bool plan_adv(const form::Ctx& c, const char* page, uint8_t act,
     return true;
 }
 
+// Is `sec` one of the page's two disks, usable on this board and not in the file?
+NOINLINE static bool absent(const char* ini, const char* sec) {
+    const std::unique_ptr<Work> wk(work(ini));
+    if (!wk) return false;
+    const int w = find(wk->d, sec);
+    return w >= 0 && wk->d[w].usable && !wk->d[w].there;
+}
+
+bool plan_new(const form::Ctx& c, uint8_t act, const char* sec, Plan& p) {
+    if (strcasecmp(sec, "pico_rd") && strcasecmp(sec, "ramdisk")) return false;   // a section that is not there has its type's name
+    if (!absent(c.ini, sec)) return false;
+    return plan_main(c, act, sec, "enabled", "", p);
+}
+
 bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (!strcmp(page, PAGE)) return plan_main(c, act, sec, key, value, p);
     return plan_adv(c, page, act, key, value, p);
