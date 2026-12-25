@@ -4,6 +4,7 @@
 // program composed itself up to v0.7.0 - the pages must look the same.
 #include "setup_form.hpp"
 #include "ini_catalog.hpp"
+#include "setup_picker.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -288,6 +289,7 @@ static bool build_section(const Ctx& c, const std::string& sec, Header& h, Sink 
         two_col(f.text, e.key.c_str(), 19, shown.c_str());   // learn_freeze_after = 18
         f.flags = (e.set ? F_SET : F_DIM) | (e.cat ? 0 : F_RAW) | (e.cut ? F_LOCK : 0);
         if (f.widget == W_TOGGLE) f.num = bool_now(e);
+        if (f.widget == W_FILE) f.aux[0] = pick::accept_for(section_type(sec).c_str(), e.key.c_str());
         put(f.sec, sec.c_str(), 31);
         put(f.key, e.key.c_str(), 31);
         put(f.edit, e.cut ? "Too long: edit it on a PC" : e.set ? e.value.c_str() : d, 63);

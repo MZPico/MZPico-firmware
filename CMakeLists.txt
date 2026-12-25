@@ -158,6 +158,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/tz.c
     ${SRC_ROOT}/ini_catalog.cpp
     ${SRC_ROOT}/setup_form.cpp
+    ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/http_utils.c
     ${SRC_ROOT}/config.cpp
     ${SRC_ROOT}/i2s_audio.cpp
@@ -226,6 +227,7 @@ set_source_files_properties(
 # does not (std::string/vector code is twice as big at the Release -O3)
 set_source_files_properties(
     ${SRC_ROOT}/setup_form.cpp
+    ${SRC_ROOT}/setup_picker.cpp
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 

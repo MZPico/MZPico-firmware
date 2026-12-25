@@ -186,7 +186,8 @@ Every `mzpico.ini` setting, edited on the MZ-800.
 | on/off | `CR` toggles it |
 | choice | `CR` steps to the next value; `auto` removes the key (the default applies) |
 | number, port | typed and range-checked (`0x` for hex, e.g. `0xE9`) |
-| text, path | typed |
+| text | typed |
+| path (a disk image, a program) | picked in the [file picker](#the-file-picker) |
 
 | Key | In the section list | In a section |
 |-----|---------------------|--------------|
@@ -207,6 +208,33 @@ The key list with types, ranges and defaults comes from the firmware, so it
 always matches the firmware version — see [Configuration](configuration.md).
 
 ![Settings: editing a section on the Options page](../resources/screenshots/settings-options-keys.png)
+
+### The file picker
+
+`CR` on a path key (`image_disk1`, `image`...) opens a small browser of
+`sd:/` and `flash:/` instead of a text field. It starts in the folder of the
+current value with the cursor on it; a key without a value starts where you
+picked last. Only what the key can use is listed: DSK images for a floppy
+drive, MZQ for the Quick Disk, MZF programs (and `@menu`, `@explorer`) for
+the SRAM card, any file for a RAM disk image. Folders are always listed, in
+cyan, with a `/`; the first line says what can be picked, the second where
+you are.
+
+| Key | Action |
+|-----|--------|
+| Up / Down | Move; past the end of the list the next 14 entries are loaded |
+| Left / Right | 14 entries back / forward (`<` `>` in the top line: there is more) |
+| `CR` | Open the folder (`../` = one up; above a volume's root: the list of volumes) or take the file |
+| `F1` | Take the **folder** under the cursor (floppy drives and the Quick Disk accept a directory) |
+| `F2` | Type the path, starting in the current folder: for a file that does not exist yet (a floppy image to be created and formatted) |
+| `DEL` | None: the key is removed |
+| a letter or digit | Jump to the first name that begins with it |
+| `ESC` | Cancel |
+
+Folders and files are sorted by name, folders first. A name longer than its
+row is shown whole under the list. A value holds 63 characters: entries
+whose path would be longer cannot be used and are not listed ("2 not shown:
+path too long").
 
 ## See also
 

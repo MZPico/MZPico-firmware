@@ -28,6 +28,8 @@
 //                row@1 (the row to select next, 0xFF none), msg[29]@2 (what
 //                to tell the user), name[32]@31 (page "types": the section
 //                that was added). A failed write is the usual FatFS error.
+//   op 4 DIR     one window of a directory for the file picker of a W_FILE
+//                row: setup_picker.hpp.
 //
 // Pages: "card" (info rows), "sound" (sliders), "ini" / "ini0" (the sections
 // of the loaded mzpico.ini, entered / as the page list shows it), "types"
@@ -46,7 +48,7 @@ constexpr unsigned FIELD_SIZE = 194;
 constexpr unsigned RESULT_SIZE = 63;
 constexpr unsigned MAX_ROWS = 30;      // the Z80's row table
 
-enum Op : uint8_t { OP_PAGES = 0, OP_ROWS = 1, OP_FIELD = 2, OP_SET = 3 };
+enum Op : uint8_t { OP_PAGES = 0, OP_ROWS = 1, OP_FIELD = 2, OP_SET = 3, OP_DIR = 4 };
 
 // OP_SET: what to do with the row
 enum Act : uint8_t {

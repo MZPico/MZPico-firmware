@@ -423,6 +423,108 @@ int main() {
       cmd(uc::cmdCLOSE);
     }
 
+    // --- 12i. FORM op 4: the file picker's windows (setup_picker.hpp)
+    {
+      system(("mkdir -p " + root + "/pick/Zdir " + root + "/pick/adir " + root + "/pick/Mdir " + root + "/pick/few").c_str());
+      for (int i = 0; i < 40; i++) { char n[32]; snprintf(n, sizeof(n), "/pick/%s%02d.dsk", (i & 1) ? "D" : "d", i); writefile(root + n, std::string(i * 700, 'x')); }
+      writefile(root + "/pick/note.txt", "t"); writefile(root + "/pick/qd.MZQ", "q"); writefile(root + "/pick/prog.mzf", "m"); writefile(root + "/pick/old.m12", "m");
+      writefile(root + "/pick/big.dsk", std::string(350000, 'b'));
+      writefile(root + "/pick/" + std::string(52, 'l') + ".dsk", "l");      // sd:/pick/ + 56 = 65 > 63
+      writefile(root + "/pick/" + std::string(50, 'k') + ".dsk", "k");      // 9 + 54 = 63: fits
+      writefile(root + "/pick/few/one.dsk", "1");
+      struct Win { std::vector<uint8_t> h; std::vector<std::string> names; std::vector<uint8_t> kinds; std::vector<std::string> sizes; bool err = false; };
+      auto dir = [&](uint8_t mode, uint8_t kind, const char* path, uint8_t accept, const char* anchor = "") {
+        Win w; char acc[2] = { (char)('0' + accept), 0 };
+        cmd(uc::cmdX_FORM); wr(4); wr((uint8_t)(mode | (kind << 4))); wstr(path); wstr(acc); wstr(anchor); wstr("");
+        { uint8_t s4[4]; st4(s4); if (s4[0] & 0x80) { w.err = true; return w; } }
+        for (int guard = 0; guard < 40; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(67); for (int i = 0; i < 67; i++) r[i] = rd();
+          if (w.h.empty()) { w.h = r; continue; }
+          w.kinds.push_back(r[0]); w.sizes.push_back((const char*)r.data() + 1); w.names.push_back((const char*)r.data() + 7);
+        }
+        return w;
+      };
+      auto join = [](const Win& w) { std::string l; for (auto& n : w.names) l += n + " "; return l; };
+      using namespace pick;
+      // the volumes; the special values of a class are files there
+      auto v = dir(M_FIRST, 0, "", A_DSK_DIR);
+      CHECK(!v.err && v.h.size() && v.h[0] == VERSION && v.h[2] == 2 && join(v) == "flash: sd: " && v.kinds[0] == K_DIR && (v.h[1] & H_DIRS) && !(v.h[1] & (H_PREV | H_NEXT))
+            && std::string((char*)v.h.data() + 4) == "A DSK image or a folder", "DIR volumes: '%s'", join(v).c_str());
+      v = dir(M_FIRST, 0, "", A_MZF);
+      CHECK(join(v) == "flash: sd: @explorer @menu " && v.kinds[3] == K_FILE && !(v.h[1] & H_DIRS), "DIR volumes + specials: '%s'", join(v).c_str());
+      v = dir(M_AT, K_AUTO, "", A_MZF, "sd:");
+      CHECK(join(v) == "flash: sd: @explorer @menu " && v.h[3] == 1 && !(v.h[1] & H_PREV) && v.sizes[3].empty(), "DIR volumes at sd: '%s' sel %d", join(v).c_str(), v.h[3]);
+      v = dir(M_AT, K_AUTO, "", A_MZF, "@menu");
+      CHECK(join(v) == "flash: sd: @explorer @menu " && v.h[3] == 3, "DIR volumes at @menu: '%s' sel %d", join(v).c_str(), v.h[3]);
+      // a volume's root has ".." (to the volumes); directories first, names without case
+      v = dir(M_FIRST, 0, "sd:/", A_MZF);
+      CHECK(v.names.size() >= 3 && v.names[0] == ".." && v.kinds[0] == K_UP && v.kinds[1] == K_DIR, "DIR root: '%s'", join(v).c_str());
+      // the first window: "..", the 4 directories, then DSK files only; the too-long name is counted
+      auto w1 = dir(M_FIRST, 0, "sd:/pick/", A_DSK_DIR);
+      CHECK(w1.h[2] == 14 && join(w1) == ".. adir few Mdir Zdir big.dsk d00.dsk D01.dsk d02.dsk D03.dsk d04.dsk D05.dsk d06.dsk D07.dsk " && (w1.h[1] & (H_PREV | H_NEXT)) == H_NEXT
+            && std::string((char*)w1.h.data() + 33) == "1 not shown: path too long", "DIR first window: '%s' msg '%s'", join(w1).c_str(), (char*)w1.h.data() + 33);
+      CHECK(w1.sizes[5] == " 341K" && w1.sizes[6] == "    0" && w1.sizes[7] == "  700" && w1.sizes[1].empty(), "DIR sizes: '%s' '%s' '%s'", w1.sizes[5].c_str(), w1.sizes[6].c_str(), w1.sizes[7].c_str());
+      // paging forward by the last entry until the end: every DSK once, in order
+      { std::vector<std::string> all = w1.names; Win w = w1; int pages = 1;
+        while ((w.h[1] & H_NEXT) && pages < 10) { w = dir(M_AFTER, w.kinds.back(), "sd:/pick", A_DSK_DIR, w.names.back().c_str()); all.insert(all.end(), w.names.begin(), w.names.end()); pages++; }
+        bool sorted = true; for (size_t i = 6; i + 1 < all.size(); i++) if (strcasecmp(all[i].c_str(), all[i + 1].c_str()) >= 0) sorted = false;
+        CHECK(all.size() == 5 + 1 + 40 + 1 && pages == 4 && sorted && all.back() == std::string(50, 'k') + ".dsk" && (w.h[1] & H_PREV) && w.h[2] == 5, "DIR paging forward: %zu entries, %d windows", all.size(), pages);
+        // and back from the last window: the 14 before its first entry, cursor on the last
+        Win b = dir(M_BEFORE, w.kinds[0], "sd:/pick/", A_DSK_DIR, w.names[0].c_str());
+        CHECK(b.h[2] == 14 && b.h[3] == 13 && b.names.back() == all[all.size() - 6] && b.names[0] == all[all.size() - 19] && (b.h[1] & (H_PREV | H_NEXT)) == (H_PREV | H_NEXT), "DIR paging back: '%s'", join(b).c_str());
+      }
+      // fewer than a window before the anchor: the first window, cursor before the anchor
+      v = dir(M_BEFORE, K_FILE, "sd:/pick/", A_DSK_DIR, "d02.dsk");
+      CHECK(join(v) == join(w1) && v.h[3] == 7 && (v.h[1] & (H_PREV | H_NEXT)) == H_NEXT, "DIR short before: sel %d", v.h[3]);
+      v = dir(M_BEFORE, K_UP, "sd:/pick/", A_DSK_DIR, "..");
+      CHECK(join(v) == join(w1) && v.h[3] == 0, "DIR before the first entry");
+      // at an anchor from an ini value: the card finds out what it is
+      v = dir(M_AT, K_AUTO, "sd:/pick/", A_DSK_DIR, "D21.dsk");
+      CHECK(v.h[2] == 14 && v.names[0] == "D21.dsk" && v.h[3] == 0 && (v.h[1] & H_PREV), "DIR at a file: '%s'", join(v).c_str());
+      v = dir(M_AT, K_AUTO, "sd:/pick/", A_DSK_DIR, "Mdir");
+      CHECK(v.names.size() > 2 && v.names[0] == "Mdir" && v.names[1] == "Zdir" && v.names[2] == "big.dsk", "DIR at a directory: '%s'", join(v).c_str());
+      v = dir(M_AT, K_DIR, "sd:/pick/", A_DSK_DIR, "mdir");    // FAT names have no case (the host stub's f_stat has)
+      CHECK(v.names.size() > 2 && v.names[0] == "Mdir", "DIR at a directory, another case: '%s'", join(v).c_str());
+      // near the end: the last window, the cursor on the anchor
+      v = dir(M_AT, K_AUTO, "sd:/pick/", A_DSK_DIR, "d38.dsk");
+      CHECK(v.h[2] == 14 && v.h[3] == 11 && v.names[11] == "d38.dsk" && v.names[13] == std::string(50, 'k') + ".dsk" && (v.h[1] & (H_PREV | H_NEXT)) == H_PREV, "DIR at a file near the end: sel %d '%s'", v.h[3], join(v).c_str());
+      v = dir(M_AT, K_AUTO, "sd:/pick/few/", A_DSK_DIR, "one.dsk");
+      CHECK(join(v) == ".. one.dsk " && v.h[3] == 1 && !(v.h[1] & (H_PREV | H_NEXT)), "DIR at a file of a small directory: sel %d", v.h[3]);
+      v = dir(M_AT, K_AUTO, "sd:/pick/", A_DSK_DIR, "zzz.dsk");
+      CHECK(join(v) == join(w1) && v.h[3] == 0, "DIR at a name past the end: the first window");
+      v = dir(M_AT, K_AUTO, "sd:/pick/", A_DSK_DIR, "d10x.dsk");
+      CHECK(v.names.size() && v.names[0] == "D11.dsk", "DIR at a missing file: the next one ('%s')", v.names.size() ? v.names[0].c_str() : "");
+      // a letter jumps to the first name that begins with it, directories first
+      v = dir(M_JUMP, 0, "sd:/pick/", A_DSK_DIR, "m");
+      CHECK(v.names.size() && v.names[0] == "Mdir", "DIR jump m: '%s'", join(v).c_str());
+      v = dir(M_JUMP, 0, "sd:/pick/", A_DSK_DIR, "B");
+      CHECK(v.names.size() && v.names[0] == "big.dsk", "DIR jump B: '%s'", join(v).c_str());
+      v = dir(M_JUMP, 0, "sd:/pick/", A_DSK_DIR, "d3");
+      CHECK(v.names.size() == 14 && v.names[v.h[3]] == "d30.dsk" && v.h[3] == 3, "DIR jump d3 (near the end): sel %d '%s'", v.h[3], join(v).c_str());
+      v = dir(M_JUMP, 0, "sd:/pick/", A_DSK_DIR, "q");
+      CHECK(!v.err && v.h.size() && v.h[2] == 0 && v.names.empty(), "DIR jump without a match: count 0");
+      // the classes
+      v = dir(M_JUMP, 0, "sd:/pick/", A_MZQ_DIR, "q"); CHECK(join(v) == ".. adir few Mdir Zdir qd.MZQ " && v.h[3] == 5 && (v.h[1] & H_DIRS), "DIR MZQ class: '%s'", join(v).c_str());
+      v = dir(M_FIRST, 0, "sd:/pick/", A_MZF); CHECK(join(v) == ".. adir few Mdir Zdir old.m12 prog.mzf " && !(v.h[1] & H_DIRS) && !v.h[33], "DIR MZF class: '%s'", join(v).c_str());
+      v = dir(M_FIRST, 0, "sd:/pick/", A_RUN); CHECK(v.h[2] == 14 && (v.h[1] & H_NEXT), "DIR run class");
+      v = dir(M_JUMP, 0, "sd:/pick/", A_ANY, "n"); CHECK(v.names.size() && v.names[v.h[3]] == "note.txt", "DIR any file");
+      v = dir(M_FIRST, 0, "sd:/pick/few", A_DSK_DIR); CHECK(join(v) == ".. one.dsk " && !(v.h[1] & (H_PREV | H_NEXT)), "DIR a small directory: '%s'", join(v).c_str());
+      v = dir(M_FIRST, 0, "flash:/", A_ANY); CHECK(!v.err && v.names.size() && v.names[0] == "..", "DIR flash:/");
+      // errors
+      v = dir(M_FIRST, 0, "sd:/nosuch/", A_ANY); CHECK(v.err, "DIR of a missing directory fails");
+      v = dir(M_FIRST, 0, "sd:/pick/", 9); CHECK(v.err, "DIR unknown class");
+      v = dir(7, 0, "sd:/pick/", 0); CHECK(v.err, "DIR unknown mode");
+      v = dir(M_FIRST, 0, (std::string("sd:/") + std::string(70, 'p')).c_str(), 0); CHECK(v.err, "DIR path too long");
+      // the stream ends cleanly and other commands follow
+      cmd(uc::cmdREADDIR); wstr("sd:/pick/few"); { int n = 0; for (;;) { cmd(uc::cmdSTSR); if (!(st() & 0x04)) break; for (int i = 0; i < 55; i++) rd(); n++; } CHECK(n == 2, "READDIR after DIR (n=%d)", n); }
+      // the Options rows say what they accept (FIELD aux[0])
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[fdc]\r\n[qd]\r\n[pico_rd]\r\n");
+      auto aux = [&](const char* page, uint8_t row) { cmd(uc::cmdX_FORM); wr(2); wr(row); wstr(page); wstr(""); wstr(""); wstr(""); uint8_t s4[4]; st4(s4); if (s4[0] & 0x80) return -1; std::vector<uint8_t> f(194); for (auto& b : f) b = rd(); return f[0] == form::W_FILE ? (int)f[3] : -2; };
+      CHECK(aux("=sramdisk", 0) == A_MZF && aux("=fdc", 3) == A_DSK_DIR && aux("=qd", 0) == A_MZQ_DIR && aux("=pico_rd", 0) == A_ANY && aux("=fdc", 4) == -2, "FIELD aux: accept classes (%d %d %d %d)", aux("=sramdisk", 0), aux("=fdc", 3), aux("=qd", 0), aux("=pico_rd", 0));
+      cmd(uc::cmdCLOSE);
+    }
+
     // --- 12g. AUDIOSET section ctrl value: a sound device's level at run time
     {
         struct FakeSnd : MZDevice {

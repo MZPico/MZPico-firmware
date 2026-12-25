@@ -38,6 +38,7 @@ strings; the unused ones are sent empty).
 | 1 ROWS | The rows of `page` | 33-byte records: a header (version, page flags, row count, title), then one per row: widget, flags, y, num, text[29] |
 | 2 FIELD | Everything about row `n` of `page` | 194 bytes: widget, flags, num, aux[3], section[32], key[32], edit[64], line1[29], line2[29] |
 | 3 SET | Changes the row `key` of `section`; `n` = what to do (0 write `value`, 1 next/toggle, 2 back to the default, 3 "may this new key be added?") | 63 bytes: code (0 done, 1 refused), row to select, msg[29], name[32] |
+| 4 DIR | One window of the directory `page` for the file picker: `section` = what the row accepts, `n` = mode and anchor kind, `key` = the anchor name | 67-byte records: a header (version, flags, count, cursor, hint[29], msg[29]), then up to 14 entries: kind, size[6], name[60] |
 
 Design points:
 
@@ -63,7 +64,7 @@ Design points:
   both.
 
 Widgets: 0 info text, 1 toggle, 2 choice, 3 number, 4 port, 5 text, 6 file
-(path), 7 slider, 8 action, 9 link (opens the page its key names), 10 "Add
+(a path: the file picker), 7 slider, 8 action, 9 link (opens the page its key names), 10 "Add
 a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
 0x04 set in the ini, 0x08 locked (edit[] says why), 0x10 applies at once,
 0x20 advanced, 0x40 the menu needs it, 0x80 not in the catalog.
@@ -101,11 +102,9 @@ The Z80 already shows such a page in the page list, draws it, and runs
 `form_run` on CR (cursor, CR edits by widget, DEL = default). Hooks left
 for the pages to come:
 
-- **File picker (#27)**: `W_FILE` rows are typed like text today. The call
-  point is marked in `form_edit()` in setup.c; `aux[0]` of the FIELD record
-  is reserved for what the row accepts. `list_dir` and the directory sort
-  are among the clients `-DMZ_SETUP` leaves out — bring them back or list
-  through the card's sorted stream.
+- **File picker (#27)**: done, see [The file picker](#the-file-picker). A
+  `W_FILE` row sets `aux[0]` to what it accepts and `form_edit()` does the
+  rest.
 - **Applies at once vs after restart (#28)**: the message comes from the
   card ("Saved: restart on Config" today); a live row does its work in the
   SET handler in `unicard.cpp` after `applyConfig` (as the time zone does)
@@ -117,10 +116,72 @@ for the pages to come:
 - **Actions**: a `W_ACTION` row returns from `form_browse` with CR like any
   other; a page with actions of its own needs a few lines in setup.c.
 
+## The file picker
+
+`pick_file()` in setup.c, FORM op 4 (`src/setup_picker.hpp`, the scan in
+`UnicardDevice::cmdFormDir`). `CR` on a `W_FILE` row opens it; the row's
+`aux[0]` is the accept class:
+
+| aux[0] | Files listed | A directory can be picked | Specials (in the volume list) | Used by |
+|---|---|---|---|---|
+| 0 any | all | no | - | `[ramdisk]`/`[pico_rd]` `image` |
+| 1 | `.dsk` | yes | - | `[fdc]` `image_diskN` |
+| 2 | `.mzq` | yes | - | `[qd]` `image` |
+| 3 | `.mzf` `.m12` | no | `@menu` `@explorer` | `[sramdisk]` `image` |
+| 4 | `.mzf` `.m12` `.dsk` `.mzq` | no | `@menu` `@explorer` `@setup` `@basic` | boot menu targets (#29) |
+
+`pick::accept_for(type, key)` maps the catalog's path keys; a page builder
+of its own sets `f.aux[0]` directly.
+
+Where the work is done, and why:
+
+- **The card sorts and filters; the Z80 holds one window of 14 entries.**
+  The explorer's way (the whole listing on the Z80, 37 bytes an entry,
+  sorted there in O(n²)) does not fit setup and would bring `list_dir` and
+  the sort back (`-DMZ_SETUP` leaves them out). The earlier card-side sort
+  kept every record on the heap and was removed for starving FatFS on W
+  builds.
+- **A window is found in one pass with no memory per entry.** The request
+  names an *anchor* entry and a mode: the first window, the 14 entries after
+  the anchor, the 14 before it, the window at it, or at the first name that
+  begins with a text (the letter jump). The scan keeps the 14 best
+  candidates in the 15 x 67-byte answer buffer (insertion into a sorted
+  array) and notes whether anything lies before or after them. So the Z80
+  pages by sending its own first or last entry back, the card keeps nothing
+  between calls, and a directory of any size costs the same RAM on both
+  sides. Order: `..`, directories, files; names without case.
+- Second passes: "before" with fewer than 14 entries answers with the first
+  window (cursor on the entry before the anchor); "at" near the end answers
+  with the last window (cursor on the anchor); "at" with nothing there (the
+  ini names a file that does not exist yet) answers with the first window;
+  a jump is find + at.
+- **The directory "" is the list of volumes** (`sd:`, `flash:`; never
+  `cloud:`) plus the class's special values as files, so the Z80 has no
+  volume or `@menu` code: a value is always directory + name, and `..` in a
+  volume's root leads there.
+- **Paths that cannot be values are not offered**: the form editor holds 63
+  characters, so entries with directory + name longer than that are skipped
+  and counted in the header's message.
+- Cost of a window: one `f_readdir` pass over the directory under one
+  EXWAIT hold (two for the cases above), bounded at 4096 entries per pass.
+  Not measured on hardware yet: a directory of thousands of files on a slow
+  SD card is the case to try (see the test list in the PR).
+
+On the Z80 the picker costs 3.7 KB (`__tail` 0x7719 -> 0x8589: 2.4 KB of
+code, 0.1 KB of texts, 1.1 KB of variables - the window is 938 bytes);
+19.1 KB stay free below the stack.
+
+For the pages to come: a list page gets the picker for free (give the row
+`W_FILE` and `aux[0]`; the choice arrives as an ordinary SET with the path,
+"" for none). Code of its own calls `pick_file(v)` with the row's FIELD
+record in `cur` and `v[64]` holding the current value; 1 = `v` is the
+choice. The picker draws over rows 2-21 of the page, so the caller loads
+its page again (`form_set` does; `form_edit` does it after a cancel).
+
 ## Testing
 
 - `tests/unicard_sim/run.sh` — the protocol against the real `unicard.cpp`
-  and `setup_form.cpp` on the PC (section 12h).
+  and `setup_form.cpp` on the PC (section 12h; the picker's windows: 12i).
 - Screens: mz800emu with the card bridge (`tools/mzpico-screens` in the
   mz800emu-mzpico tree) runs the real setup against the real `unicard.cpp`.
   The conversion was checked by walking the old and the new program through
