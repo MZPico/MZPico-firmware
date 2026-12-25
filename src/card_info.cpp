@@ -7,6 +7,7 @@
 #include "hardware/clocks.h"
 #include "config.hpp"
 #include "heap_diag.h"
+#include "core_stack.h"
 #include "board.h"
 #include "clock.hpp"
 #include "hardware/watchdog.h"
@@ -84,6 +85,8 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
     out[56] = clock_source();
     put32(out + 57, clock_ntp_age());
     out[61] = clock_tz_bad() ? 1 : 0;
+    out[62] = core_stack_used16(1);
+    out[63] = core_stack_used16(0);
 }
 
 void card_restart(void) { request_card_restart(); }

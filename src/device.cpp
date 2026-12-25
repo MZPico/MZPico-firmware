@@ -37,6 +37,7 @@
 #include "embedded_mzf.hpp"
 #include "card_info.hpp"
 #include "clock.hpp"
+#include "core_stack.h"
 #ifdef USE_PICO_W
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
@@ -546,6 +547,10 @@ void device_main1(void) {
 
     iniparser_freedict(ini);
 
+    // Boot's stack depth is noted and the stack painted afresh, so the
+    // high-water mark reported from here on is the bus handlers' own
+    // (core_stack.h; tens of microseconds, in /api/heap "boot_done_us")
+    core_stack_boot_done();
     listen_loop();
 }
 
@@ -563,6 +568,11 @@ void device_main() {
     #ifdef BOARD_DELUXE
     mem_snoop_alloc();  // first heap block: its alignment slack stays reusable
     #endif
+    // Both core stacks get a pattern for the high-water mark and the
+    // overflow canary (core_stack.h). ~8 KB of word stores, tens of
+    // microseconds (its own time is in /api/heap "paint_us"), before core 1
+    // exists.
+    core_stack_paint();
     multicore_launch_core1(device_main1);
 
     #ifdef BOARD_DELUXE

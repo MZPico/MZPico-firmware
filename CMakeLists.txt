@@ -139,6 +139,15 @@ target_compile_definitions(mzpico PRIVATE
     # booting) can ever run. A panic is invisible here anyway - device
     # mode has no console.
     PICO_MALLOC_PANIC=0
+    # The core stacks. Each core owns a whole 4 KB scratch bank (core 1
+    # SCRATCH_X, core 0 SCRATCH_Y): the SDK starts both stacks at the top of
+    # their bank whatever the size says, so 4 KB is what they always had -
+    # the SDK default of 0x800 only RESERVED half of each. Declared in
+    # full, the link fails if anything else is ever placed in a scratch
+    # bank, and __StackBottom/__StackOneBottom (src/core_stack.c) are the
+    # real low ends.
+    PICO_STACK_SIZE=0x1000
+    PICO_CORE1_STACK_SIZE=0x1000
 )
 
 # Generate PIO header from PIO source
@@ -153,6 +162,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/rest_api.cpp
     ${SRC_ROOT}/net_relay.cpp
     ${SRC_ROOT}/heap_diag.c
+    ${SRC_ROOT}/core_stack.c
     ${SRC_ROOT}/card_info.cpp
     ${SRC_ROOT}/clock.cpp
     ${SRC_ROOT}/tz.c
