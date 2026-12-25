@@ -1262,6 +1262,11 @@ void UnicardDevice::cmdForm() {
         if (p.wsec.empty() || p.wkey.empty() || p.wsec.find(']') != std::string::npos || p.wkey.find('=') != std::string::npos) { setError(uc::errBAD_PARAM); return; }
         const FRESULT r = applyConfig(p.wsec.c_str(), p.wkey.c_str(), p.wval.c_str());
         if (r != FR_OK) { ffDone(r); return; }
+        // a change of several keys (the RAM disks page): the rest, in order
+        for (const auto& m : p.more) {
+            const FRESULT rm = applyConfig(m.sec.c_str(), m.key.c_str(), m.val.c_str());
+            if (rm != FR_OK) { ffDone(rm); return; }
+        }
     }
     if (!p.find_page.empty()) {
         ini = iniText();

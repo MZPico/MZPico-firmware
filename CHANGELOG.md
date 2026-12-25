@@ -6,6 +6,26 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
+- **Settings: RAM disks page** (issue #30, `RAMdisks` in the page list,
+  before Clock). The MZPico RAM disk (`[pico_rd]`) and the paged RAM disk
+  (`[ramdisk]`, Deluxe; "(Deluxe)" and locked on Frugal) in plain words:
+  on/off (a disk that is not in the file is added - the PicoRD as a 64K
+  file on `flash:/`, the paged disk in RAM, or in a file when RAM is
+  short; the Devices page's port check applies), **Size** (64K, 128K,
+  256K, 512K, 1M; a disk in RAM 64K and 128K; sizes that cannot fit are
+  skipped), **Storage** (RAM / a file / image+RAM = `mode=cow`; switching
+  fills in the image `flash:/pico_rd.img` or `flash:/ramdisk.img` and a
+  size, removes `mode` and `image` again on the way back), **Image** (the
+  file picker; an image that exists brings its size), **Read only**, and
+  **Advanced...** for the cow pool and learning. **Fits?** says whether
+  the card can hold the configuration at the next start - RAM ("RAM:
+  needs 74K, has 168K": the free heap now plus what the RAM disks hold)
+  and the image's volume ("flash:/ needs 448K, has 1.0M"). What surely
+  does not fit is refused with the numbers; within 8 KB of RAM or 16 KB of
+  disk space it is saved with "Saved, but it may not fit". Changes apply
+  after Config -> Restart the card. No change on the Z80: the page is a
+  form of the card (`src/setup_page_ramdisks.cpp`); a SET can now write
+  several keys (`form::Plan::more`).
 - **Settings: a file picker** (issue #27). `CR` on a path key of the Options
   page (`image_disk1`..., `image`) opens a browser of `sd:/` and `flash:/`
   instead of a text field: Up/Down, Left/Right for 14 entries at a time,
