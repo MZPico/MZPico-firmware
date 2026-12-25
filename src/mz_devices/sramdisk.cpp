@@ -70,6 +70,7 @@ int SRamDisk::loadMzf(const uint8_t* src, size_t src_size, bool in_ram) {
 
         std::memcpy(buffer, src, src_size);
         data = buffer;
+        held = static_cast<uint32_t>(src_size) + 8;
     } else {
         data = const_cast<uint8_t*>(src);
         readOnly = true;

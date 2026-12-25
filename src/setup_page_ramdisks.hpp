@@ -42,6 +42,16 @@ Fit ram_fit(uint32_t need, uint32_t has);
 // The heap a RAM disk takes at boot. backing: 0 RAM, 1 file, 2 cow
 uint32_t ram_need(uint8_t backing, uint32_t size, uint32_t pool_kb);
 
+// ---- for the pages of other devices that take RAM (setup_page_sram.cpp) ----
+
+// The heap the next boot has beside the RAM disks that are on:
+// rd_ram_free() minus what they take. false = not known.
+bool ram_beside_disks(const char* ini, uint32_t& has);
+// The page's sentences about RAM, o[29]: "RAM: needs 8K, has 143K" (known:
+// has is) and the refusal "Needs 8K of RAM, has 2K"
+void ram_text(uint32_t need, uint32_t has, bool known, char* o);
+void ram_refusal(uint32_t need, uint32_t has, char* o);
+
 }  // namespace rdpage
 
 namespace form {

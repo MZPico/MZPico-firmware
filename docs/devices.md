@@ -113,6 +113,28 @@ which the machine then boots directly — but the menu, explorer and Settings
 start from `@menu`, so keep it unless you really want something else.
 Settings does not let you remove or switch off this device.
 
+**[Settings → Devices](settings.md#the-sram-cards-own-rows)** → SRAM card
+has its other options:
+
+- **Boots at start** (`allow_boot`). Off, the card does not answer the
+  ROM's SRAM card probe any more. The ROM asks before every use — at
+  power-on, at reset and for the monitor's `EB` and `ES` commands — so
+  nothing starts the menu then, and Settings cannot be reached to undo it:
+  remove `allow_boot=false` from `mzpico.ini` on a PC. (A program that
+  reads the card's ports without asking still gets the data.)
+- **Copy into RAM** (`in_ram`) and **Read only** (`read_only`). Normally the
+  menu is served straight from the firmware and cannot be written. With a
+  copy in RAM (12 KB for `@menu`, 22 KB for `@explorer`) and Read only
+  "no", the MZ-800 can write the card like a real SRAM card: the monitor's
+  `ES` copies a program from tape to it, and that program boots at the next
+  reset. The
+  room is the image's length. The menu returns when the card itself
+  restarts (power-on). `read_only` counts only together with `in_ram`; an
+  image file (`image=sd:/program.mzf`) is always read only and never
+  copied.
+- `size` is not used while the card has an image — the card is as long as
+  the image.
+
 ## PicoRD RAM disk
 
 MZPico's own RAM disk. It works on **every board**, and the bundled BASIC

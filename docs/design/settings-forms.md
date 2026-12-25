@@ -83,7 +83,7 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
 | `types` | section types that can be added; SET adds one | Options → Add a section |
 | `=<section>` | the keys of a section: the catalog's (`src/ini_catalog.cpp`), then the file's own, "Add a key..." | Options → a section |
 | `Devices` | one link row per device: name, on/off, base port (issue #31) | Devices (a `K_FORM` page) |
-| `dev=<section>` | one device: its switch, its base port, a link to `=<section>` | Devices → a device |
+| `dev=<section>` | one device: its switch, its base port, a link to `=<section>`; an `sramdisk` section also "Boots at start", "Read only", "Copy into RAM", "Size" (issue #43) | Devices → a device |
 | `net` | `[cloud] net_relay`, `net_port` (Pico W) | WiFi → `A` |
 | `RAMdisks` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
 | `rdadv=<section>` | the `mode=cow` details: pool, learning, a link to `=<section>` | RAM disks → Advanced... |
@@ -173,6 +173,53 @@ this page calls FatFS). No Z80 change.
 - **Disk**: the image's missing bytes against `f_getfree` of its volume
   (16 KB margin). FatFS keeps the free count after the first call; on a
   large FAT32 card without FSInfo that first call scans the FAT.
+
+## The SRAM card's rows (issue #43)
+
+Four rows on `dev=<an sramdisk section>`, between "Base port" and "All its
+settings...": `src/setup_page_sram.cpp`. No Z80 change.
+
+- **Rows added to a page of setup_form.cpp, from a file of its own.**
+  `form::build()` calls `srpage::build(..., build_here)`: the base builder
+  runs with a sink that passes its rows on and keeps the last one (the link
+  to `=<section>`); when it has returned, the four rows are sent, then the
+  link. So the rows are not composed under `build_device`'s frame, and
+  nothing in `build_device` changed. `form::plan()` sends the four keys
+  (`srpage::is_key`) to `srpage::plan`, everything else on the page to
+  `plan_here` as before. The rows have keys of their own, so
+  `find_page`/`find_key` find them.
+- **The rows say what `SRamDisk::readConfig` does**, which is less than the
+  catalog suggests (`tests/sram_probe` replays the ROM's probe, load and
+  save against the real `sramdisk.cpp` for every combination):
+  - `allow_boot=false`: the card stops echoing the 0xA5 the ROM writes to
+    find it (9Z-504M `E7BA`). That routine guards the boot at start
+    (`E8F2`) and the monitor's `EB`/`ES` (`EAE5`): no way to the menu is
+    left, hence none to Settings. Not refused (it is the user's key, and
+    it takes a restart to bite), but said before and after: "Off: no menu,
+    no Settings!", "Saved: NO MENU after restart", "Undo later: ini on a PC
+    only".
+  - `in_ram` is looked at for `@menu`/`@explorer` only (compared exactly:
+    `@Menu` is a file name to the firmware); an image file is served from
+    the file, read only.
+  - `read_only` counts only for the RAM copy; from flash the card is read
+    only.
+  - `size` is stored and compared but changes nothing once there is an
+    image: the copy is the image's length, the stream wraps at 9 + its
+    body. The row shows that length and takes no value.
+- **A key that does nothing is locked with the reason** (`F_LOCK`, `edit[]`)
+  when the file does not have it. When the file has it the row stays open
+  so that `DEL` can take it out; `CR` is refused with the same reason.
+- **RAM**: need = the image's length + 8 (`sr_image_bytes`); has =
+  `rdpage::ram_beside_disks()` — `rd_ram_free()` minus what the RAM disks
+  that are on take — plus the copy the running card holds
+  (`SRamDisk::heapHeld()` through `sr_ram_held`). Verdict and wording are
+  the RAM disks page's (`ram_fit`, `ram_text`, `ram_refusal`, exported from
+  `setup_page_ramdisks.hpp`). The other direction is not modelled: the RAM
+  disks page does not know of a copy that was switched on but has not
+  started yet (12–22 KB; the same limit as any other device changed since
+  boot).
+- The card is asked through `sr_image_bytes` and `sr_ram_held`
+  (`setup_page_sram_env.cpp`), so the tests bring their own.
 
 ## Adding a page (issues #27–#31)
 
@@ -278,6 +325,10 @@ its page again (`form_set` does; `form_edit` does it after a cancel).
   board class (Frugal, Deluxe, each with and without Pico W): the forms are
   compiled for one board, so the Devices page of the default ini and the
   port rules are checked in four builds.
+- `forms_sram.cpp`, per board class: the SRAM card's rows (issue #43);
+  the writes through the real `FORM` command are `sim.cpp` section 12k.
+  `tests/sram_probe/run.sh`: the ROM's SRAM probe, load and save against
+  the real `sramdisk.cpp` for each setting the rows offer.
 - Screens: mz800emu with the card bridge (`tools/mzpico-screens` in the
   mz800emu-mzpico tree) runs the real setup against the real `unicard.cpp`.
   The conversion was checked by walking the old and the new program through
