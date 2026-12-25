@@ -61,13 +61,20 @@ int core_stack_json(char *buf, size_t len);
 // Core 1, at boot only: run fn(arg) on a stack borrowed from the top of
 // the heap region - the CORE_STACK_BORROW_SIZE bytes below __HeapLimit,
 // which malloc has not reached at boot. For iniparser_load, whose frames
-// (five 1 KB line buffers, sscanf) come to ~8.2 KB: twice the whole core
-// stack. Until v0.7.0 that call simply ran ~4.7 KB past the low end of the
-// core-1 stack into the same memory, unchecked; here the break is checked
-// first (24 KB must stay between it and the borrowed stack for what is
-// allocated meanwhile; without that room fn runs on the caller's stack as
-// before, and the canary reports it) and again afterwards. The memory is
-// the heap's again when fn returns: no allocation, no hole in the heap.
+// come to ~8.2 KB (five 1 KB line buffers, a FIL, sscanf; ~8.9 KB when it
+// reports a syntax error): twice the whole core stack. Until v0.7.0 that
+// call simply ran ~4.7 KB past the low end of the core-1 stack into the
+// same memory, with nothing keeping the heap out of it.
+//
+// For the call's lifetime the heap ENDS at the borrowed stack's low end
+// (core_stack.c owns _sbrk): neither fn's own allocations (the ini
+// dictionary has no size limit) nor the other core's can reach the frames.
+// What does not fit below it fails - malloc returns NULL, iniparser_load
+// returns NULL - instead of overwriting them; "denied" in /api/heap counts
+// such refusals. Nothing is allocated for the stack and the heap layout is
+// untouched; the memory is the heap's again when fn returns. Only if the
+// heap already reaches into those 12 KB (it cannot at boot) does fn run on
+// the caller's stack, as before, and the canary reports it.
 #define CORE_STACK_BORROW_SIZE 0x3000u
 void *core_stack_call_borrowed(void *(*fn)(void *), void *arg);
 

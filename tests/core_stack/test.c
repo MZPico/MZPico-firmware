@@ -8,6 +8,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 #include "core_stack.h"
 
@@ -29,14 +31,11 @@ static void quit(int code) {
 }
 
 // ---- stubs ----
-static uint32_t g_time, g_untouched = 0x10000, g_untouched_after;
+static uint32_t g_time;
 uint32_t time_us_32(void) { return g_time += 3; }
-// Asked before the borrowed call (room?) and after it (still clear?)
-uint32_t heap_diag_untouched(void) {
-    const uint32_t r = g_untouched;
-    if (g_untouched_after) { g_untouched = g_untouched_after; g_untouched_after = 0; }
-    return r;
-}
+// The real thing: the heap here is newlib-nano's malloc over core_stack.c's
+// own _sbrk, 126 KB up to __StackLimit
+uint32_t heap_diag_untouched(void) { return (uint32_t)((uintptr_t)__StackLimit - (uintptr_t)sbrk(0)); }
 
 static int checks, fails;
 static char line[200];
@@ -58,6 +57,43 @@ static void *__attribute__((noinline)) burn(void *n) {
 }
 static void *boot_done_thunk(void *x) { core_stack_boot_done(); return x; }
 static void *borrow_thunk(void *n) { return core_stack_call_borrowed(burn, n); }
+
+#define REGION_LO ((char *)((uintptr_t)__StackLimit - CORE_STACK_BORROW_SIZE))
+
+// On the borrowed stack, the heap is asked for the memory the stack lives
+// in: first with sbrk directly (*res: 1 = up to the stack's low end granted,
+// 2 = one more byte refused), then the way a huge ini does it - small
+// mallocs until there is no more (*res |= 4: every block below the stack,
+// 8: the frame's own 8 KB still intact afterwards).
+static void *__attribute__((noinline)) greedy(void *res_) {
+    unsigned *res = res_;
+    volatile uint8_t buf[8000];
+    for (unsigned i = 0; i < sizeof buf; i++) buf[i] = (uint8_t)(i * 13 + 5);
+    g_where = (uintptr_t)&buf[0];
+    *res = 0;
+
+    const intptr_t room = REGION_LO - (char *)sbrk(0);
+    void *a = sbrk(room);
+    if (a != (void *)-1 && (char *)sbrk(0) == REGION_LO) *res |= 1;
+    if (sbrk(1) == (void *)-1 && sbrk(4096) == (void *)-1) *res |= 2;
+    sbrk(-room);
+
+    void **chain = 0; bool below = true; unsigned n = 0;
+    for (;;) {
+        void **b = malloc(40);          // a key or value string of an ini line
+        if (!b) break;
+        if ((char *)b + 40 > REGION_LO) below = false;
+        *b = chain; chain = b; n++;
+    }
+    if (below && n > 2000) *res |= 4;   // ~126 KB / 48 bytes
+    while (chain) { void **nx = *chain; free(chain); chain = nx; }
+
+    bool intact = true;
+    for (unsigned i = 0; i < sizeof buf; i++) if (buf[i] != (uint8_t)(i * 13 + 5)) intact = false;
+    if (intact) *res |= 8;
+    return res;
+}
+static void *greedy_thunk(void *r) { return core_stack_call_borrowed(greedy, r); }
 
 static bool where_in(void *lo, void *hi) { return g_where >= (uintptr_t)lo && g_where < (uintptr_t)hi; }
 
@@ -96,20 +132,44 @@ int main(void) {
     core_stack_info(0, &s); CHECK(s.used >= c0_before && !s.overflow);
 
     // The borrowed stack: 8 KB deep, far more than a core stack holds
-    g_untouched = 0x10000;
     p = on_stack(borrow_thunk, (void *)8000, c1top);
-    CHECK(p == (void *)8001 && where_in((void *)((uintptr_t)__StackLimit - CORE_STACK_BORROW_SIZE), __StackLimit));
+    CHECK(p == (void *)8001 && where_in(REGION_LO, __StackLimit));
     core_stack_info(2, &s); CHECK(s.size == CORE_STACK_BORROW_SIZE && s.used >= 8000 && s.used < 8200 && !s.overflow);
     core_stack_info(1, &s); CHECK(s.used < 400 && !s.overflow);          // none of it on core 1's own stack
-    // The heap grew into it while it was in use: reported
-    g_untouched = 0x10000; g_untouched_after = CORE_STACK_BORROW_SIZE - 4;
-    on_stack(borrow_thunk, (void *)500, c1top);
-    core_stack_info(2, &s); CHECK(s.used >= 500 && s.used < 700 && s.overflow);
-    // No untouched heap to borrow: fn runs on the caller's stack
-    g_untouched = CORE_STACK_BORROW_SIZE + 0x1000;
-    p = on_stack(borrow_thunk, (void *)600, c1top);
-    CHECK(p == (void *)601 && where_in(__StackOneBottom, __StackOneTop));
-    core_stack_info(1, &s); CHECK(s.used >= 600 && s.used < 800 && !s.overflow);
+
+    // While it is in use the heap ends below it: an allocation that would
+    // reach the frames is refused, however much is asked for (an ini
+    // without a size limit), and the frames stay intact
+    static unsigned res;
+    const char *brk0 = sbrk(0);
+    p = on_stack(greedy_thunk, &res, c1top);
+    CHECK(p == &res && where_in(REGION_LO, __StackLimit));
+    CHECK(res & 1); CHECK(res & 2); CHECK(res & 4); CHECK(res & 8);
+    core_stack_info(2, &s); CHECK(s.used >= 8000 && !s.overflow);
+    static char json[400];
+    core_stack_json(json, sizeof json);
+    CHECK(strstr(json, "\"denied\":") && !strstr(json, "\"denied\":0"));
+    // ...and afterwards the heap reaches its real end again
+    {
+        const intptr_t all = __StackLimit - (char *)sbrk(0);
+        CHECK(all > (intptr_t)CORE_STACK_BORROW_SIZE - 4096);     // the mallocs left the break high
+        void *a = sbrk(all);
+        CHECK(a != (void *)-1 && (char *)sbrk(0) == __StackLimit && sbrk(1) == (void *)-1);
+        sbrk(-all);
+    }
+
+    // The heap already reaches into the last 12 KB: nothing to borrow, fn
+    // runs on the caller's stack (and the heap keeps its real end)
+    {
+        const intptr_t up = (REGION_LO + 64) - (char *)sbrk(0);
+        CHECK(sbrk(up) != (void *)-1);
+        p = on_stack(borrow_thunk, (void *)600, c1top);
+        CHECK(p == (void *)601 && where_in(__StackOneBottom, __StackOneTop));
+        core_stack_info(1, &s); CHECK(s.used >= 600 && s.used < 800 && !s.overflow);
+        CHECK(sbrk(1024) != (void *)-1);
+        sbrk(-1024 - up);
+    }
+    (void)brk0;
 
     // Overflow: the lowest word of core 1's stack is written
     volatile uint32_t *c1 = __StackOneBottom;
@@ -125,7 +185,6 @@ int main(void) {
     CHECK(core_stack_used16(1) == 0xFF);
     CHECK(core_stack_used16(0) != 0xFF && core_stack_used16(0) != 0);
 
-    static char json[400];
     const int n = core_stack_json(json, sizeof json);
     CHECK(n > 0 && n < (int)sizeof json && json[0] == '{' && json[n - 1] == '}');
     CHECK(strstr(json, "\"core1\":{\"size\":4096,") && strstr(json, "\"ini\":{\"size\":12288,"));

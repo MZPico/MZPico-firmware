@@ -28,6 +28,7 @@ static uint32_t g_boot_done_us;
 static uint16_t g_borrow_size, g_borrow_used;
 static bool g_borrow_overflow;
 static uint32_t g_borrow_us;   // paint + scan time around the call
+static volatile uint32_t g_sbrk_denied;   // allocations refused while it was in use (_sbrk below)
 
 void core_stack_paint(void) {
     const uint32_t t0 = time_us_32();
@@ -108,11 +109,11 @@ int core_stack_json(char *buf, size_t len) {
     return snprintf(buf, len,
         "{\"core0\":{\"size\":%u,\"used\":%u,\"overflow\":%u},"
         "\"core1\":{\"size\":%u,\"used\":%u,\"boot\":%u,\"overflow\":%u},"
-        "\"ini\":{\"size\":%u,\"used\":%u,\"overflow\":%u},"
+        "\"ini\":{\"size\":%u,\"used\":%u,\"overflow\":%u,\"denied\":%lu},"
         "\"paint_us\":%lu,\"ini_paint_us\":%lu,\"boot_done_us\":%lu}",
         c0.size, c0.used, c0.overflow ? 1u : 0u,
         c1.size, c1.used, boot.used, c1.overflow ? 1u : 0u,
-        b.size, b.used, b.overflow ? 1u : 0u,
+        b.size, b.used, b.overflow ? 1u : 0u, (unsigned long)g_sbrk_denied,
         (unsigned long)g_paint_us, (unsigned long)g_borrow_us,
         (unsigned long)g_boot_done_us);
 }
@@ -132,10 +133,34 @@ static void *__attribute__((naked, noinline)) call_on_stack(void *(*fn)(void *),
         "pop  {r4, pc}\n");
 }
 
-// Heap that must be left between the current break and the borrowed stack
-// for what is allocated while fn runs: by fn itself (the ini dictionary, a
-// few KB) and by the other core (WiFi start-up on a Frugal W)
-#define BORROW_HEAP_RESERVE 0x6000u
+// ---- the heap's end, movable ----
+//
+// _sbrk replaces the pico-sdk's weak one (pico_clib_interface,
+// newlib_interface.c; same behaviour, PICO_USE_OPTIMISTIC_SBRK = 0) for one
+// reason: the end of the heap is a variable. While a borrowed stack is in
+// use it is lowered to that stack's low end, so no allocation - by the
+// borrowed call itself (the ini dictionary has no size limit) or by the
+// other core (WiFi start-up on a Frugal W) - can reach the frames living
+// there. An allocation that would need that memory fails (malloc returns
+// NULL; iniparser_load then returns NULL) instead of overwriting them.
+extern char end;   // heap start (linker script)
+static char *volatile g_heap_end_limit = &__StackLimit;
+
+void *_sbrk(int incr) {
+    static char *heap_end;
+    if (heap_end == 0) heap_end = &end;
+    char *prev_heap_end = heap_end;
+    char *next_heap_end = heap_end + incr;
+    char *limit = g_heap_end_limit;
+    // (only growth is refused: with the end lowered the break may already
+    // lie above it, and sbrk(0) must still answer)
+    if (__builtin_expect(incr > 0 && next_heap_end > limit, false)) {
+        if (limit != &__StackLimit) g_sbrk_denied++;
+        return (char *)-1;
+    }
+    heap_end = next_heap_end;
+    return (void *)prev_heap_end;
+}
 
 // (the bounds come from a linker symbol, which the compiler takes for a
 // one-byte object)
@@ -145,8 +170,20 @@ static void *__attribute__((naked, noinline)) call_on_stack(void *(*fn)(void *),
 void *core_stack_call_borrowed(void *(*fn)(void *), void *arg) {
     uint32_t *top = (uint32_t *)(void *)&__StackLimit;
     uint32_t *bot = top - CORE_STACK_BORROW_SIZE / sizeof(uint32_t);
-    if (heap_diag_untouched() < CORE_STACK_BORROW_SIZE + BORROW_HEAP_RESERVE)
-        return fn(arg);   // no untouched heap top to borrow: on the caller's stack
+
+    // The heap ends below the region from here on; only then is the break
+    // read (under the heap lock on W builds, so an sbrk of the other core
+    // that still saw the old end has finished): whatever it shows now
+    // cannot move into the region any more.
+    g_heap_end_limit = (char *)bot;
+    __asm volatile("" ::: "memory");
+    if (heap_diag_untouched() < CORE_STACK_BORROW_SIZE) {
+        // The heap already reaches into the last 12 KB (no boot gets here:
+        // nothing but the snoop rings is allocated yet): on the caller's
+        // stack, as up to v0.7.0. The core-1 canary reports it.
+        g_heap_end_limit = &__StackLimit;
+        return fn(arg);
+    }
 
     uint32_t t0 = time_us_32();
     for (uint32_t *p = bot; p < top; ++p) *p = PAINT;
@@ -154,11 +191,11 @@ void *core_stack_call_borrowed(void *(*fn)(void *), void *arg) {
 
     void *r = call_on_stack(fn, arg, top);
 
+    g_heap_end_limit = &__StackLimit;   // the memory is the heap's again
+
     t0 = time_us_32();
     core_stack_info_t s;
     scan(bot, top, &s);
-    // The heap must not have grown into it meanwhile either
-    if (heap_diag_untouched() < CORE_STACK_BORROW_SIZE) s.overflow = true;
     g_borrow_size = s.size;
     g_borrow_used = s.used;
     g_borrow_overflow = s.overflow;
