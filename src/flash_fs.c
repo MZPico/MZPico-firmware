@@ -702,10 +702,23 @@ const uint8_t *flash_fs_xip_base(void)
 
 bool flash_fs_verify_FAT_sector(uint16_t fat_sector, const void *buffer)
 {
-    uint8_t read_buf[512];
-    flash_fs_read_FAT_sector(fat_sector, read_buf);
-    if (memcmp(buffer, read_buf, 512) == 0) return true;
-    return false;
+    // Compared in place against the XIP view, exactly what
+    // flash_fs_read_FAT_sector would return - without its 512-byte copy on
+    // the stack: this runs under every flash:/ write, at the bottom of the
+    // call chain (core stacks are 4 KB)
+    int mapEntry = 0;
+    if (fat_sector < flash_fs_num_fat_sectors())
+        mapEntry = fs_map.sectors[fat_sector];
+    if (mapEntry) {
+        const uint8_t *stored = (const uint8_t *)(XIP_BASE + HW_FLASH_STORAGE_BASE)
+            + (getMapSector(mapEntry) * FLASH_SECTOR_SIZE) + (getMapOffset(mapEntry) * 512);
+        return memcmp(buffer, stored, 512) == 0;
+    }
+    // Out of range or unmapped: reads as zeros
+    const uint8_t *b = (const uint8_t *)buffer;
+    for (int i = 0; i < 512; i++)
+        if (b[i]) return false;
+    return true;
 }
 
 /* Low level flash functions */

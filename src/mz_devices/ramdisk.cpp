@@ -58,6 +58,14 @@ int RamDisk::init() {
     return 0;
 }
 
+// Does the image have to be created or grown to `size`? f_stat in a
+// function of its own, never inlined: the FILINFO (~280 bytes with LFN)
+// stays out of readConfig's frame, which lies under the image creation
+static bool __attribute__((noinline)) image_needs_creating(const char* path, uint32_t size) {
+    FILINFO fno;
+    return f_stat(path, &fno) != FR_OK || fno.fsize < size;
+}
+
 int RamDisk::readConfig(dictionary *ini) {
     if (!ini) return -1;
 
@@ -76,9 +84,7 @@ int RamDisk::readConfig(dictionary *ini) {
     if (!image.empty()) {
         // Missing/short image: freeze the Z80 with EXWAIT while creating
         // it - see pico_rd.cpp for the full rationale (cold-boot IPL race)
-        FILINFO fno;
-        const bool creating =
-            (f_stat(image.c_str(), &fno) != FR_OK || fno.fsize < size);
+        const bool creating = image_needs_creating(image.c_str(), size);
         if (creating) boot_create_exwait(true);
         const int ret = ByteSourceFactory::from_file(image.c_str(), size, 128,
                                                      /* wrap= */ false, bs,
