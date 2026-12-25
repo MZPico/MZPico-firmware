@@ -175,6 +175,23 @@ int FDCDevice::isInterrupt() {
 
 // -------------------- Public helper --------------------
 
+// Is the path a directory? In a function of its own, never inlined: the
+// FILINFO (~280 bytes with LFN) must not sit in setDriveContent's frame,
+// under the whole mount (and the old folder's commit) on a 4 KB core stack
+static bool __attribute__((noinline)) path_is_dir(const char* path) {
+    FILINFO fno{};
+    return f_stat(path, &fno) == FR_OK && (fno.fattrib & AM_DIR);
+}
+
+// The Unicard's "fd0disabled" probe, asked once (TRACK register read while
+// it holds 0x5a): is there such a file? Never inlined, and by f_stat: the
+// f_open it used to be kept a FIL (~600 bytes) in the frame of fdcRead,
+// under every floppy read
+static bool __attribute__((noinline)) fd0disabled_cfg_exists() {
+    FILINFO fno{};
+    return f_stat("/unicard/fd0disabled.cfg", &fno) == FR_OK && !(fno.fattrib & AM_DIR);
+}
+
 int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
     if (drive_id >= FDC_NUM_DRIVES || !file_path) return -1;
 
@@ -192,8 +209,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
     std::string path(file_path);
     while (path.size() > 1 && path.back() == '/' && path[path.size() - 2] != ':')
         path.pop_back();
-    FILINFO fno{};
-    if (f_stat(path.c_str(), &fno) == FR_OK && (fno.fattrib & AM_DIR)) {
+    if (path_is_dir(path.c_str())) {
         // One directory, one drive: two mounts would fight over the staging
         // temp file and commit conflicting models onto the same FAT dir
         for (int j = 0; j < FDC_NUM_DRIVES; j++) {
@@ -896,12 +912,8 @@ int FDCDevice::fdcRead(uint8_t port, uint8_t* dt, uint8_t /*high_addr*/) {
     case 1: { // TRACK
         if (regTRACK == 0x5a) {
             if (!drive[0].bs) { *dt = 0xFF; return 0; }
-            if (fd0disabled < 0) {
-                FIL tmp{};
-                if (FR_OK == f_open(&tmp, "/unicard/fd0disabled.cfg", FA_READ)) {
-                    f_close(&tmp); fd0disabled = 1;
-                } else fd0disabled = 0;
-            }
+            if (fd0disabled < 0)
+                fd0disabled = fd0disabled_cfg_exists() ? 1 : 0;
             if (fd0disabled) { *dt = 0xFF; return 0; }
         }
         *dt = static_cast<uint8_t>(~regTRACK);
