@@ -157,6 +157,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/clock.cpp
     ${SRC_ROOT}/tz.c
     ${SRC_ROOT}/ini_catalog.cpp
+    ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/http_utils.c
     ${SRC_ROOT}/config.cpp
     ${SRC_ROOT}/i2s_audio.cpp
@@ -219,6 +220,13 @@ endif()
 set_source_files_properties(
     ${EXTERNAL_ROOT}/fatfs-sdk/src/src/glue.c
     PROPERTIES HEADER_FILE_ONLY TRUE
+)
+
+# The Settings forms run once per key press on the Z80: size matters, speed
+# does not (std::string/vector code is twice as big at the Release -O3)
+set_source_files_properties(
+    ${SRC_ROOT}/setup_form.cpp
+    PROPERTIES COMPILE_OPTIONS "-Os"
 )
 
 # Enable USB stdio

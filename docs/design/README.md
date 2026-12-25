@@ -9,6 +9,7 @@ User documentation starts at the [README](../../README.md).
 | [net-extension.md](net-extension.md) | NET multiplayer: commands 0xA0–0xA9, relay link, queues |
 | [ramdisk-cow-learn.md](ramdisk-cow-learn.md) | COW RAM disk and learn in full detail: write-back, stalls, hot blocks, convergence, wear cap, counters |
 | [manager-cleanup-plan.md](manager-cleanup-plan.md) | Clean-up plan for the Z80 manager programs |
+| [settings-forms.md](settings-forms.md) | Settings pages as forms the card composes: the FORM command, records, how to add a page |
 
 Screenshots used by the docs: [resources/screenshots/](../../resources/screenshots/README.md).
 

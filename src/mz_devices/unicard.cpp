@@ -188,6 +188,7 @@ void UnicardDevice::streamStop() {
     stream_ = Stream::NONE;
     rec_pos_ = rec_count_ = 0;
     if (!ini_rows_.empty()) std::vector<IniRow>().swap(ini_rows_);   // give the heap back
+    if (!form_recs_.empty()) std::vector<uint8_t>().swap(form_recs_);
 }
 
 bool UnicardDevice::fileEof() const {
@@ -316,6 +317,7 @@ void UnicardDevice::onParamsComplete() {
         break;
     }
     case uc::cmdX_INI:       cmdIni(); break;
+    case uc::cmdX_FORM:      cmdForm(); break;
     case uc::cmdX_INIDEFAULT:
         if (file_open_) { setError(uc::errBUSY); break; }
         ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_), fil_)));
@@ -478,6 +480,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     case uc::cmdX_SETCONFIG:  beginParams("SSS"); break;
     case uc::cmdX_WIFISET:    beginParams("SS"); break;
     case uc::cmdX_AUDIOSET:   beginParams("SBB"); break;
+    case uc::cmdX_FORM:       beginParams("BBSSSS"); break;
     case uc::cmdX_COPY:       beginParams("SS"); break;
     default:
         if (UnicardNet::isCmd(cmd)) {
@@ -761,6 +764,15 @@ void UnicardDevice::streamNext() {
         setOk();
         return;
     }
+    case Stream::FORM: {
+        const size_t at = static_cast<size_t>(form_i_) * form_rec_size_;
+        if (at >= form_recs_.size()) { streamStop(); setOk(); return; }
+        memcpy(rec_, form_recs_.data() + at, form_rec_size_);
+        form_i_++;
+        rec_count_ = form_rec_size_;
+        setOk();
+        return;
+    }
     case Stream::INI: {
         // 112-byte records, layout per mode: see cmdIni()
         memset(rec_, 0, INI_RECORD_SIZE);
@@ -975,10 +987,15 @@ void UnicardDevice::cmdSetConfig() {
     const char* val = key + strlen(key) + 1;
     if (!*sec || !*key || strchr(sec, ']') || strchr(key, '=')) { setError(uc::errBAD_PARAM); return; }
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
+    ffDone(applyConfig(sec, key, val));
+}
+
+// One key into the loaded config and its file, with what follows from it
+FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char* val) {
     // the file gets the value as iniparser reads it back: quoted when it
     // holds ; # quotes or edge blanks (the editor sends values unquoted)
     char* q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // core-1 stack is ~2 KB
-    if (!q) { ffDone(FR_NOT_ENOUGH_CORE); return; }
+    if (!q) return FR_NOT_ENOUGH_CORE;
     ini_quote(q, val);
     FRESULT r = setConfigKey(sec, key, val, q);
     free(q);
@@ -986,7 +1003,7 @@ void UnicardDevice::cmdSetConfig() {
     // the zone applies at once (file dates, RTC commands, the next NTP sync)
     if (r == FR_OK && !strcasecmp(sec, "clock") && !strcasecmp(key, "timezone")) clock_set_tz(val);
 #endif
-    ffDone(r);
+    return r;
 }
 
 // One key of the loaded config: `val` into the in-memory copy GETCONFIG
@@ -1069,63 +1086,9 @@ void UnicardDevice::cmdWifiScan() {
 
 // ---- INI (0x9F): the settings editor's view of mzpico.ini ----
 
-static void trim(const char*& b, const char*& e) {
-    while (b < e && (*b == ' ' || *b == '\t')) b++;
-    while (e > b && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) e--;
-}
-
-static std::string lower(std::string v) {
-    for (auto& c : v) c = (char)tolower((unsigned char)c);
-    return v;
-}
-
-// The device type of a section: its name without trailing digits (device.cpp)
-static std::string section_type(const std::string& name) {
-    size_t n = name.size();
-    while (n && name[n - 1] >= '0' && name[n - 1] <= '9') n--;
-    return lower(name.substr(0, n));
-}
-
-// One ini line the way iniparser reads it: ";"/"#" comments, [section]
-// (blanks trimmed), key = value with a "..." or '...' value (backslash
-// escapes) or a bare one cut at ';'/'#'. Returns 1 section, 2 key, 0 other.
-static int ini_line(const char* b, const char* e, std::string& a, std::string& v) {
-    trim(b, e);
-    if (b == e || *b == ';' || *b == '#') return 0;
-    if (*b == '[') {
-        const char* c = static_cast<const char*>(memchr(b, ']', e - b));
-        if (!c) return 0;
-        const char* nb = b + 1;
-        trim(nb, c);
-        a.assign(nb, c - nb);
-        return 1;
-    }
-    const char* eq = static_cast<const char*>(memchr(b, '=', e - b));
-    if (!eq) return 0;
-    const char* kb = b; const char* ke = eq;
-    trim(kb, ke);
-    if (kb == ke) return 0;
-    a.assign(kb, ke - kb);
-    const char* vb = eq + 1; const char* ve = e;
-    trim(vb, ve);
-    v.clear();
-    if (vb < ve && (*vb == '"' || *vb == '\'')) {
-        const char q = *vb++;
-        bool esc = false;
-        for (; vb < ve; vb++) {
-            if (!esc && *vb == '\\') { esc = true; continue; }
-            if (!esc && *vb == q) break;
-            v += *vb;
-            esc = false;
-        }
-    } else {
-        const char* c = vb;
-        while (c < ve && *c != ';' && *c != '#') c++;
-        trim(vb, c);
-        v.assign(vb, c - vb);
-    }
-    return 2;
-}
+using form::ini_line;       // the ini line parser lives in setup_form.cpp
+using form::lower;
+using form::section_type;
 
 // INI mode string: mode 0 = known section types usable on this board,
 // 1 = the catalog keys of a type (string = type), 2 = the sections of the
@@ -1150,20 +1113,8 @@ void UnicardDevice::cmdIni() {
         streamNext();
         return;
     }
-    if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
-    if (picoConfigPath.empty()) { ffDone(FR_NO_FILE); return; }
-    FILINFO& fno = fno_;
-    FRESULT r = f_stat(picoConfigPath.c_str(), &fno);
-    if (r != FR_OK) { ffDone(r); return; }
-    if (fno.fsize > 16384) { ffDone(FR_DENIED); return; }   // as rewrite_ini
-    const size_t sz = static_cast<size_t>(fno.fsize);
-    char* in = static_cast<char*>(malloc(sz + 1));
-    if (!in) { ffDone(FR_NOT_ENOUGH_CORE); return; }
-    r = f_open(&fil_, picoConfigPath.c_str(), FA_READ);
-    UINT br = 0;
-    if (r == FR_OK) { r = f_read(&fil_, in, sz, &br); f_close(&fil_); }
-    if (r != FR_OK || br != sz) { free(in); ffDone(r != FR_OK ? r : FR_DISK_ERR); return; }
-    in[sz] = 0;
+    char* in = iniText();
+    if (!in) return;
     std::vector<IniRow>().swap(ini_rows_);
     const std::string want = lower(arg);
     std::string sec, a, v;
@@ -1211,6 +1162,115 @@ void UnicardDevice::cmdIni() {
     stream_ = Stream::INI;
     ff_res_ = FR_OK;
     streamNext();
+}
+
+// The loaded mzpico.ini as NUL-terminated text (malloc: the caller frees);
+// nullptr with the error status set
+char* UnicardDevice::iniText() {
+    if (file_open_) { setError(uc::errBUSY); return nullptr; }   // fil_ is reused
+    if (picoConfigPath.empty()) { ffDone(FR_NO_FILE); return nullptr; }
+    FILINFO& fno = fno_;
+    FRESULT r = f_stat(picoConfigPath.c_str(), &fno);
+    if (r != FR_OK) { ffDone(r); return nullptr; }
+    if (fno.fsize > 16384) { ffDone(FR_DENIED); return nullptr; }   // as rewrite_ini
+    const size_t sz = static_cast<size_t>(fno.fsize);
+    char* in = static_cast<char*>(malloc(sz + 1));
+    if (!in) { ffDone(FR_NOT_ENOUGH_CORE); return nullptr; }
+    r = f_open(&fil_, picoConfigPath.c_str(), FA_READ);
+    UINT br = 0;
+    if (r == FR_OK) { r = f_read(&fil_, in, sz, &br); f_close(&fil_); }
+    if (r != FR_OK || br != sz) { free(in); ffDone(r != FR_OK ? r : FR_DISK_ERR); return nullptr; }
+    in[sz] = 0;
+    return in;
+}
+
+// ---- FORM (0xB2): the Settings pages as rows (setup_form.hpp) ----
+
+void UnicardDevice::formSink(const form::Field& f, void* user) {
+    UnicardDevice* self = static_cast<UnicardDevice*>(user);
+    // OP_FIELD: form_i_ counts down to the wanted row, packed into buf_
+    if (self->form_rec_size_ != form::ROW_SIZE) {
+        if (self->form_rec_size_ == 0 && self->form_i_-- == 0) { form::pack_field(f, self->buf_); self->form_rec_size_ = 1; }
+        return;
+    }
+    const size_t at = self->form_recs_.size();
+    if (at >= (form::MAX_ROWS + 1) * form::ROW_SIZE) return;
+    self->form_recs_.resize(at + form::ROW_SIZE);
+    form::pack_row(f, self->form_recs_.data() + at);
+}
+
+void UnicardDevice::cmdForm() {
+    closeDir();
+    const uint8_t op = buf_[0], n = buf_[1];
+    const std::string page = reinterpret_cast<char*>(buf_ + 2);
+    const char* sec = reinterpret_cast<char*>(buf_ + 2) + page.size() + 1;
+    const char* key = sec + strlen(sec) + 1;
+    const char* val = key + strlen(key) + 1;
+    form_i_ = 0;
+    ff_res_ = FR_OK;
+    if (op == form::OP_PAGES) {
+        form_recs_.assign(16 * form::PAGE_SIZE, 0);
+        form_recs_.resize(form::pages(form_recs_.data(), 16) * form::PAGE_SIZE);
+        form_rec_size_ = form::PAGE_SIZE;
+        stream_ = Stream::FORM;
+        streamNext();
+        return;
+    }
+    if (op > form::OP_SET) { setError(uc::errBAD_PARAM); return; }
+    // core 1 has ~2 KB of stack and SET ends in the ini rewrite: the card
+    // record goes into rec_ (free: no stream is running), the plan is static
+    form::Ctx c{nullptr, nullptr, MZPICO_VERSION};
+    if (form::needs_card(page.c_str())) { card_info(rec_); c.card = rec_; }
+    char* ini = nullptr;
+    if (form::needs_ini(page.c_str())) {
+        ini = iniText();
+        if (!ini) return;
+        c.ini = ini;
+    }
+    form::Header h;
+    if (op == form::OP_ROWS) {
+        form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
+        form_rec_size_ = form::ROW_SIZE;
+        const bool ok = form::build(c, page.c_str(), h, formSink, this);
+        free(ini);
+        if (!ok) { std::vector<uint8_t>().swap(form_recs_); setError(uc::errBAD_PARAM); return; }
+        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), form_recs_.data());
+        stream_ = Stream::FORM;
+        streamNext();
+        return;
+    }
+    if (op == form::OP_FIELD) {
+        form_rec_size_ = 0;                            // formSink: pick row n
+        form_i_ = n;
+        const bool ok = form::build(c, page.c_str(), h, formSink, this);
+        free(ini);
+        const bool found = form_rec_size_ != 0;
+        form_i_ = 0;
+        if (!ok || !found) { setError(uc::errBAD_PARAM); return; }
+        setOutput(buf_, form::FIELD_SIZE, false);
+        return;
+    }
+    // OP_SET: what it means, the write, then where the row went
+    static form::Plan p;
+    p = form::Plan();
+    const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
+    free(ini);
+    if (!ok) { setError(uc::errBAD_PARAM); return; }
+    if (p.write) {
+        // as SETCONFIG refuses them
+        if (p.wsec.empty() || p.wkey.empty() || p.wsec.find(']') != std::string::npos || p.wkey.find('=') != std::string::npos) { setError(uc::errBAD_PARAM); return; }
+        const FRESULT r = applyConfig(p.wsec.c_str(), p.wkey.c_str(), p.wval.c_str());
+        if (r != FR_OK) { ffDone(r); return; }
+    }
+    if (!p.find_page.empty()) {
+        ini = iniText();
+        if (!ini) return;
+        c.ini = ini;
+        p.row = form::find_row(c, p.find_page.c_str(), p.find_key.c_str());
+        free(ini);
+    }
+    form::pack_result(p, buf_);
+    setOutput(buf_, form::RESULT_SIZE, false);
 }
 
 void UnicardDevice::cmdGetConfig() {

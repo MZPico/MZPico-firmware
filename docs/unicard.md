@@ -74,6 +74,7 @@ design and the exact contract MZPico follows are in
 | `0x9F` | INI | The key catalog and the parsed configuration, for Settings → Options |
 | `0xA0`–`0xA9` | NET… | Multiplayer, see [design/net-extension.md](design/net-extension.md) |
 | `0xB0` | AUDIOSET | Set a sound device's volume or pan at once (Settings → Sound) |
+| `0xB2` | FORM | The Settings pages as rows the card composes: page list, rows, one row's details, change a row (layouts in `src/setup_form.hpp`) |
 
 ## See also
 

@@ -345,6 +345,84 @@ int main() {
       cmd(uc::cmdX_INI); wr(9); wstr(""); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBAD_PARAM, "INI bad mode"); }
     }
 
+    // --- 12h. FORM 0xB2: the Settings pages as rows (setup_form.hpp)
+    {
+      auto form = [&](uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
+        cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
+      };
+      auto rows = [&](const char* page, int size = 33) {
+        std::vector<std::vector<uint8_t>> recs;
+        form(size == 33 ? 1 : 0, 0, page);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(size); for (int i = 0; i < size; i++) r[i] = rd(); recs.push_back(r);
+        }
+        return recs;
+      };
+      auto out = [&](int n) { std::vector<uint8_t> r(n); uint8_t s[4]; st4(s); if (s[0] & 0x80) { r.clear(); return r; } for (int i = 0; i < n; i++) r[i] = rd(); return r; };
+      auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
+      auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+      auto pg = rows("", 10);
+      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Clock/5 Config/3 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
+      writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[fdc]\r\nimage_disk1 = sd:/a.dsk ; note\r\nFS_DISK1=cpm\r\nmy_key=7\r\n[qd]\r\nenabled=false\r\n[pico_mgr]\r\n[foo2]\r\nx=1\r\n");
+      auto il = rows("ini");
+      CHECK(il.size() == 7 && il[0][0] == form::VERSION && (il[0][1] & form::PF_LIST) && il[0][2] == 6 && str(il[0], 4) == "Sections of mzpico.ini:", "FORM ini: header, 5 sections + add (%zu)", il.size());
+      CHECK(il.size() == 7 && str(il[1], 4) == "sramdisk  SRAM card (boot)" && (il[1][1] & form::F_PROT) && str(il[3], 4) == "qd        (switched off)" && str(il[5], 4) == "foo2      (unknown type)" && il[6][0] == form::W_ADD, "FORM ini rows");
+      auto i0 = rows("ini0");
+      CHECK(i0.size() == 6 && str(i0[3], 4) == "qd        (off)" && str(i0[1], 4) == "sramdisk  ", "FORM ini0: the unentered list");
+      form(2, 1, "ini"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_LINK && str(f, 40) == "fdc" && str(f, 8) == "fdc" && str(f, 165) == "CR: its settings", "FORM field: a section row"); }
+      auto fk = rows("=fdc");
+      CHECK(fk.size() == 1 + 17 + 1 + 1 && str(fk[0], 4) == "[fdc]", "FORM =fdc: 17 catalog keys, a raw one, add (%zu)", fk.size());
+      CHECK(fk.size() == 20 && str(fk[1], 4) == "image_disk1        sd:/a.dsk" && (fk[1][1] & form::F_SET) && fk[1][0] == form::W_FILE
+            && str(fk[2], 4) == "image_disk2        -" && (fk[2][1] & form::F_DIM)
+            && str(fk[5], 4) == "fs_disk1           cpm" && fk[5][0] == form::W_CHOICE
+            && str(fk[9], 4) == "write_protected    false" && fk[9][0] == form::W_TOGGLE
+            && str(fk[18], 4) == "my_key             7" && (fk[18][1] & form::F_RAW) && fk[19][0] == form::W_ADD, "FORM =fdc rows");
+      form(2, 4, "=fdc"); { auto f = out(194); CHECK(f.size() && str(f, 40) == "fs_disk1" && str(f, 8) == "fdc" && str(f, 72) == "cpm" && str(f, 136) == "= cpm" && str(f, 165) == "Drive 1 directory format", "FORM field: a key row"); }
+      form(2, 40, "=fdc"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM field past the end"); }
+      // a choice steps: cpm -> auto (the key goes) -> basic
+      form(3, form::ACT_NEXT, "=fdc", "fdc", "fs_disk1"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 4 && str(r, 2) == "Saved: restart on Config" && slurp().find("FS_DISK1") == std::string::npos, "FORM set: choice to auto deletes the key"); }
+      form(3, form::ACT_NEXT, "=fdc", "fdc", "fs_disk1"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("fs_disk1=basic\r\n") != std::string::npos, "FORM set: next choice"); }
+      // a toggle: false (default) -> true, and back deletes the key
+      form(3, form::ACT_NEXT, "=fdc", "fdc", "write_protected"); CHECK(out(63).size() && slurp().find("write_protected=true\r\n") != std::string::npos, "FORM set: toggle on");
+      form(3, form::ACT_NEXT, "=fdc", "fdc", "write_protected"); CHECK(out(63).size() && slurp().find("write_protected") == std::string::npos, "FORM set: toggle back to the default");
+      form(3, form::ACT_NEXT, "=pico_mgr", "pico_mgr", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needed for the menu" && slurp().find("enabled=false\r\n[pico_mgr]") != std::string::npos && slurp().find("[pico_mgr]\r\nenabled") == std::string::npos, "FORM set: the menu's device stays on"); }
+      // numbers are range-checked here
+      form(3, form::ACT_SET, "=fdc", "fdc", "base_port", "0x1FF"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Range 0x00-0xFF", "FORM set: port range ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+      form(3, form::ACT_SET, "=sramdisk", "sramdisk", "size", "70000"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Range 0-65535", "FORM set: int range"); }
+      form(3, form::ACT_SET, "=fdc", "fdc", "base_port", "0xD8"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 14 && slurp().find("base_port=0xD8\r\n") != std::string::npos, "FORM set: a port (row %d)", r.size() ? r[1] : -1); }
+      form(3, form::ACT_DEFAULT, "=fdc", "fdc", "base_port"); CHECK(out(63).size() && slurp().find("base_port") == std::string::npos, "FORM set: back to the default");
+      // new keys: one that exists is refused with its row, a new one is written and found
+      form(3, form::ACT_PROBE, "=fdc", "fdc", "MY_KEY"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && r[1] == 17 && str(r, 2) == "Already here: edit it", "FORM probe: an existing key"); }
+      form(3, form::ACT_PROBE, "=fdc", "fdc", "other"); { auto r = out(63); CHECK(r.size() && r[0] == 0, "FORM probe: a new key"); }
+      form(3, form::ACT_SET, "=fdc", "fdc", "other", "a;b"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 18 && slurp().find("other=\"a;b\"\r\n") != std::string::npos, "FORM set: a raw key, quoted (row %d)", r.size() ? r[1] : -1); }
+      form(3, form::ACT_DEFAULT, "=fdc", "fdc", "other"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0xFF, "FORM set: a deleted raw key has no row"); }
+      // a value too long for the editor is locked
+      writefile(root + "/mzpico.ini", "[fdc]\r\nimage_disk1=" + std::string(70, 'v') + "\r\n[cloud]\r\n");
+      form(2, 0, "=fdc"); { auto f = out(194); CHECK(f.size() && (f[1] & form::F_LOCK) && str(f, 72) == "Too long: edit it on a PC", "FORM field: a long value is locked"); }
+      form(3, form::ACT_SET, "=fdc", "fdc", "image_disk1", "x"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && slurp().find(std::string(70, 'v')) != std::string::npos, "FORM set refuses a locked row"); }
+      // section types: a second device gets a number and opens on base_port
+      auto ty = rows("types");
+      { std::string l; for (size_t i = 1; i < ty.size(); i++) l += str(ty[i], 4).substr(0, str(ty[i], 4).find(' ')) + " "; CHECK(l == "sramdisk fdc qd pico_rd pico_mgr clock menu " && str(ty[0], 4).empty(), "FORM types: '%s'", l.c_str()); }
+      form(3, form::ACT_SET, "types", "", "fdc"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && str(r, 31) == "fdc2" && r[1] == 14 && str(r, 2) == "Give it its own base_port" && slurp().find("[fdc2]\r\nenabled=true\r\n") != std::string::npos, "FORM add: a second fdc (row %d)", r.size() ? r[1] : -1); }
+      form(3, form::ACT_SET, "types", "", "qd"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && str(r, 31) == "qd" && r[1] == 0 && str(r, 2).empty() && slurp().find("[qd]\r\nenabled=true\r\n") != std::string::npos, "FORM add: the first qd"); }
+      form(3, form::ACT_SET, "types", "", "clock"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && str(r, 31) == "clock" && slurp().find("[clock]") == std::string::npos, "FORM add: a section without enabled is not written"); }
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
+      form(3, form::ACT_SET, "types", "", "menu"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is already there", "FORM add: [menu] exists once"); }
+      form(3, form::ACT_SET, "types", "", "psg"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM add: a type of another board"); }
+      // sound (this harness is a Frugal build: no sound device runs), card
+      auto sn = rows("sound");
+      CHECK(sn.size() == 3 && !(sn[0][1] & form::PF_LIST) && str(sn[1], 4) == "No sound device in the ini" && sn[1][2] == 3 && sn[2][2] == 4, "FORM sound without devices");
+      auto cd = rows("card");
+      CHECK(cd.size() == 1 + 10 && str(cd[1], 4).substr(0, 9) == "Firmware " && cd[1][3] == 9 && cd[1][2] == 3 && str(cd[2], 4) == "Board    Frugal" && str(cd[5], 4) == "Uptime   0m 0s"
+            && str(cd[7], 4) == "Config   sd:/mzpico.ini" && str(cd[8], 4) == "flash:/  0 KB" && cd[8][2] == 11 && str(cd[10], 4) == "sd:/     no card" && cd[10][2] == 14, "FORM card rows (%zu)", cd.size());
+      form(1, 0, "nosuch"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM unknown page"); }
+      form(9, 0, "ini"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM unknown op"); }
+      // INI modes still read the file after the form calls
+      cmd(uc::cmdX_INI); wr(3); wstr("menu"); { uint8_t s4[4]; st4(s4); CHECK(!(s4[0] & 0x80) && (s4[0] & 0x04), "INI mode 3 after FORM"); }
+      cmd(uc::cmdCLOSE);
+    }
+
     // --- 12g. AUDIOSET section ctrl value: a sound device's level at run time
     {
         struct FakeSnd : MZDevice {
