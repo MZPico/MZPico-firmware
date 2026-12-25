@@ -1276,7 +1276,8 @@ void UnicardDevice::cmdForm() {
     }
     if (!p.find_page.empty()) {
         ini = iniText();
-        if (!ini) return;
+        // the edit is saved: a failed re-read must not report it as failed (the row stays where it is)
+        if (!ini) { if (p.write) { form::pack_result(p, buf_); setOutput(buf_, form::RESULT_SIZE, false); } return; }
         c.ini = ini;
         // the Drives page: the running drive follows the file at once
         if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p);
