@@ -157,6 +157,9 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/clock.cpp
     ${SRC_ROOT}/tz.c
     ${SRC_ROOT}/ini_catalog.cpp
+    ${SRC_ROOT}/ini_check.cpp
+    ${SRC_ROOT}/ini_check_run.cpp
+    ${SRC_ROOT}/ini_check_env.cpp
     ${SRC_ROOT}/http_utils.c
     ${SRC_ROOT}/config.cpp
     ${SRC_ROOT}/i2s_audio.cpp
@@ -187,6 +190,10 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/fatfs_glue.c
     ${BYTE_SOURCE_SOURCES}
 )
+
+# The INICHECK test-parse runs once per "Restart the card": size, not speed
+set_source_files_properties(${SRC_ROOT}/ini_check.cpp ${SRC_ROOT}/ini_check_run.cpp
+    PROPERTIES COMPILE_OPTIONS "-Os")
 
 target_include_directories(mzpico PUBLIC
     ${GENERATED_MZF_DIR}

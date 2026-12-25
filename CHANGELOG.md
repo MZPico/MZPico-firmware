@@ -2,6 +2,25 @@
 
 All notable changes to the MZPico firmware.
 
+## v0.8.0 — unreleased
+
+### Added
+
+- **Configuration check** (Unicard extension `0xB3` INICHECK, for Settings'
+  "Restart the card", [#32](https://github.com/MZPico/MZPico-firmware/issues/32)):
+  the card test-parses the `mzpico.ini` the next start will load and lists
+  what is wrong with it, without creating a device or disturbing a running
+  one. Errors: a line that makes the whole file unreadable, port lists of
+  the wrong length (both stop the card from starting), no `[pico_mgr]` (no
+  menu), an `[sramdisk]` without an image. Warnings: unknown section types
+  and keys, devices the board cannot run, more than two devices on a port
+  or two devices sharing one, port numbers and values that are not what
+  they look like, images that are not there, `mode=cow` disks that cannot
+  start, and devices whose buffers will not (or may not) fit in RAM — the
+  last one an estimate. The record format is in
+  [docs/unicard.md](docs/unicard.md#inicheck-0xb3). The Settings side
+  follows in the manager.
+
 ## v0.7.0 — 2026-12-21
 
 ### Added

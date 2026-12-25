@@ -14,6 +14,7 @@
 #include "cloud_fs.hpp"
 #include "card_info.hpp"
 #include "ini_catalog.hpp"
+#include "ini_check.hpp"
 #include <ctype.h>
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
@@ -188,6 +189,7 @@ void UnicardDevice::streamStop() {
     stream_ = Stream::NONE;
     rec_pos_ = rec_count_ = 0;
     if (!ini_rows_.empty()) std::vector<IniRow>().swap(ini_rows_);   // give the heap back
+    if (chk_) { free(chk_); chk_ = nullptr; chk_n_ = chk_i_ = 0; }
 }
 
 bool UnicardDevice::fileEof() const {
@@ -453,6 +455,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         break;
     case uc::cmdX_INIDEFAULT: beginParams("S"); break;
     case uc::cmdX_INI:        beginParams("BS"); break;
+    case uc::cmdX_INICHECK:   cmdIniCheck(); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
         uint8_t o[CARD_INFO_SIZE];
         card_info(o);
@@ -796,6 +799,15 @@ void UnicardDevice::streamNext() {
             } else strncpy(r + 32, e.b.c_str(), 79);
         }
         rec_count_ = INI_RECORD_SIZE;
+        setOk();
+        return;
+    }
+    case Stream::INI_CHECK: {
+        // one IniCheckRecord (96 bytes) per problem, errors first
+        if (!chk_ || chk_i_ >= chk_n_) { streamStop(); setOk(); return; }
+        static_assert(sizeof(IniCheckRecord) <= REC_BUFFER_SIZE, "rec_ holds one record");
+        memcpy(rec_, &chk_[chk_i_++], sizeof(IniCheckRecord));
+        rec_count_ = sizeof(IniCheckRecord);
         setOk();
         return;
     }
@@ -1209,6 +1221,27 @@ void UnicardDevice::cmdIni() {
     }
     free(in);
     stream_ = Stream::INI;
+    ff_res_ = FR_OK;
+    streamNext();
+}
+
+// INICHECK (0xB3, no parameters): test-parse the mzpico.ini the NEXT boot
+// loads (sd:/ first, then flash:/ - read from the card now, Settings may
+// just have rewritten it) and stream what is wrong with it, one 96-byte
+// record per STSR poll (ini_check.hpp IniCheckRecord): severity (1 warning,
+// 2 error), code, section[16], key[20], two text lines [29] each. No record
+// = the configuration is fine. Nothing is created and no running device is
+// touched; the Z80 is held by EXWAIT for the file read, as for INI.
+void UnicardDevice::cmdIniCheck() {
+    closeDir();                                          // ends a stream, frees an earlier list
+    if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
+    chk_ = static_cast<IniCheckRecord*>(malloc(sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS));
+    if (!chk_) { ffDone(FR_NOT_ENOUGH_CORE); return; }
+    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS);
+    if (n < 0) { streamStop(); ffDone(FR_NOT_ENOUGH_CORE); return; }
+    chk_n_ = static_cast<uint8_t>(n);
+    chk_i_ = 0;
+    stream_ = Stream::INI_CHECK;
     ff_res_ = FR_OK;
     streamNext();
 }

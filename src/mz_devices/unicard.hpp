@@ -16,6 +16,8 @@
 #include "cloud_fs.hpp"
 #include "unicard_net.hpp"
 
+struct IniCheckRecord;
+
 constexpr uint8_t UNICARD_DEFAULT_BASE_PORT = 0x50;
 // ini section name: the management device keeps its historical [pico_mgr]
 // name, only the protocol behind it changed (Unicard on 0x50/0x51 since v0.4.0)
@@ -41,6 +43,7 @@ enum : uint8_t {
     cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B, cmdX_WIFISET = 0x9C, cmdX_CARDINFO = 0x9D, cmdX_WIFISCAN = 0x9E, cmdX_INI = 0x9F,
     // MZPico extensions continue at 0xB0 (0x90-0x9F full, NET uses 0xA0-0xA9)
     cmdX_AUDIOSET = 0xB0,
+    cmdX_INICHECK = 0xB3,   // 0xB1/0xB2 are spoken for (update check, Settings forms)
     // Internal: reported in status byte 1 while streaming a file
     cmdINTGETC = 0xF0, cmdINTPUTC = 0xF1
 };
@@ -77,7 +80,7 @@ public:
 
 private:
     enum class Phase : uint8_t { DONE, PARAMRQ, DOUTRQ, ASYNC };
-    enum class Stream : uint8_t { NONE, DIR_BIN, DIR_TXT, DIR_SORTED, CONFIG, WIFI_SCAN, INI };
+    enum class Stream : uint8_t { NONE, DIR_BIN, DIR_TXT, DIR_SORTED, CONFIG, WIFI_SCAN, INI, INI_CHECK };
 
     static constexpr uint16_t PARAM_BUFFER_SIZE = 255;
     static constexpr uint16_t REC_BUFFER_SIZE = 112;  // FILINFO 55, config record 80, INI record 112
@@ -128,6 +131,7 @@ private:
     void cmdWifiSet();
     void cmdWifiScan();
     void cmdIni();
+    void cmdIniCheck();
     void cmdCopy();
     FRESULT writeBuffer(const char* path, const uint8_t* data, uint32_t len);
     void mountEmbedded(const std::string& path, bool& handled);
@@ -174,6 +178,10 @@ private:
     uint16_t ini_i_ = 0;
     std::string ini_type_;
     std::vector<IniRow> ini_rows_;
+    // INICHECK (0xB3) stream: the problem list (ini_check.hpp), heap, freed
+    // when the stream ends
+    IniCheckRecord* chk_ = nullptr;
+    uint8_t chk_n_ = 0, chk_i_ = 0;
     bool dir_dotdot_pending_ = false;
     // SETSORT extension (explorer listings): sort directories first, names
     // case-insensitively, optionally keep only launchable files. Records are
