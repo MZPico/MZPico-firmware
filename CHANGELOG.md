@@ -6,6 +6,21 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
+- **Settings: Menu page** (issue #29). The boot menu's own entries without
+  typing ini keys: one row per `[menu]` entry in the menu's order ("1 Flappy
+  flappy.mzf"), **Add an entry...** (pick a program, a disk image or a
+  built-in program in the file picker; the entry gets a free key and the
+  file's name, and its page opens), `CR` on an entry changes its **Key**,
+  **Name** or what it **Starts**, `DEL` removes it after `Y`. The built-in
+  keys F, Q, C, M and S and a key another entry uses are refused, the page
+  shows the limits (13 entries, 24 characters of name) and says what is
+  wrong with hand-written entries the menu cannot use. **The boot menu
+  shows a change at once** - `ESC` back to it, no restart. **At power-on**
+  sets `[sramdisk] image`: the boot menu, the explorer or a program (after
+  a restart; a program there means no menu and no Settings, and the page
+  says so). Not possible yet: moving an entry up or down - a changed key
+  puts it at the end. Setup grew by 58 bytes.
+
 - **Settings: a file picker** (issue #27). `CR` on a path key of the Options
   page (`image_disk1`..., `image`) opens a browser of `sd:/` and `flash:/`
   instead of a text field: Up/Down, Left/Right for 14 entries at a time,
