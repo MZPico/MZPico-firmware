@@ -81,6 +81,7 @@ enum Widget : uint8_t {
 enum Flag : uint8_t {
     F_DIM = 0x01,       // shown in the label colour (a default, not in the file)
     F_PAN = 0x02,       // W_SLIDER: pan
+    F_EMPTY = 0x02,     // W_FILE: DEL empties it (a drive) - the Z80's footer says "DEL empty", not "DEL default"
     F_SET = 0x04,       // the ini defines the key
     F_LOCK = 0x08,      // not editable: edit[] says why
     F_LIVE = 0x10,      // applies at once (no restart)

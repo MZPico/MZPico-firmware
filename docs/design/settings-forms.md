@@ -68,7 +68,7 @@ Design points:
 
 Widgets: 0 info text, 1 toggle, 2 choice, 3 number, 4 port, 5 text, 6 file
 (a path: the file picker), 7 slider, 8 action, 9 link (opens the page its key names), 10 "Add
-a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
+a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider (on a file row: DEL empties it, the footer says "DEL empty"),
 0x04 set in the ini, 0x08 locked (edit[] says why), 0x10 applies at once,
 0x20 advanced, 0x40 the menu needs it, 0x80 not in the catalog.
 

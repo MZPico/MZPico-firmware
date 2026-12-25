@@ -294,7 +294,7 @@ static bool build_drive(const Ctx& c, const char* page, Header& h, Sink sink, vo
 
     Field* f = &blank(W_FILE);
     two_col(f->text, "Disk", SUB_W, d.shown.empty() ? "empty" : name_of(d.shown, d.shown_dir).c_str());
-    f->flags = live_flag | ((d.image_set || !d.shown.empty()) ? F_SET : F_DIM) | (d.cut ? F_LOCK : 0);
+    f->flags = F_EMPTY | live_flag | ((d.image_set || !d.shown.empty()) ? F_SET : F_DIM) | (d.cut ? F_LOCK : 0);
     f->aux[0] = s->qd ? pick::A_MZQ_DIR : pick::A_DSK_DIR;
     put(f->sec, s->name.c_str(), 31);
     strcpy(f->key, d.k_image);
