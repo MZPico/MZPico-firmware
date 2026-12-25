@@ -23,12 +23,18 @@ IPL screen.
 
 ## Your own entries
 
-The easiest way is the explorer: select a program or disk image and press
-`SHIFT`+`F5` (see [below](#adding-an-entry-from-the-explorer)). Another way is
-**Settings → Options → menu → Add a key…** (key `key_<letter>`, value
-`<text>|<what to start>`). Each entry is a
-line in the `[menu]` section of `mzpico.ini`. The default menu has `B` Basic
-and `E` Explorer; with three entries of your own it looks like this:
+The easiest way is **[Settings](settings.md#menu) → Menu**: `S` in the boot
+menu, then the Menu page. It lists your entries; *Add an entry…* lets you
+pick a program or disk image from `sd:/` or `flash:/`, `CR` on an entry
+changes its key, name or target, `DEL` removes it. The boot menu shows the
+change as soon as you are back in it.
+
+From the explorer, `SHIFT`+`F5` on a program or disk image adds it too (see
+[below](#adding-an-entry-from-the-explorer)).
+
+Both write lines into the `[menu]` section of `mzpico.ini`, which you can
+also edit on a PC. The default menu has `B` Basic and `E` Explorer; with
+three entries of your own it looks like this:
 
 ![The boot menu with three entries of your own](../resources/screenshots/menu-custom.png)
 
@@ -51,8 +57,11 @@ Each line is `key_<letter or digit>=<text>|<what to start>`:
   - `.MZQ`: mounted into the Quick Disk and booted through the ROM.
 - Up to 13 `[menu]` entries fit in total (the default `B` and `E` count);
   Settings (`S`) is always added on top.
+- Name and path together hold at most 62 characters.
+- Entries appear in the order of the file.
 - `F`, `Q`, `C`, `M` and `S` belong to the built-in entries; don't use them
-  for your own.
+  for your own. (A `key_s` line takes the `S` key: Settings is then not in
+  the menu. Settings and the explorer never write one.)
 
 ### Adding an entry from the explorer
 
@@ -68,8 +77,11 @@ The menu is served by the `[sramdisk]` device, an emulated SRAM boot card:
 - it boots on power-up and reset;
 - at the monitor prompt, the `EB` command starts it too.
 
-`[sramdisk] image=` can boot any other `.MZF` instead of the menu — see
-[Devices](devices.md#sram-boot-card).
+The card can boot the explorer or any `.MZF` program instead of the menu:
+**[Settings](settings.md#menu) → Menu → At power-on** (the key is
+`[sramdisk] image=`, see [Devices](devices.md#sram-boot-card)). With a
+program there, the menu and Settings are gone until the line is removed
+again on a PC.
 
 ## See also
 

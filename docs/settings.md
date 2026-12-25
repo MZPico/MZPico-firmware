@@ -11,9 +11,12 @@ the [boot menu](boot-menu.md).
 |------------|-------|
 | Connect to WiFi | [WiFi](#wifi) → `CR` |
 | Set the volume or stereo position | [Sound](#sound) |
+| Put a disk image or a folder into a floppy drive or the Quick Disk, write-protect it | [Drives](#drives) |
+| Set up a RAM disk: size, kept in RAM or in a file, a large game disk | [RAM disks](#ram-disks) |
 | Set the date and time or the time zone | [Clock](#clock) |
+| Add, change or remove boot menu entries; choose what starts at power-on | [Menu](#menu) |
 | Switch a device on or off, move it to other I/O ports | [Devices](#devices) |
-| Put a disk image into a drive, change any other setting | [Options](#options) |
+| Change any other setting | [Options](#options) |
 | Back up the configuration, go back to the backup or to the defaults | [Config](#config) |
 | Make a change take effect | [Config](#config) → *Restart the card* |
 | See the firmware version, free space, the SD card | [Card](#card) |
@@ -29,7 +32,10 @@ need:
 | [Card](#card) | every board |
 | [WiFi](#wifi) | Pico W boards |
 | [Sound](#sound) | Deluxe boards |
+| [Drives](#drives) | every board |
+| [RAM disks](#ram-disks) (`RAMdisks`) | every board |
 | [Clock](#clock) | every board |
+| [Menu](#menu) | every board |
 | [Config](#config) | every board |
 | [Devices](#devices) | every board |
 | [Options](#options) | every board |
@@ -46,8 +52,8 @@ letters, `SHIFT` for uppercase. Questions that change files ask `Y`/`N`
 first.
 
 Most changes are written into the `mzpico.ini` the card booted from at once
-and take effect after **Config → Restart the card**. WiFi, Sound and the
-time zone apply immediately.
+and take effect after **Config → Restart the card**. WiFi, Sound, the drives
+(the Drives page) and the time zone apply immediately.
 
 ## Card
 
@@ -120,6 +126,67 @@ saved into `mzpico.ini` when you leave the slider.
 
 ![Settings: the Sound sliders](../resources/screenshots/settings-sound.png)
 
+## Drives
+
+What is in the floppy drives and in the Quick Disk. Changes here are saved
+to `mzpico.ini` **and made at once**: the disk is in the drive when the
+message appears, and it is still there after a reset of the MZ-800 and after
+a restart of the card. (The explorer's [`F3`](explorer.md#f3--mount-manager)
+mounts a disk only until the next reset.)
+
+```
+Drive      Disk or folder
+Floppy 1   cpm.dsk
+Floppy 2   games/       prot
+Floppy 3   empty
+Floppy 4   empty
+Quick Disk demo.mzq
+```
+
+One row per drive: the name of the image, a folder with a `/`, `prot` when
+it is write-protected, `empty` (dimmed). Below the list: the whole path.
+`CR` opens the drive:
+
+```
+Floppy 2 [fdc]
+Disk          games/
+Folder format auto: BASIC
+Write protect yes
+```
+
+| Row | `CR` | `DEL` |
+|-----|------|-------|
+| **Disk** | The [file picker](#the-file-picker): a `.dsk` image (Quick Disk: `.mzq`) or, with `F1`, a folder | Empties the drive |
+| **Folder format** (floppy drives) | How a [folder](devices.md) is shown as a disk: `auto` (BASIC when it holds `.mzf` files, else CP/M; the page shows what was found), `BASIC`, `CP/M`. A folder that is in the drive is mounted again in the new format | Back to `auto` |
+| **Write protect** | yes / no, at once | Back to the default (the section's all-drives `write_protected`, else no) |
+
+The message under the list says what happened: `Saved. It is in the drive`,
+`Saved. The drive is empty`, `Saved. Protected now`…
+
+- **One image or folder, one drive.** Picking what another drive already
+  holds (or is configured to hold) is refused: `Already in Floppy 2`. A
+  folder in two drives would be changed from two sides.
+- **`Saved, no RAM to mount it`**: a folder as a disk needs 10–16 KB of the
+  card's memory and there was not enough. The setting is saved, the drive is
+  empty; pick an image, or free memory (a smaller RAM disk) and restart.
+  `Saved, but it did not open`: the file is not there or cannot be opened.
+- **`Until reset. ini: …`** under the list: the drive holds something else
+  than the configuration says — a disk mounted with the explorer's `F3`.
+  Picking a disk here makes it permanent.
+- **`Reset tries: …`**: the configured disk is not in the drive — it did
+  not mount (the file is missing, no memory for a folder) or was taken out
+  with the explorer's `F3`. A reset or restart tries it again.
+- **`Floppy drives: off`** / **`Quick Disk: off`**: the device is switched
+  off or not in `mzpico.ini`. `CR` leads to its switch on the
+  [Devices](#devices) page; a device switched on there starts with the next
+  restart, and until then its drives say `Not running: after a restart`
+  (changes are saved and wait for it).
+- A second controller (`[fdc2]`) has its drives listed as `fdc2 #1`…
+
+The rows edit `image_disk1`–`4`, `fs_disk1`–`4`, `write_protected1`–`4` of
+`[fdc]` and `image`, `write_protected` of `[qd]`
+([configuration](configuration.md)).
+
 ## Clock
 
 The card's **date and time**. Files saved from the MZ-800 get them, and
@@ -151,6 +218,77 @@ The settings are stored in `[clock]`, see [Configuration](configuration.md#clock
 
 ![Settings: the Clock page](../resources/screenshots/settings-clock.png)
 
+## Menu
+
+Your own entries of the [boot menu](boot-menu.md) — the `[menu]` section of
+`mzpico.ini` — and what the card starts at power-on.
+
+```
+Key and name          Starts
+B Basic               @basic
+E Explorer         @explorer
+1 Flappy          flappy.mzf
+2 CP/M 2.2           cpm.dsk
+ Add an entry...    4 of 13
+At power-on  Boot menu
+```
+
+One row per entry, in the order the boot menu shows them (the order of the
+file): the key, the name, and the file it starts. Below the list: the whole
+path of the selected entry.
+
+| Key | On an entry | On **Add an entry…** | On **At power-on** |
+|-----|-------------|----------------------|--------------------|
+| `CR` | Open it (below) | Pick what it starts in the [file picker](#the-file-picker) | Pick the program in the file picker |
+| `DEL` | Remove it from the menu, after `Y` | – | Back to the boot menu |
+| `ESC` | Back to the page list | | |
+
+**Add an entry…** opens the file picker: programs (`.MZF`, `.M12`), disk
+images (`.DSK`, `.MZQ`) and, in the list of volumes, the built-in programs
+`@basic`, `@explorer`, `@setup` and `@menu`. The entry is created at once,
+named after the file, on a free key (the first letter of the name, else the
+first free digit), and its page opens so you can change both.
+
+`CR` on an entry opens it:
+
+| Row | `CR` |
+|-----|------|
+| **Key** | Type the key: one letter or digit. `F`, `Q`, `C`, `M` and `S` belong to the built-in entries and a key used by another entry is refused ("B is taken: Basic"). The entry then moves to the end of the menu |
+| **Name** | Type the text the menu shows: up to 24 characters, no `\|` |
+| **Starts** | Pick another program or disk image |
+
+Limits, all shown on the page: the menu holds **13** entries of your own
+("4 of 13"; with 13 the add row says "The menu is full"), a name is at most
+24 characters, and name and path together at most 62 — a file deep in
+folders leaves less room for the name.
+
+Changes to entries are written to `mzpico.ini` at once **and the boot menu
+shows them at once**: press `ESC` twice and look. No restart is needed.
+
+Entries written by hand that the menu cannot use are shown with the reason
+under the list: more than 13 ("Not shown: the menu holds 13", dimmed), a
+built-in key ("Q is built in: use another"), a key another entry has, no
+target, a name of more than 24 characters ("Name over 24: it is cut"), or a
+line too long to edit here. An entry `key_s` takes the `S`
+key away from Settings ("Takes S: Settings is hidden"): this page never
+creates one, so Settings cannot be locked out by accident; give such an
+entry another key to get Settings back.
+
+**At power-on** is `[sramdisk] image`: what the ROM boots from the card at
+power-on and after RESET.
+
+| Value | Means |
+|-------|-------|
+| Boot menu | The default (`@menu`; the key is not in the file) |
+| File explorer | `@explorer`: straight into the [explorer](explorer.md); `F5` there leads to the menu |
+| a program | An `.MZF`/`.M12` on `sd:/` or `flash:/` starts instead of the menu |
+
+It takes effect after **Config → Restart the card** (or the next power-on).
+With a program there is **no boot menu and no way into Settings** on the
+MZ-800 any more — the page says "No boot menu after restart!". Press `DEL`
+on the row before restarting to undo it; afterwards remove the `image=` line
+of `[sramdisk]` on a PC.
+
 ## Config
 
 Which configuration file is used, and what to do with it:
@@ -172,6 +310,61 @@ If the screen freezes after *Restart the card*, press RESET: the card is up
 by then.
 
 ![Settings: the Config page](../resources/screenshots/settings-config.png)
+
+## RAM disks
+
+The card's two RAM disks in plain words: the **MZPico RAM disk** (`pico_rd`,
+every board; BASIC and the PicoRD builds of programs use it) and the **paged
+RAM disk** (`ramdisk`, MZ-1R18 style, Deluxe boards). In the page list it is
+`RAMdisks`.
+
+```
+RAM disks (after a restart)
+MZPico RAM disk    on
+  Size      64K
+  Storage   a file
+  Image     flash:/pico_rd.i
+  Read only no
+  Fits?     yes
+Paged RAM disk     off
+```
+
+`CR` enters the page; `CR` on a row changes it, `DEL` puts it back to the
+default. Everything here applies after **Config → Restart the card**.
+
+| Row | What it does |
+|-----|--------------|
+| **MZPico RAM disk** / **Paged RAM disk** | Switches the disk on or off. A disk that is not in `mzpico.ini` yet is added: the MZPico RAM disk as a 64K file on `flash:/` (as the default configuration has it), the paged disk as 64K in RAM — or in a file when RAM is short. A disk that is off keeps its rows (dimmed), so you can set it up before switching it on |
+| **Size** | `CR` steps through 64K, 128K, 256K, 512K, 1M — a disk in RAM has 64K and 128K only, and sizes that cannot fit are skipped. The paged disk works in 64K pages: 64K is the classic MZ-1R18, software that switches pages needs 128K or more |
+| **Storage** | Where the content lives: **RAM** (fast, empty after power-off), **a file** (kept; slower), or **image+RAM (cow)** — an image in the internal flash read at full speed, with the changes kept in RAM: the way to a large, fast disk ([COW RAM disk](ramdisk-cow.md)). `CR` takes the next one and fills in what it needs (the image `flash:/pico_rd.img` or `flash:/ramdisk.img`, a size), so nothing has to be typed |
+| **Image** | The file behind the disk: `CR` opens the [file picker](#the-file-picker) (`F2` types the name of a file that does not exist yet; the card creates it). Picking an image that exists sets the size to the image's. `DEL` = no image: the disk goes back to RAM. For image+RAM the file must be on `flash:/` |
+| **Read only** | Write protect: the MZ-800 cannot change the disk |
+| **Fits?** | Whether the card can hold this at the next start: **yes**, **maybe not**, or **no** with the reason. The two lines under the list give the numbers: `RAM: needs 74K, has 168K` and `flash:/ needs 448K, has 1.0M` |
+| **Advanced...** | *(image+RAM only)* The pool size in KB (RAM for changed blocks), learning (`auto`, `true`, `false`, `frozen`), "Learned after" and "Stop after" (starts), and **All its settings...** for the fine tuning, as on Options |
+
+**Fits?** matters because a device whose buffers do not fit in the Pico's
+RAM is **skipped** when the card starts — and a disk that only just fits can
+take the RAM a later device needs. So:
+
+- A change that surely does not fit is **refused**, with the numbers
+  ("Needs 128K of RAM, has 100K", "flash:/ needs 960K, has 600K").
+- Near the limit (within 8 KB of RAM, 16 KB of disk space) the change is
+  saved and you are told: "Saved, but it may not fit".
+- "RAM … has" is measured now: the free memory plus what the RAM disks hold
+  at the moment. It is right as long as the rest of the configuration stays
+  as it is — after switching other devices on, or mounting folders as
+  floppies, restart and look again.
+- On a Pico W a disk in RAM also leaves less room for programs started from
+  `cloud:/`. A file or image+RAM costs far less RAM than its size.
+- Only one disk can use image+RAM, and a new 1M image nearly fills the
+  1.1 MB of a 2 MB Pico's `flash:/`.
+
+Creating a large image file takes the card a while at the next start (once);
+an image+RAM image is created at once.
+
+The page shows the first `[pico_rd]` and the first `[ramdisk]` section; more
+of them, the I/O ports and every other key are on [Devices](#devices) and
+[Options](#options). Those two pages do not check the fit.
 
 ## Devices
 
@@ -201,7 +394,7 @@ section name and all the ports of the selected device.
 
 | Row | `CR` |
 |-----|------|
-| **Switched on** | Switches the device on or off (`enabled`). `[pico_mgr]` and `[sramdisk]` stay on: "Needed for the menu" |
+| **Switched on** | Switches the device on or off (`enabled`). `[pico_mgr]` and `[sramdisk]` stay on: "Needed for the menu". A RAM disk that is not in the file is added as the [RAM disks](#ram-disks) page adds it: the MZPico RAM disk as a 64K file on `flash:/`, with the same check that it fits |
 | **Base port** | Type the first I/O port (`0xB8`; `0x` = hex). `DEL` puts the default back. The beeper has fixed ports; a device with `read_ports`/`write_ports` lists is edited on Options |
 | **All its settings…** | The device's section as on the [Options](#options) page (images, write protection, …) |
 

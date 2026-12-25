@@ -3,9 +3,13 @@
 // runs it unchanged. The texts and layouts are the ones the Z80 setup
 // program composed itself up to v0.7.0 - the pages must look the same.
 #include "setup_form.hpp"
+#include "setup_form_int.hpp"
 #include "ini_catalog.hpp"
 #include "setup_picker.hpp"
 #include "dev_ports.hpp"
+#include "setup_page_drives.hpp"
+#include "setup_page_ramdisks.hpp"
+#include "setup_page_menu.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +19,6 @@
 
 namespace form {
 
-static constexpr unsigned PAGE_W = 28;     // the page panel, in characters
 static constexpr unsigned L_ROWS = 14;     // rows of a list page
 static constexpr unsigned MAX_SECS = 24;   // sections a list shows
 static constexpr unsigned MAX_KEYS = 28;   // keys of one section
@@ -134,13 +137,13 @@ static void sections(const char* ini, std::vector<Sec>& out) {
 
 // -------------------- small text helpers --------------------
 
-static void put(char* d, const char* s, size_t n) {   // d holds n + 1
+void put(char* d, const char* s, size_t n) {   // d holds n + 1
     strncpy(d, s, n);
     d[n] = 0;
 }
 
 // "name" padded to w (cut to w - 1: a gap always separates it), then t
-static void two_col(char* o, const char* a, unsigned w, const char* t) {
+void two_col(char* o, const char* a, unsigned w, const char* t) {
     unsigned i = 0;
     while (*a && i + 1 < w) o[i++] = *a++;
     while (i < w) o[i++] = ' ';
@@ -148,9 +151,9 @@ static void two_col(char* o, const char* a, unsigned w, const char* t) {
     o[PAGE_W] = 0;
 }
 
-static Field g_field;     // the row being composed (one context: core 1)
+static Field g_field;     // the row being composed, of every page (one context: core 1)
 
-static Field& blank(uint8_t widget) {
+Field& blank(uint8_t widget) {
     memset(&g_field, 0, sizeof(g_field));
     g_field.widget = widget;
     return g_field;
@@ -190,7 +193,7 @@ static bool parse_num(const char* s, uint32_t& out) {
 }
 
 // iniparser_getboolean: only the first character counts; 2 = neither
-static int bool_of(const char* v) {
+int bool_of(const char* v) {
     const char c = v[0];
     if (c == 'y' || c == 'Y' || c == '1' || c == 't' || c == 'T') return 1;
     if (c == 'n' || c == 'N' || c == '0' || c == 'f' || c == 'F') return 0;
@@ -469,6 +472,14 @@ static void ports_text(const DevPorts& p, char* o, size_t n) {
         at += strlen(r);
         v = e;
     }
+}
+
+// The switch-on rule for the pages in files of their own (setup_page_*.cpp)
+bool dev_on_clash(const char* ini, const char* sec, char* msg) {
+    Clash k;
+    if (!clash(ini, sec, nullptr, k)) return false;
+    clash_text(k, false, msg);
+    return true;
 }
 
 static const char* board_needed(const Dev&) { return "Needs the Deluxe board"; }   // the only filter a device has
@@ -753,7 +764,11 @@ bool needs_card(const char* page) {
     return !strcmp(page, "card");
 }
 
-bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
+// The pages in files of their own are called from the small build() and
+// plan() below, not from under the frames of these two: core 1 has ~2 KB
+// of stack, and such a page may call FatFS (setup_page_ramdisks.cpp) or is
+// followed by a mount (setup_page_drives.cpp)
+__attribute__((noinline)) static bool build_here(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     memset(&h, 0, sizeof(h));
     if (page[0] == '=' && page[1]) return build_section(c, page + 1, h, sink, user);
     if (!strcmp(page, "ini")) { build_ini(c, true, h, sink, user); return true; }
@@ -778,7 +793,10 @@ unsigned pages(uint8_t* out, unsigned max) {
         { K_CARD, "Card", 0 },
         { K_WIFI, "WiFi", 2 },
         { K_SOUND, "Sound", 1 },
+        { K_FORM, "Drives", 0 },        // floppy drives and the Quick Disk: setup_page_drives.cpp
+        { K_FORM, rdpage::PAGE, 0 },    // the RAM disks, in plain words (setup_page_ramdisks.cpp)
         { K_CLOCK, "Clock", 0 },
+        { K_FORM, menu_page::LIST, 0 }, // the boot menu's entries, what starts at power-on
         { K_CONFIG, "Config", 0 },      // holds "Restart the card"
         { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports
         { K_OPTIONS, "Options", 0 },    // last: the every-key editor
@@ -817,7 +835,7 @@ uint8_t find_row(const Ctx& c, const char* page, const char* key) {
     return (uint8_t)w.at;
 }
 
-static void refuse(Plan& p, const char* msg) {
+void refuse(Plan& p, const char* msg) {
     p.code = 1;
     put(p.msg, msg, 28);
 }
@@ -905,7 +923,7 @@ static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char*
     return true;
 }
 
-bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
+__attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (!strcmp(page, "types")) return act == ACT_SET && plan_type(c, key, p);
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return plan_device(c, page, act, key, value, p);
 #ifdef USE_PICO_W
@@ -974,6 +992,29 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
     p.find_page = page;
     p.find_key = key;
     return true;
+}
+
+bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
+    const bool rd = rdpage::is_page(page), drv = !rd && drives::is_page(page), menu = !rd && !drv && menu_page::is_page(page);
+    if (rd || drv || menu) memset(&h, 0, sizeof(h));
+    if (rd) return rdpage::build(c, page, h, sink, user);
+    if (drv) return drives::build(c, page, h, sink, user);
+    if (menu) return menu_page::build(c, page, h, sink, user);
+    return build_here(c, page, h, sink, user);
+}
+
+bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
+    if (rdpage::is_page(page)) return rdpage::plan(c, page, act, sec, key, value, p);
+    // Devices -> "Switched on" for a RAM disk that is not in the file: the
+    // RAM disks page creates it (its default storage, its fit check). From
+    // here, not from plan_device under plan_here's frame: it calls FatFS
+    if (!strncmp(page, DEV_PAGE, 4) && !strcasecmp(key, "enabled") && (act == ACT_NEXT || act == ACT_DEFAULT) && rdpage::plan_new(c, act, page + 4, p)) {
+        if (!p.code) { p.find_page = page; p.find_key = "enabled"; }
+        return true;
+    }
+    if (drives::is_page(page)) return drives::plan(c, page, act, key, value, p);
+    if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
+    return plan_here(c, page, act, sec, key, value, p);
 }
 
 // -------------------- records --------------------

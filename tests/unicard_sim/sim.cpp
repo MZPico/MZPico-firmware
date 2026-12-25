@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <sys/stat.h>
 
+namespace rdpage { extern uint32_t rd_sim_ram_free; }   // setup_page_ramdisks_env.cpp: the heap the RAM disks page sees
+
 FDCDevice* fdc = nullptr; QDDevice* qd = nullptr;
 DEV_ENTRY devices[MAX_DEVICES]; uint8_t device_count = 0;
 std::vector<std::pair<std::string, SectionConfig>> picoConfig;
@@ -363,7 +365,7 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
       auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
       auto pg = rows("", 10);
-      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Clock/5 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
+      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Drives/6 RAMdisks/6 Clock/5 Menu/6 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
       writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[fdc]\r\nimage_disk1 = sd:/a.dsk ; note\r\nFS_DISK1=cpm\r\nmy_key=7\r\n[qd]\r\nenabled=false\r\n[pico_mgr]\r\n[foo2]\r\nx=1\r\n");
       auto il = rows("ini");
       CHECK(il.size() == 7 && il[0][0] == form::VERSION && (il[0][1] & form::PF_LIST) && il[0][2] == 6 && str(il[0], 4) == "Sections of mzpico.ini:", "FORM ini: header, 5 sections + add (%zu)", il.size());
@@ -436,7 +438,7 @@ int main() {
         form(3, form::ACT_DEFAULT, "dev=qd", "qd", "base_port"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp() == before, "FORM dev: DEL puts the port back (row %d)", r.size() ? r[1] : -1); } }
       form(3, form::ACT_SET, "dev=fdc", "fdc", "base_port", "0xb8"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("[fdc]\r\nbase_port=0xB8\r\n") != std::string::npos, "FORM dev: a free port is written (row %d)", r.size() ? r[1] : -1); }
       { auto l = rows("Devices"); CHECK(l.size() == 9 && str(l[3], 4) == "Floppy drives      on  0xB8", "FORM Devices shows the new port"); }
-      form(3, form::ACT_NEXT, "dev=pico_rd", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("[pico_rd]\r\nenabled=true\r\n") != std::string::npos, "FORM dev: an absent device is added"); }
+      form(3, form::ACT_NEXT, "dev=pico_rd", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("[pico_rd]\r\nenabled=true\r\nimage=flash:/pico_rd.img\r\nsize=64K\r\n") != std::string::npos, "FORM dev: an absent RAM disk is added as the RAM disks page adds it:\n%s", slurp().c_str()); }
       { auto l = rows("Devices"); CHECK(l.size() == 9 && str(l[6], 4) == "MZPico RAM disk    on  0x45" && str(l[7], 4) == "Paged RAM disk     (Deluxe)", "FORM Devices: the added device is a section now"); }
       // the Options editor writes the same change and says what is wrong with it
       form(3, form::ACT_SET, "=pico_rd", "pico_rd", "base_port", "0x4F"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, but pico_mgr uses 50" && slurp().find("base_port=0x4F\r\n") != std::string::npos, "FORM =section: a clash is a warning ('%s')", r.size() ? str(r, 2).c_str() : ""); }
@@ -557,6 +559,228 @@ int main() {
       cmd(uc::cmdCLOSE);
     }
 
+    // --- 12j. FORM: the RAM disks page (setup_page_ramdisks.hpp, issue #30). The rules
+    // per board class: forms_ramdisks.cpp; here the writes of several keys through
+    // SET, and the page's view of the card's files (f_stat, f_getfree: 2000 KB free)
+    {
+      auto form = [&](uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
+        cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
+      };
+      auto rows = [&](const char* page) {
+        std::vector<std::string> recs;
+        form(1, 0, page);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(33); for (int i = 0; i < 33; i++) r[i] = rd();
+          recs.push_back(std::string((const char*)r.data() + 4));
+        }
+        return recs;
+      };
+      auto out = [&](int n) { std::vector<uint8_t> r(n); uint8_t s[4]; st4(s); if (s[0] & 0x80) { r.clear(); return r; } for (int i = 0; i < n; i++) r[i] = rd(); return r; };
+      auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
+      auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+      rdpage::rd_sim_ram_free = 150 * 1024;
+      writefile(fl + "/pico_rd.img", std::string(65536, '\0'));
+      writefile(fl + "/POP800RD.IMG", std::string(524288, '\0'));
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=65536\r\n[pico_mgr]\r\n");
+      auto pg = rows("RAMdisks");
+      CHECK(pg.size() == 8 && pg[0] == "RAM disks (after a restart)" && pg[1] == "MZPico RAM disk    on" && pg[2] == "  Size      64K" && pg[3] == "  Storage   a file"
+            && pg[4] == "  Image     flash:/pico_rd.i" && pg[5] == "  Read only no" && pg[6] == "  Fits?     yes" && pg[7] == "Paged RAM disk     (Deluxe)", "FORM RAMdisks rows (%zu)", pg.size());
+      form(2, 5, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_INFO && str(f, 8) == "pico_rd" && str(f, 136) == "RAM: needs 1K, has 150K" && str(f, 165) == "flash:/ the image is there", "FORM field: the fit row ('%s')", f.size() ? str(f, 136).c_str() : ""); }
+      form(2, 3, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_FILE && f[3] == 0 && str(f, 40) == "image" && str(f, 72) == "flash:/pico_rd.img", "FORM field: the image row, any file"); }
+      // the picker's answer: an image that is there brings its size - two keys in one SET
+      form(3, form::ACT_SET, "RAMdisks", "pico_rd", "image", "flash:/POP800RD.IMG");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 3 && str(r, 2) == "Saved: size is the image's"
+            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nimage=flash:/POP800RD.IMG\r\nsize=512K\r\n[pico_mgr]\r\n", "FORM RAMdisks: image + size ('%s')", slurp().c_str()); }
+      // a file -> image+RAM: mode=cow; the Advanced link appears
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: restart on Config" && slurp().find("size=512K\r\nmode=cow\r\n[pico_mgr]") != std::string::npos, "FORM RAMdisks: to cow ('%s')", slurp().c_str()); }
+      { auto l = rows("RAMdisks"); CHECK(l.size() == 9 && l[3] == "  Storage   image+RAM (cow)" && l[7] == "  Advanced...", "FORM RAMdisks: the cow rows (%zu)", l.size()); }
+      form(2, 6, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_LINK && str(f, 40) == "rdadv=pico_rd", "FORM field: the Advanced link"); }
+      { auto a = rows("rdadv=pico_rd"); CHECK(a.size() == 7 && a[0] == "[pico_rd] image+RAM (cow)" && a[1] == "Pool, KB       72" && a[5] == "Fits in RAM?   yes", "FORM rdadv rows (%zu)", a.size()); }
+      form(3, form::ACT_SET, "rdadv=pico_rd", "pico_rd", "cow_pool", "100"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && slurp().find("cow_pool=100\r\n") != std::string::npos, "FORM rdadv: the pool"); }
+      form(3, form::ACT_SET, "rdadv=pico_rd", "pico_rd", "cow_pool", "250"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needs 255K of RAM, has 150K" && slurp().find("cow_pool=100\r\n") != std::string::npos, "FORM rdadv: a pool the RAM cannot hold ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+      form(3, form::ACT_NEXT, "rdadv=pico_rd", "pico_rd", "learn"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("learn=true\r\n") != std::string::npos, "FORM rdadv: learn"); }
+      // image+RAM -> RAM: image, mode and the size only flash could hold - three keys
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: 64K is what RAM holds"
+            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nsize=64K\r\ncow_pool=100\r\nlearn=true\r\n[pico_mgr]\r\n", "FORM RAMdisks: to RAM ('%s')", slurp().c_str()); }
+      // RAM -> a file: the default image, which is there
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("image=flash:/pico_rd.img\r\n") != std::string::npos, "FORM RAMdisks: to a file"); }
+      // sizes: 1M is 960K more than the 64K file, the stub's volume has 2000K
+      form(3, form::ACT_SET, "RAMdisks", "pico_rd", "size", "1M"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("size=1M\r\n") != std::string::npos, "FORM RAMdisks: 1M"); }
+      form(2, 5, "RAMdisks"); { auto f = out(194); CHECK(f.size() && str(f, 165) == "flash:/ needs 960K, has 1.9M", "FORM field: the volume line ('%s')", f.size() ? str(f, 165).c_str() : ""); }
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "size"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("size=64K\r\n") != std::string::npos, "FORM RAMdisks: the round of sizes"); }
+      // off and on; a disk that is not in the file comes with the default ini's keys
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && slurp().find("enabled=false\r\n") != std::string::npos, "FORM RAMdisks: off"); }
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("enabled") == std::string::npos, "FORM RAMdisks: on, the key goes"); }
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_mgr]\r\n");
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp() == "[sramdisk]\r\n[pico_mgr]\r\n[pico_rd]\r\nenabled=true\r\nimage=flash:/pico_rd.img\r\n", "FORM RAMdisks: added ('%s')", slurp().c_str()); }
+      // refusals write nothing
+      { rdpage::rd_sim_ram_free = 40 * 1024;
+        const std::string before = slurp();
+        form(3, form::ACT_DEFAULT, "RAMdisks", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needs 64K of RAM, has 40K" && slurp() == before, "FORM RAMdisks: RAM that is not there ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+        form(3, form::ACT_SET, "RAMdisks", "pico_rd", "image", "cloud:/x.img"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && slurp() == before, "FORM RAMdisks: no such volume ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+        form(3, form::ACT_NEXT, "RAMdisks", "ramdisk", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM && slurp() == before, "FORM RAMdisks: no paged disk on Frugal"); }
+        form(3, form::ACT_NEXT, "RAMdisks", "fdc", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM RAMdisks: another device's section"); } }
+      form(1, 0, "rdadv=fdc"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM rdadv= of another device"); }
+      rdpage::rd_sim_ram_free = 0;
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
+      cmd(uc::cmdCLOSE);
+    }
+
+    // --- 12l. FORM pages "Menu" / "menu=<key>": the boot menu's entries (setup_page_menu.hpp, issue #29)
+    {
+      auto form = [&](uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
+        cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
+      };
+      auto rows = [&](const char* page) {
+        std::vector<std::vector<uint8_t>> recs;
+        form(1, 0, page);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(33); for (int i = 0; i < 33; i++) r[i] = rd(); recs.push_back(r);
+        }
+        return recs;
+      };
+      auto out = [&](int n) { std::vector<uint8_t> r(n); uint8_t s[4]; st4(s); if (s[0] & 0x80) { r.clear(); return r; } for (int i = 0; i < n; i++) r[i] = rd(); return r; };
+      auto str = [](const std::vector<uint8_t>& r, int off) { return r.empty() ? std::string("(error)") : std::string((const char*)r.data() + off); };
+      auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+      auto has = [&](const std::string& t) { return slurp().find(t) != std::string::npos; };
+      // what the menu program gets: GETCONFIG menu, "key=value " per record, in order
+      auto ram = [&]() { std::string l; cmd(uc::cmdX_GETCONFIG); wstr("menu"); while (st() & 0x04) { char rec[80]; for (int i = 0; i < 80; i++) rec[i] = (char)rd(); l += std::string(rec) + "=" + std::string(rec + 16) + " "; } return l; };
+      auto set = [&](const char* page, uint8_t act, const char* key, const char* val = "") { form(3, act, page, "", key, val); return out(63); };
+      auto field = [&](const char* page, uint8_t n) { form(2, n, page); return out(194); };
+      // the default ini's [menu], as boot loads it
+      const std::string head = "; c\r\n[menu]\r\nkey_b=Basic|@basic\r\nkey_e=Explorer|@explorer\r\n;key_1=My game|sd:/games/game.mzf\r\n\r\n[sramdisk]\r\n;image=sd:/program.mzf\r\n\r\n[pico_mgr]\r\n";
+      auto fresh = [&](const std::string& ini) {
+        writefile(root + "/mzpico.ini", ini);
+        picoConfig.clear();
+        picoConfig.emplace_back("menu", SectionConfig{{"key_b", "Basic|@basic"}, {"key_e", "Explorer|@explorer"}});
+      };
+      fresh(head);
+      auto l = rows("Menu");
+      CHECK(l.size() == 5 && (l[0][1] & form::PF_LIST) && str(l[0], 4) == "Key and name          Starts", "Menu: header + 2 entries + add + power-on (%zu)", l.size());
+      CHECK(l.size() == 5 && str(l[1], 4) == "B Basic               @basic" && l[1][0] == form::W_LINK && (l[1][1] & form::F_SET) && !(l[1][1] & form::F_DIM)
+            && str(l[2], 4) == "E Explorer         @explorer" && str(l[3], 4) == " Add an entry...    2 of 13" && l[3][0] == form::W_FILE
+            && str(l[4], 4) == "At power-on  Boot menu" && l[4][0] == form::W_FILE && (l[4][1] & form::F_DIM), "Menu rows: '%s' '%s' '%s' '%s'", str(l[1], 4).c_str(), str(l[2], 4).c_str(), str(l[3], 4).c_str(), str(l[4], 4).c_str());
+      { auto f = field("Menu", 0); CHECK(str(f, 40) == "menu=key_b" && str(f, 8) == "key_b" && str(f, 72) == "Remove B from the menu? Y/N" && str(f, 136) == "-> @basic" && str(f, 165) == "CR: change   DEL: remove", "Menu field: an entry ('%s' '%s')", str(f, 72).c_str(), str(f, 136).c_str()); }
+      { auto f = field("Menu", 2); CHECK(f.size() && f[0] == form::W_FILE && f[3] == pick::A_RUN && str(f, 40) == "+" && str(f, 72).empty() && !(f[1] & form::F_LOCK), "Menu field: add = the picker, class run"); }
+      { auto f = field("Menu", 3); CHECK(f.size() && f[3] == pick::A_MZF && str(f, 40) == "power" && str(f, 8) == "sramdisk" && str(f, 72) == "@menu" && str(f, 136) == "= @menu" && str(f, 165) == "Applies after a restart", "Menu field: power-on"); }
+      // add: a free key (F of "flappy" is built in: the first free digit), named after the file; the menu's copy follows
+      { auto r = set("Menu", form::ACT_SET, "+", "sd:/games/flappy.mzf");
+        CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Added on key 1" && str(r, 31) == "menu=key_1", "Menu add: '%s' '%s' row %d", str(r, 2).c_str(), str(r, 31).c_str(), r.size() ? r[1] : -1);
+        CHECK(has("key_e=Explorer|@explorer\r\n;key_1=My game|sd:/games/game.mzf\r\nkey_1=flappy|sd:/games/flappy.mzf\r\n\r\n[sramdisk]"), "Menu add: the ini '%s'", slurp().c_str());
+        CHECK(ram() == "key_b=Basic|@basic key_e=Explorer|@explorer key_1=flappy|sd:/games/flappy.mzf ", "Menu add: the menu's copy '%s'", ram().c_str()); }
+      { auto r = set("Menu", form::ACT_SET, "+", "@setup"); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Added on key 2" && has("key_2=Settings|@setup\r\n"), "Menu add: @setup is not put on S ('%s')", str(r, 2).c_str()); }
+      { auto r = set("Menu", form::ACT_SET, "+", "sd:/disks/Zork I.DSK"); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Added on key Z" && str(r, 31) == "menu=key_z" && has("key_z=Zork I|sd:/disks/Zork I.DSK\r\n"), "Menu add: the name's first letter ('%s')", str(r, 2).c_str()); }
+      { const std::string before = slurp();
+        auto r = set("Menu", form::ACT_SET, "+", "sd:/note.txt"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Not MZF, M12, DSK or MZQ", "Menu add: not launchable");
+        r = set("Menu", form::ACT_SET, "+", "@nosuch"); CHECK(r.size() && r[0] == 1, "Menu add: an unknown @ program");
+        r = set("Menu", form::ACT_SET, "+", ("sd:/" + std::string(54, 'p') + ".mzf").c_str()); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Path too long for the menu", "Menu add: no room for a name");
+        CHECK(slurp() == before, "Menu add: refusals write nothing"); }
+      { auto r = set("Menu", form::ACT_SET, "+", ("sd:/" + std::string(40, 'q') + ".mzf").c_str()); CHECK(r.size() && r[0] == 0 && has("key_q") == false && has("key_3=" + std::string(14, 'q') + "|sd:/"), "Menu add: the name is cut to what the value holds ('%s')", str(r, 2).c_str());
+        set("Menu", form::ACT_DEFAULT, "menu=key_3"); }
+      l = rows("Menu");
+      CHECK(l.size() == 8 && str(l[3], 4) == "1 flappy          flappy.mzf" && str(l[4], 4) == "2 Settings            @setup" && str(l[5], 4) == "Z Zork I          Zork I.DSK" && str(l[6], 4) == " Add an entry...    5 of 13", "Menu rows after adds: '%s' '%s' '%s'", str(l[3], 4).c_str(), str(l[5], 4).c_str(), str(l[6], 4).c_str());
+      // one entry
+      auto e = rows("menu=key_1");
+      CHECK(e.size() == 4 && str(e[0], 4) == "Menu entry 1" && str(e[1], 4) == "Key     1" && e[1][0] == form::W_TEXT && str(e[2], 4) == "Name    flappy" && str(e[3], 4) == "Starts  sd:/games/flappy.mzf" && e[3][0] == form::W_FILE, "menu=key_1 rows (%zu)", e.size());
+      { auto f = field("menu=key_1", 1); CHECK(str(f, 40) == "Name" && str(f, 72) == "flappy" && str(f, 136) == "6 of 24 characters", "entry field: name"); }
+      { auto f = field("menu=key_1", 2); CHECK(f.size() && f[3] == pick::A_RUN && str(f, 40) == "Starts" && str(f, 72) == "sd:/games/flappy.mzf", "entry field: target"); }
+      // awkward characters go through the ini's quoting and come back
+      { auto r = set("menu=key_1", form::ACT_SET, "Name", "A;b #1 \"q\" 'x' \\");
+        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Saved: the menu shows it", "entry name: awkward characters ('%s')", str(r, 2).c_str());
+        CHECK(has("key_1=\"A;b #1 \\\"q\\\" 'x' \\\\|sd:/games/flappy.mzf\"\r\n"), "entry name: quoted in the ini '%s'", slurp().c_str());
+        auto f = field("menu=key_1", 1); CHECK(str(f, 72) == "A;b #1 \"q\" 'x' \\", "entry name: read back '%s'", str(f, 72).c_str());
+        CHECK(ram().find("key_1=A;b #1 \"q\" 'x' \\|sd:/games/flappy.mzf ") != std::string::npos, "entry name: the menu's copy is unquoted '%s'", ram().c_str()); }
+      { auto r = set("menu=key_1", form::ACT_SET, "Name", "  Flappy Bird  "); CHECK(r.size() && r[0] == 0 && has("key_1=Flappy Bird|sd:/games/flappy.mzf\r\n"), "entry name: blanks trimmed"); }
+      { const std::string before = slurp();
+        auto r = set("menu=key_1", form::ACT_SET, "Name", "a|b"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "No vertical bar in a name", "entry name: no bar");
+        r = set("menu=key_1", form::ACT_SET, "Name", ""); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It needs a name", "entry name: not empty");
+        r = set("menu=key_1", form::ACT_SET, "Name", std::string(25, 'n').c_str()); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Too long: 24 characters fit", "entry name: 24 at most ('%s')", str(r, 2).c_str());
+        r = set("menu=key_1", form::ACT_SET, "Key", "f"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "F Q C M S are built-in keys", "entry key: F is built in");
+        r = set("menu=key_1", form::ACT_SET, "Key", "S"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "F Q C M S are built-in keys", "entry key: S would hide Settings");
+        r = set("menu=key_1", form::ACT_SET, "Key", "b"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "B is taken: Basic", "entry key: a duplicate ('%s')", str(r, 2).c_str());
+        r = set("menu=key_1", form::ACT_SET, "Key", "ab"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "One key: A-Z or 0-9", "entry key: one character");
+        r = set("menu=key_1", form::ACT_SET, "Key", "+"); CHECK(r.size() && r[0] == 1, "entry key: letters and digits");
+        r = set("menu=key_1", form::ACT_SET, "Starts", "sd:/a.txt"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Not MZF, M12, DSK or MZQ", "entry target: launchable only");
+        r = set("menu=key_1", form::ACT_SET, "Starts", ""); CHECK(r.size() && r[0] == 1 && str(r, 2) == "An entry needs a target", "entry target: not empty");
+        r = set("menu=key_1", form::ACT_SET, "Starts", ("sd:/" + std::string(50, 'p') + ".mzq").c_str()); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Path too long: shorten name", "entry target: name|target must fit");
+        r = set("menu=key_1", form::ACT_SET, "Key", "1"); CHECK(r.size() && r[0] == 0 && str(r, 2).empty(), "entry key: unchanged");
+        CHECK(slurp() == before, "entry: refusals write nothing");
+        form(3, form::ACT_NEXT, "menu=key_1", "", "Name"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "entry: only SET"); }
+        form(3, form::ACT_SET, "menu=key_1", "", "other", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "entry: its three rows only"); } }
+      { auto r = set("menu=key_1", form::ACT_SET, "Starts", "sd:/games/bird.m12"); CHECK(r.size() && r[0] == 0 && r[1] == 2 && has("key_1=Flappy Bird|sd:/games/bird.m12\r\n"), "entry target: written (row %d)", r.size() ? r[1] : -1); }
+      // a new key: the entry is written under it, the old line goes; the old page is empty (the Z80 returns to the list)
+      { auto r = set("menu=key_1", form::ACT_SET, "Key", "x");
+        CHECK(r.size() && r[0] == 0 && r[1] == 0xFF && str(r, 2) == "Saved: it is on key X now" && has("key_x=Flappy Bird|sd:/games/bird.m12\r\n") && !has("\r\nkey_1="), "entry key: changed ('%s') '%s'", str(r, 2).c_str(), slurp().c_str());
+        CHECK(ram() == "key_b=Basic|@basic key_e=Explorer|@explorer key_2=Settings|@setup key_z=Zork I|sd:/disks/Zork I.DSK key_x=Flappy Bird|sd:/games/bird.m12 ", "entry key: the menu's copy '%s'", ram().c_str());
+        auto gone = rows("menu=key_1"); CHECK(gone.size() == 1 && gone[0][2] == 0, "entry key: the old page is empty (%zu)", gone.size());
+        auto now = rows("menu=key_x"); CHECK(now.size() == 4 && str(now[0], 4) == "Menu entry X", "entry key: the new page"); }
+      // remove (the Z80 asks first: the row's edit text)
+      { auto r = set("Menu", form::ACT_DEFAULT, "menu=key_2"); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Removed from the menu" && !has("key_2=") && ram().find("key_2") == std::string::npos, "Menu remove (row %d) '%s'", r.size() ? r[1] : -1, ram().c_str());
+        r = set("Menu", form::ACT_DEFAULT, "menu=key_2"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is gone already", "Menu remove: twice");
+        form(3, form::ACT_SET, "Menu", "", "menu=key_b", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "Menu: an entry row takes DEL only"); } }
+      // 13 entries fit the menu (18 items: F Q C M, 13, Settings)
+      { for (int i = 0; i < 9; i++) { auto r = set("Menu", form::ACT_SET, "+", "@basic"); CHECK(r.size() && r[0] == 0, "Menu add %d of the fill", i); }
+        l = rows("Menu");
+        CHECK(l.size() == 16 && str(l[14], 4) == " Add an entry...    13 of 13" && (l[14][1] & form::F_LOCK), "Menu full: 13 entries, add locked (%zu) '%s'", l.size(), l.size() > 14 ? str(l[14], 4).c_str() : "");
+        { auto f = field("Menu", 13); CHECK(str(f, 72) == "The menu is full: 13 entries", "Menu full: the lock text"); }
+        const std::string before = slurp();
+        auto r = set("Menu", form::ACT_SET, "+", "@basic"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "The menu is full: 13 entries" && slurp() == before, "Menu full: add refused");
+        { std::string keys; for (size_t i = 1; i < 14 && i < l.size(); i++) keys += (char)l[i][4]; CHECK(keys == "BEZX123456789", "Menu fill: the keys in order '%s'", keys.c_str()); } }
+      // hand-edited files: S, a built-in key, a 14th entry, no target, a twin, a long value
+      fresh("[Menu]\r\nKEY_S=Mine|@basic\r\nkey_q=Quick|sd:/q.mzq\r\nkey_n=Nothing\r\nkey_d=One|@basic\r\nkey_dd=Two|@basic\r\nkey_l=" + std::string(70, 'v') + "|@basic\r\nother=1\r\n");
+      l = rows("Menu");
+      CHECK(l.size() == 9 && str(l[1], 4) == "S Mine                @basic" && str(l[3], 4) == "N Nothing" && (l[3][1] & form::F_DIM) && (l[6][1] & form::F_LOCK), "Menu: a hand-edited section (%zu)", l.size());
+      CHECK(l.size() == 9 && str(l[7], 4) == " Add an entry...    4 of 13", "Menu: only what the menu program takes is counted '%s'", l.size() == 9 ? str(l[7], 4).c_str() : "");
+      fresh("[menu]\r\nkey_a=A name of thirty characters ..|@basic\r\n");
+      { auto f = field("Menu", 0); CHECK(str(f, 165) == "Name over 24: it is cut", "Menu: a name the menu cuts ('%s')", str(f, 165).c_str());
+        auto r = set("menu=key_a", form::ACT_SET, "Starts", "@explorer"); CHECK(r.size() && r[0] == 0, "entry: a long name does not block other rows"); }
+      fresh("[Menu]\r\nKEY_S=Mine|@basic\r\nkey_q=Quick|sd:/q.mzq\r\nkey_n=Nothing\r\nkey_d=One|@basic\r\nkey_dd=Two|@basic\r\nkey_l=" + std::string(70, 'v') + "|@basic\r\nother=1\r\n");
+      { auto f = field("Menu", 0); CHECK(str(f, 165) == "Takes S: Settings is hidden" && str(f, 40) == "menu=key_s", "Menu: key_s says what it does ('%s')", str(f, 165).c_str());
+        f = field("Menu", 1); CHECK(str(f, 165) == "Q is built in: use another", "Menu: a built-in key ('%s')", str(f, 165).c_str());
+        f = field("Menu", 2); CHECK(str(f, 136) == "Starts nothing: no target", "Menu: an entry without a target");
+        f = field("Menu", 4); CHECK(str(f, 165) == "Its key is taken: change it" && str(f, 40) == "menu=key_dd", "Menu: a second entry on a key ('%s')", str(f, 165).c_str());
+        f = field("Menu", 5); CHECK(str(f, 72) == "Too long: edit it on a PC", "Menu: a long value is locked"); }
+      { auto r = set("menu=key_l", form::ACT_SET, "Name", "x"); CHECK(r.size() && r[0] == 1 && has(std::string(70, 'v')), "entry: a locked one is not written");
+        r = set("menu=key_s", form::ACT_SET, "Name", "Still mine"); CHECK(r.size() && r[0] == 0 && has("KEY_S") == false && has("key_s=Still mine|@basic\r\n"), "entry: an existing key_s can be edited '%s'", slurp().c_str());
+        r = set("menu=key_n", form::ACT_SET, "Starts", "@explorer"); CHECK(r.size() && r[0] == 0 && has("key_n=Nothing|@explorer\r\n"), "entry: a target for one that had none");
+        r = set("menu=key_dd", form::ACT_SET, "Key", "d"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "D is taken: One", "entry: the twin cannot take the key");
+        r = set("menu=key_dd", form::ACT_SET, "Key", "7"); CHECK(r.size() && r[0] == 0 && has("key_7=Two|@basic\r\n") && !has("key_dd"), "entry: the twin moves to a key of its own");
+        r = set("menu=key_s", form::ACT_SET, "Key", "t"); CHECK(r.size() && r[0] == 0 && has("key_t=Still mine|@basic\r\n") && !has("key_s"), "entry: S is given back"); }
+      { std::string ini = "[menu]\r\n"; for (int i = 0; i < 15; i++) ini += std::string("key_") + (char)('a' + i) + "=N|@basic\r\n";
+        fresh(ini); l = rows("Menu");
+        CHECK(l.size() == 18 && !(l[13][1] & form::F_DIM) && (l[14][1] & form::F_DIM) && (l[16][1] & form::F_LOCK), "Menu: entries past the 13th are dim");
+        auto f = field("Menu", 13); CHECK(str(f, 165) == "Not shown: the menu holds 13", "Menu: why ('%s')", str(f, 165).c_str());
+        f = field("Menu", 16); CHECK(f.size() && (f[1] & form::F_LOCK) && str(f, 72) == "No SRAM card: see Devices", "Menu: power-on without an sramdisk section"); 
+        auto r = set("Menu", form::ACT_SET, "power", "sd:/a.mzf"); CHECK(r.size() && r[0] == 1 && !has("sramdisk"), "Menu: and it is not created here"); }
+      // a file without [menu]: the first entry creates it
+      fresh("[sramdisk]\r\nimage = @menu\r\n[pico_mgr]\r\n"); picoConfig.clear();
+      l = rows("Menu"); CHECK(l.size() == 3 && str(l[1], 4) == " Add an entry...    0 of 13" && (l[2][1] & form::F_SET), "Menu: no entries (%zu)", l.size());
+      { auto r = set("Menu", form::ACT_SET, "+", "@explorer"); CHECK(r.size() && r[0] == 0 && r[1] == 0 && str(r, 2) == "Added on key E" && has("[menu]\r\nkey_e=Explorer|@explorer\r\n") && ram() == "key_e=Explorer|@explorer ", "Menu: the first entry '%s'", slurp().c_str()); }
+      // what starts at power-on: [sramdisk] image
+      { auto r = set("Menu", form::ACT_SET, "power", "sd:/games/a.mzf");
+        CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "No boot menu after restart!" && has("[sramdisk]\r\nimage=sd:/games/a.mzf\r\n"), "power-on: a program ('%s' row %d)", str(r, 2).c_str(), r.size() ? r[1] : -1);
+        l = rows("Menu"); CHECK(l.size() == 4 && str(l[3], 4) == "At power-on  a.mzf" && (l[3][1] & form::F_SET), "power-on: the row '%s'", str(l[3], 4).c_str());
+        auto f = field("Menu", 2); CHECK(str(f, 72) == "sd:/games/a.mzf" && str(f, 136) == "= sd:/games/a.mzf" && str(f, 165) == "No boot menu then! DEL: menu", "power-on: the field");
+        r = set("Menu", form::ACT_SET, "power", "sd:/a.dsk"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Pick an MZF or M12 program" && has("image=sd:/games/a.mzf"), "power-on: programs only");
+        r = set("Menu", form::ACT_SET, "power", "@basic"); CHECK(r.size() && r[0] == 1, "power-on: @menu and @explorer only");
+        r = set("Menu", form::ACT_SET, "power", "@explorer"); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved: restart on Config" && has("image=@explorer\r\n"), "power-on: the explorer");
+        l = rows("Menu"); CHECK(l.size() == 4 && str(l[3], 4) == "At power-on  File explorer", "power-on: its label");
+        r = set("Menu", form::ACT_SET, "power", "@menu"); CHECK(r.size() && r[0] == 0 && has("[sramdisk]\r\n[pico_mgr]"), "power-on: @menu is the default, the key goes '%s'", slurp().c_str());
+        set("Menu", form::ACT_SET, "power", "sd:/b.M12");
+        r = set("Menu", form::ACT_DEFAULT, "power"); CHECK(r.size() && r[0] == 0 && has("[sramdisk]\r\n[pico_mgr]"), "power-on: DEL = the boot menu");
+        l = rows("Menu"); CHECK(l.size() == 4 && str(l[3], 4) == "At power-on  Boot menu" && (l[3][1] & form::F_DIM), "power-on: back"); }
+      form(3, form::ACT_SET, "Menu", "", "nosuch", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "Menu: unknown row"); }
+      form(1, 0, "menu="); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "menu= without a key is no page"); }
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
+      picoConfig.clear();
+      cmd(uc::cmdCLOSE);
+    }
+
     // --- 12g. AUDIOSET section ctrl value: a sound device's level at run time
     {
         struct FakeSnd : MZDevice {
@@ -580,6 +804,221 @@ int main() {
         snd.Disable();                  // enabled=false, other board, or skipped for RAM
         cmd(uc::cmdX_AUDIOSET); wstr("psg"); wr(0); wr(10); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errNO_FILE, "AUDIOSET disabled device -> no device"); }
         MZDeviceManager::candidate = nullptr;
+    }
+
+    // --- 12k. The Drives page (issue #28, setup_page_drives.hpp): rows from the
+    // ini and the running drives, and SET = the ini AND the running device
+    // (setup_drives_live.cpp against the device stubs of stubs/device.hpp)
+    {
+      auto form = [&](uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
+        cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
+      };
+      auto rows = [&](const char* page) {
+        std::vector<std::vector<uint8_t>> recs;
+        form(1, 0, page);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(33); for (int i = 0; i < 33; i++) r[i] = rd(); recs.push_back(r);
+        }
+        return recs;
+      };
+      auto out = [&](int n) { std::vector<uint8_t> r(n); uint8_t s[4]; st4(s); if (s[0] & 0x80) { r.clear(); return r; } for (int i = 0; i < n; i++) r[i] = rd(); return r; };
+      auto str = [](const std::vector<uint8_t>& r, int off) { return r.size() ? std::string((const char*)r.data() + off) : std::string("(error)"); };
+      auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+      auto has = [&](const char* t) { return slurp().find(t) != std::string::npos; };
+      auto field = [&](const char* page, uint8_t i) { form(2, i, page); return out(194); };
+      auto set = [&](const char* page, uint8_t act, const char* sec, const char* key, const char* val = "") { form(3, act, page, sec, key, val); return out(63); };
+      auto bad = [&]() { uint8_t s4[4]; st4(s4); return (s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM; };
+      system(("mkdir -p " + root + "/cpm").c_str());
+      writefile(root + "/games/b.dsk", "dsk");
+      writefile(root + "/games/q.mzq", "mzq");
+
+      // the state a boot leaves: drive 1 holds the ini's image
+      fdcdev = FDCDevice(); qddev = QDDevice();
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_mgr]\r\n[fdc]\r\nimage_disk1=sd:/games/a.dsk\r\n[qd]\r\n");
+      fdcdev.setDriveConfig(0, "sd:/games/a.dsk", 0, false); fdcdev.setDriveContent(0, "sd:/games/a.dsk");
+      auto dr = rows("Drives");
+      CHECK(dr.size() == 6 && (dr[0][1] & form::PF_LIST) && str(dr[0], 4) == "Drive      Disk or folder", "Drives: 4 floppies and the QD (%zu)", dr.size());
+      CHECK(dr.size() == 6 && str(dr[1], 4) == "Floppy 1   a.dsk" && dr[1][0] == form::W_LINK && !(dr[1][1] & form::F_DIM) && str(dr[2], 4) == "Floppy 2   empty" && (dr[2][1] & form::F_DIM)
+            && str(dr[4], 4) == "Floppy 4   empty" && str(dr[5], 4) == "Quick Disk empty", "Drives rows: '%s' '%s' '%s'", str(dr[1], 4).c_str(), str(dr[2], 4).c_str(), str(dr[5], 4).c_str());
+      { auto f = field("Drives", 0); CHECK(str(f, 40) == "drv=1fdc" && str(f, 8) == "fdc" && str(f, 136) == "= sd:/games/a.dsk" && str(f, 165) == "CR: disk, format, protect", "Drives field: a floppy ('%s' '%s')", str(f, 136).c_str(), str(f, 165).c_str()); }
+      { auto f = field("Drives", 4); CHECK(str(f, 40) == "drv=0qd" && str(f, 8) == "qd" && str(f, 136) == "Nothing in the drive" && str(f, 165) == "CR: disk, write protect", "Drives field: the QD"); }
+      auto d1 = rows("drv=1fdc");
+      CHECK(d1.size() == 4 && str(d1[0], 4) == "Floppy 1 [fdc]" && str(d1[1], 4) == "Disk          a.dsk" && d1[1][0] == form::W_FILE && (d1[1][1] & form::F_LIVE) && (d1[1][1] & form::F_SET)
+            && str(d1[2], 4) == "Folder format auto" && d1[2][0] == form::W_CHOICE && (d1[2][1] & form::F_DIM) && str(d1[3], 4) == "Write protect no" && d1[3][0] == form::W_TOGGLE && d1[3][3] == 0, "drv=1fdc rows (%zu)", d1.size());
+      { auto f = field("drv=1fdc", 0); CHECK(f.size() && f[3] == pick::A_DSK_DIR && str(f, 40) == "image_disk1" && str(f, 72) == "sd:/games/a.dsk" && str(f, 165) == "CR: pick it   DEL: empty", "drv=1fdc: the disk row is a picker row for DSK or a folder"); }
+      { auto f = field("drv=1fdc", 1); CHECK(str(f, 40) == "fs_disk1" && str(f, 136) == "Only matters for a folder", "drv=1fdc: the format row with an image in the drive"); }
+      auto dq = rows("drv=0qd");
+      CHECK(dq.size() == 3 && str(dq[0], 4) == "Quick Disk [qd]" && str(dq[1], 4) == "Disk          empty" && (dq[1][1] & form::F_DIM) && !(dq[1][1] & form::F_SET) && str(dq[2], 4) == "Write protect no", "drv=0qd rows (%zu)", dq.size());
+      { auto f = field("drv=0qd", 0); CHECK(f.size() && f[3] == pick::A_MZQ_DIR && str(f, 40) == "image", "drv=0qd: MZQ or a folder"); }
+      form(1, 0, "drv=5fdc"); CHECK(bad(), "drv=: no drive 5");
+      form(1, 0, "drv=0fdc"); CHECK(bad(), "drv=: drive 0 is the Quick Disk's");
+      form(1, 0, "drv=1qd"); CHECK(bad(), "drv=: a QD has one drive");
+      form(1, 0, "drv=1psg"); CHECK(bad(), "drv=: not a drive controller");
+
+      // a folder picked for drive 2: in the ini, in the drive, and what a reset reverts to
+      { auto r = set("drv=2fdc", form::ACT_SET, "fdc", "image_disk2", "sd:/games");
+        CHECK(r.size() && r[0] == 0 && r[1] == 0 && str(r, 2) == "Saved. It is in the drive" && has("image_disk2=sd:/games\r\n"), "Drives set: a folder ('%s')", str(r, 2).c_str());
+        CHECK(fdcdev.mounted[1] == "sd:/games" && fdcdev.cfg[1] == "sd:/games" && fdcdev.dir[1], "Drives set: mounted and recorded for the reset ('%s' '%s')", fdcdev.mounted[1].c_str(), fdcdev.cfg[1].c_str());
+        fdcdev.softReset();
+        CHECK(fdcdev.mounted[0] == "sd:/games/a.dsk" && fdcdev.mounted[1] == "sd:/games", "Drives set: a Z80 reset keeps it"); }
+      { auto l = rows("Drives"); CHECK(l.size() == 6 && str(l[2], 4) == "Floppy 2   games/" && !(l[2][1] & form::F_DIM), "Drives row: a folder ('%s')", l.size() > 2 ? str(l[2], 4).c_str() : ""); }
+      { auto l = rows("drv=2fdc"); CHECK(l.size() == 4 && str(l[1], 4) == "Disk          games/" && str(l[2], 4) == "Folder format auto: BASIC", "drv=2fdc: what auto found ('%s')", l.size() > 2 ? str(l[2], 4).c_str() : ""); }
+      // the folder format: the folder is mounted again in it
+      { const int m = fdcdev.mounts;
+        auto r = set("drv=2fdc", form::ACT_NEXT, "fdc", "fs_disk2");
+        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Saved. Shown as BASIC now" && has("fs_disk2=basic\r\n") && fdcdev.fs_cfg[1] == 1 && fdcdev.mounts == m + 1, "Drives fs: basic ('%s')", str(r, 2).c_str());
+        r = set("drv=2fdc", form::ACT_NEXT, "fdc", "fs_disk2");
+        CHECK(r.size() && str(r, 2) == "Saved. Shown as CP/M now" && has("fs_disk2=cpm\r\n") && fdcdev.fs_cfg[1] == 2 && fdcdev.fs_now[1] == 2 && fdcdev.mounted[1] == "sd:/games" && fdcdev.mounts == m + 2, "Drives fs: cpm, mounted again ('%s')", str(r, 2).c_str());
+        { auto l = rows("drv=2fdc"); CHECK(l.size() == 4 && str(l[2], 4) == "Folder format CP/M" && (l[2][1] & form::F_SET), "drv=2fdc: the format row"); }
+        r = set("drv=2fdc", form::ACT_NEXT, "fdc", "fs_disk2");
+        CHECK(r.size() && r[0] == 0 && !has("fs_disk2") && fdcdev.fs_cfg[1] == 0 && fdcdev.fs_now[1] == 1, "Drives fs: auto = the key omitted");
+        // with an image in the drive nothing is mounted again
+        r = set("drv=1fdc", form::ACT_NEXT, "fdc", "fs_disk1");
+        CHECK(r.size() && str(r, 2) == "Saved. Used for a folder" && has("fs_disk1=basic\r\n") && fdcdev.fs_cfg[0] == 1 && fdcdev.mounts == m + 3, "Drives fs: an image stays as it is ('%s')", str(r, 2).c_str());
+        r = set("drv=1fdc", form::ACT_DEFAULT, "fdc", "fs_disk1");
+        CHECK(r.size() && r[0] == 0 && !has("fs_disk1") && fdcdev.fs_cfg[0] == 0, "Drives fs: DEL"); }
+      // one folder, one image: in one drive only
+      { const std::string before = slurp(); const int m = fdcdev.mounts;
+        auto r = set("drv=3fdc", form::ACT_SET, "fdc", "image_disk3", "sd:/games/");
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "Already in Floppy 2", "Drives: a folder in a second drive is refused ('%s')", str(r, 2).c_str());
+        r = set("drv=4fdc", form::ACT_SET, "fdc", "image_disk4", "SD:/Games/A.DSK");
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "Already in Floppy 1", "Drives: an image in a second drive is refused ('%s')", str(r, 2).c_str());
+        r = set("drv=0qd", form::ACT_SET, "qd", "image", "sd:/games");
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "Already in Floppy 2", "Drives: the QD does not share a floppy's folder ('%s')", str(r, 2).c_str());
+        // what the explorer's F3 put into a drive counts too
+        fdcdev.setDriveContent(3, "sd:/sub");
+        r = set("drv=3fdc", form::ACT_SET, "fdc", "image_disk3", "sd:/sub");
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "Already in Floppy 4", "Drives: a session mount is in the way too ('%s')", str(r, 2).c_str());
+        CHECK(slurp() == before && fdcdev.mounts == m + 1 && fdcdev.mounted[2].empty(), "Drives: a refusal writes and mounts nothing");
+        // the same value again is no clash with itself
+        r = set("drv=2fdc", form::ACT_SET, "fdc", "image_disk2", "sd:/games");
+        CHECK(r.size() && r[0] == 0, "Drives: a drive's own content is not in its way"); }
+      // a session mount shows as what it is, and a pick ends it
+      { auto l = rows("Drives"); auto f = field("Drives", 3);
+        CHECK(l.size() == 6 && str(l[4], 4) == "Floppy 4   sub/" && str(f, 136) == "= sd:/sub" && str(f, 165) == "Until reset. ini: empty", "Drives: an explorer mount ('%s' '%s')", l.size() > 4 ? str(l[4], 4).c_str() : "", str(f, 165).c_str());
+        auto e = field("drv=4fdc", 0);
+        CHECK(e.size() && (e[1] & form::F_SET) && str(e, 72).empty() && str(e, 165) == "Until reset. ini: empty", "drv=4fdc: any pick is a change, DEL empties");
+        auto r = set("drv=4fdc", form::ACT_SET, "fdc", "image_disk4", "sd:/games/b.dsk");
+        CHECK(r.size() && r[0] == 0 && fdcdev.mounted[3] == "sd:/games/b.dsk" && fdcdev.cfg[3] == "sd:/games/b.dsk" && has("image_disk4=sd:/games/b.dsk\r\n"), "Drives set over a session mount");
+        fdcdev.softReset();
+        CHECK(fdcdev.mounted[3] == "sd:/games/b.dsk", "Drives set over a session mount survives the reset");
+        f = field("Drives", 3); CHECK(str(f, 165) == "CR: disk, format, protect", "Drives: saved, no note"); }
+      // write protection: at once, without touching the disk
+      { const int m = fdcdev.mounts;
+        auto r = set("drv=1fdc", form::ACT_NEXT, "fdc", "write_protected1");
+        CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved. Protected now" && has("write_protected1=true\r\n") && fdcdev.wp[0] && !fdcdev.wp[1] && fdcdev.mounts == m, "Drives wp: on ('%s')", str(r, 2).c_str());
+        { auto l = rows("Drives"); auto s = rows("drv=1fdc"); CHECK(l.size() == 6 && str(l[1], 4) == "Floppy 1   a.dsk        prot" && s.size() == 4 && str(s[3], 4) == "Write protect yes" && s[3][3] == 1 && (s[3][1] & form::F_SET), "Drives wp: shown ('%s')", l.size() > 1 ? str(l[1], 4).c_str() : ""); }
+        r = set("drv=1fdc", form::ACT_NEXT, "fdc", "write_protected1");
+        CHECK(r.size() && str(r, 2) == "Saved. Writable now" && !has("write_protected") && !fdcdev.wp[0] && fdcdev.cfg[0] == "sd:/games/a.dsk" && fdcdev.mounted[0] == "sd:/games/a.dsk", "Drives wp: off = the key omitted ('%s')", str(r, 2).c_str()); }
+      // the all-drives write_protected is the default of every drive
+      { writefile(root + "/mzpico.ini", "[fdc]\r\nwrite_protected=yes\r\nimage_disk1=sd:/games/a.dsk\r\nimage_disk2=sd:/games\r\nimage_disk4=sd:/games/b.dsk\r\n[qd]\r\n");
+        auto s = rows("drv=1fdc"); auto f = field("drv=1fdc", 2);
+        CHECK(s.size() == 4 && str(s[3], 4) == "Write protect yes" && !(s[3][1] & form::F_SET) && str(f, 136) == "All drives are protected", "Drives wp: the all-drives default");
+        auto r = set("drv=1fdc", form::ACT_NEXT, "fdc", "write_protected1");
+        CHECK(r.size() && r[0] == 0 && has("write_protected1=false\r\n") && has("write_protected=yes\r\n") && !fdcdev.wp[0], "Drives wp: one drive writable against the default");
+        r = set("drv=1fdc", form::ACT_NEXT, "fdc", "write_protected1");
+        CHECK(r.size() && r[0] == 0 && !has("write_protected1") && fdcdev.wp[0], "Drives wp: back to the default, the key goes");
+        set("drv=1fdc", form::ACT_NEXT, "fdc", "write_protected1");
+        r = set("drv=1fdc", form::ACT_DEFAULT, "fdc", "write_protected1");
+        CHECK(r.size() && r[0] == 0 && !has("write_protected1") && fdcdev.wp[0], "Drives wp: DEL = the default"); }
+      // DEL on the disk row: empty, in the file and in the drive
+      { auto r = set("drv=1fdc", form::ACT_DEFAULT, "fdc", "image_disk1");
+        CHECK(r.size() && r[0] == 0 && r[1] == 0 && str(r, 2) == "Saved. The drive is empty" && !has("image_disk1") && fdcdev.mounted[0].empty() && fdcdev.cfg[0].empty(), "Drives DEL: empty ('%s')", str(r, 2).c_str());
+        fdcdev.softReset(); CHECK(fdcdev.mounted[0].empty(), "Drives DEL: empty after a reset too");
+        auto e = field("drv=1fdc", 0); CHECK(e.size() && !(e[1] & form::F_SET) && (e[1] & form::F_DIM), "drv=1fdc: nothing left to DEL");
+        // the picker's DEL arrives as an empty value
+        r = set("drv=4fdc", form::ACT_SET, "fdc", "image_disk4", "");
+        CHECK(r.size() && r[0] == 0 && !has("image_disk4") && fdcdev.mounted[3].empty() && fdcdev.cfg[3].empty(), "Drives set: an empty value empties"); }
+      // a mount that fails: the file has it, the drive is empty, the user is told
+      { system(("mkdir -p " + root + "/big").c_str());
+        fdcdev.fail = "sd:/big";
+        auto r = set("drv=3fdc", form::ACT_SET, "fdc", "image_disk3", "sd:/big");
+        CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, no RAM to mount it" && has("image_disk3=sd:/big\r\n") && fdcdev.mounted[2].empty() && fdcdev.cfg[2] == "sd:/big", "Drives: a folder that does not fit the RAM ('%s')", str(r, 2).c_str());
+        auto l = rows("Drives"); auto f = field("Drives", 2);
+        CHECK(l.size() == 6 && str(l[3], 4) == "Floppy 3   empty" && str(f, 165) == "Reset tries: big", "Drives: the row shows the empty drive ('%s')", str(f, 165).c_str());
+        fdcdev.fail = "sd:/nofile.dsk";
+        r = set("drv=3fdc", form::ACT_SET, "fdc", "image_disk3", "sd:/nofile.dsk");
+        CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, but it did not open" && fdcdev.mounted[2].empty(), "Drives: an image that does not open ('%s')", str(r, 2).c_str());
+        fdcdev.fail.clear();
+        set("drv=3fdc", form::ACT_DEFAULT, "fdc", "image_disk3"); }
+      // the Quick Disk
+      { auto r = set("drv=0qd", form::ACT_SET, "qd", "image", "sd:/games/q.mzq");
+        CHECK(r.size() && r[0] == 0 && r[1] == 0 && str(r, 2) == "Saved. It is in the drive" && has("[qd]\r\nimage=sd:/games/q.mzq\r\n") && qddev.path == "sd:/games/q.mzq" && qddev.cfg == "sd:/games/q.mzq", "Drives QD: an image ('%s')", str(r, 2).c_str());
+        { auto l = rows("Drives"); CHECK(l.size() == 6 && str(l[5], 4) == "Quick Disk q.mzq", "Drives QD row ('%s')", l.size() > 5 ? str(l[5], 4).c_str() : ""); }
+        const int o = qddev.opens;
+        r = set("drv=0qd", form::ACT_NEXT, "qd", "write_protected");
+        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Saved. Protected now" && has("write_protected=true\r\n") && qddev.wp && qddev.opens == o + 1 && qddev.path == "sd:/games/q.mzq", "Drives QD: protected, opened again");
+        r = set("drv=0qd", form::ACT_NEXT, "qd", "write_protected");
+        CHECK(r.size() && r[0] == 0 && !has("[qd]\r\nimage=sd:/games/q.mzq\r\nwrite_protected") && !qddev.wp, "Drives QD: writable again");
+        r = set("drv=0qd", form::ACT_SET, "qd", "image", "sd:/cpm");
+        CHECK(r.size() && r[0] == 0 && qddev.path == "sd:/cpm" && qddev.cfg == "sd:/cpm", "Drives QD: a folder");
+        { auto l = rows("Drives"); CHECK(l.size() == 6 && str(l[5], 4) == "Quick Disk cpm/", "Drives QD folder row"); }
+        r = set("drv=2fdc", form::ACT_SET, "fdc", "image_disk2", "sd:/cpm");
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "Already in Quick Disk", "Drives: a floppy does not share the QD's folder ('%s')", str(r, 2).c_str());
+        qddev.softReset(); CHECK(qddev.path == "sd:/cpm", "Drives QD: a reset keeps it");
+        qddev.fail = "sd:/games/b.dsk";
+        r = set("drv=0qd", form::ACT_SET, "qd", "image", "sd:/games/b.dsk");
+        CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, but it did not open" && !qddev.hasDisk(), "Drives QD: a disk that does not open");
+        { auto l = rows("Drives"); auto f = field("Drives", 4); CHECK(l.size() == 6 && str(l[5], 4) == "Quick Disk empty" && str(f, 165) == "Reset tries: b.dsk", "Drives QD: shown empty"); }
+        qddev.fail.clear();
+        r = set("drv=0qd", form::ACT_DEFAULT, "qd", "image");
+        CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved. The drive is empty" && qddev.path.empty() && qddev.cfg.empty() && !has("[qd]\r\nimage"), "Drives QD: DEL"); }
+      // keys of other rows, other acts
+      form(3, form::ACT_SET, "drv=1fdc", "fdc", "base_port", "0x10"); CHECK(bad(), "Drives: only the drive's own keys");
+      form(3, form::ACT_SET, "drv=1fdc", "fdc", "image_disk2", "sd:/x.dsk"); CHECK(bad(), "Drives: not another drive's key");
+      form(3, form::ACT_NEXT, "drv=1fdc", "fdc", "image_disk1"); CHECK(bad(), "Drives: a disk is not stepped");
+      form(3, form::ACT_SET, "Drives", "fdc", "image_disk1", "sd:/x.dsk"); CHECK(bad(), "Drives: the list itself sets nothing");
+      { auto r = set("drv=1fdc", form::ACT_SET, "fdc", "image_disk1", (std::string("sd:/") + std::string(70, 'p')).c_str());
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "The path is too long" && fdcdev.mounted[0].empty(), "Drives: a path no editor row holds"); }
+
+      // a controller that is off or not there: one row, the way to its switch
+      { writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_mgr]\r\n[fdc]\r\nenabled=false\r\nimage_disk1=sd:/games/a.dsk\r\n");
+        auto l = rows("Drives");
+        CHECK(l.size() == 3 && str(l[1], 4) == "Floppy drives: off" && l[1][0] == form::W_LINK && (l[1][1] & form::F_DIM) && str(l[2], 4) == "Quick Disk: off", "Drives: off and absent (%zu)", l.size());
+        auto f = field("Drives", 0); auto q = field("Drives", 1);
+        CHECK(str(f, 40) == "dev=fdc" && str(f, 165) == "CR: its switch (Devices)" && str(q, 40) == "dev=qd" && str(q, 8) == "qd", "Drives: the rows lead to the Devices page");
+        auto dv = rows("dev=qd"); CHECK(dv.size() >= 2 && str(dv[1], 4) == "Switched on        no", "Drives: and that page is there for an absent device");
+        form(1, 0, "drv=1fdc"); CHECK(bad(), "drv=: a controller that is off has no drive pages");
+        form(3, form::ACT_SET, "drv=1fdc", "fdc", "image_disk1", "sd:/games/b.dsk"); CHECK(bad() && !has("b.dsk") && fdcdev.mounted[0].empty(), "Drives: nothing is set for a controller that is off");
+        form(3, form::ACT_SET, "drv=0qd", "qd", "image", "sd:/games/q.mzq"); CHECK(bad() && !has("[qd]"), "Drives: no device is created on the quiet"); }
+      // a controller that does not run (switched on since the start, or no RAM
+      // for it at boot), and a second one: the ini is edited, "after a restart"
+      { writefile(root + "/mzpico.ini", "[fdc]\r\nimage_disk1=sd:/games/a.dsk\r\n[FDC2]\r\nbase_port=0xB8\r\nimage_disk3=sd:/cpm/\r\nwrite_protected=1\r\n[qd]\r\n[qd2]\r\nenabled=0\r\n");
+        FDCDevice* f0 = fdc; fdc = nullptr;
+        auto l = rows("Drives");
+        CHECK(l.size() == 11 && str(l[1], 4) == "Floppy 1   a.dsk" && str(l[5], 4) == "FDC2 #1    empty" && str(l[7], 4) == "FDC2 #3    cpm/         prot" && str(l[9], 4) == "Quick Disk empty"
+              && str(l[10], 4) == "Quick Disk 2: off", "Drives: two controllers (%zu) '%s' '%s'", l.size(), l.size() > 7 ? str(l[7], 4).c_str() : "", l.size() > 10 ? str(l[10], 4).c_str() : "");
+        auto f = field("Drives", 0); auto g = field("Drives", 6); auto q2 = field("Drives", 9);
+        CHECK(str(f, 165) == "Not running: after a restart" && str(g, 40) == "drv=3FDC2" && str(g, 8) == "FDC2" && str(q2, 40) == "dev=qd2", "Drives: fields of a device that does not run ('%s')", str(g, 40).c_str());
+        auto s = rows("drv=3FDC2");
+        CHECK(s.size() == 4 && str(s[0], 4) == "FDC2 #3 [FDC2]" && !(s[1][1] & form::F_LIVE) && str(s[3], 4) == "Write protect yes", "drv=3FDC2 rows");
+        { auto w = field("drv=3FDC2", 2); CHECK(str(w, 165) == "Applies after a restart" && str(w, 136) == "All drives are protected", "drv=3FDC2: the protect row says when"); }
+        auto r = set("drv=1fdc", form::ACT_SET, "fdc", "image_disk1", "sd:/games/b.dsk");
+        CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved: restart on Config" && has("[fdc]\r\nimage_disk1=sd:/games/b.dsk\r\n") && f0->mounts == fdcdev.mounts, "Drives: a device that does not run is only saved ('%s')", str(r, 2).c_str());
+        r = set("drv=2FDC2", form::ACT_SET, "FDC2", "image_disk2", "sd:/games/a.dsk");
+        CHECK(r.size() && r[0] == 0 && r[1] == 0 && str(r, 2) == "Saved: restart on Config" && has("image_disk2=sd:/games/a.dsk\r\n"), "Drives: the second controller's drive ('%s')", str(r, 2).c_str());
+        r = set("drv=1FDC2", form::ACT_SET, "FDC2", "image_disk1", "sd:/cpm");
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "Already in FDC2 #3", "Drives: the ini's values clash too ('%s')", str(r, 2).c_str());
+        r = set("drv=1FDC2", form::ACT_SET, "FDC2", "image_disk1", "sd:/games/b.dsk");
+        CHECK(r.size() && r[0] == 1 && str(r, 2) == "Already in Floppy 1", "Drives: across controllers ('%s')", str(r, 2).c_str());
+        fdc = f0; }
+      // a value too long for the editor is left alone
+      { writefile(root + "/mzpico.ini", "[fdc]\r\nimage_disk1=sd:/" + std::string(70, 'v') + "\r\n[qd]\r\n");
+        fdcdev = FDCDevice();
+        auto e = field("drv=1fdc", 0);
+        CHECK(e.size() && (e[1] & form::F_LOCK) && str(e, 72) == "Too long: edit it on a PC", "drv=1fdc: a long value is locked");
+        auto r = set("drv=1fdc", form::ACT_SET, "fdc", "image_disk1", "sd:/games/a.dsk");
+        CHECK(r.size() && r[0] == 1 && has(std::string(70, 'v').c_str()) && fdcdev.mounts == 0, "Drives: and not replaced"); }
+      // the long path of a mounted image keeps its end on the help line
+      { writefile(root + "/mzpico.ini", "[fdc]\r\n[qd]\r\n");
+        system(("mkdir -p " + root + "/a_long_directory_name/another_one").c_str());
+        writefile(root + "/a_long_directory_name/another_one/disk.dsk", "dsk");
+        auto r = set("drv=1fdc", form::ACT_SET, "fdc", "image_disk1", "sd:/a_long_directory_name/another_one/disk.dsk");
+        auto f = field("Drives", 0);
+        CHECK(r.size() && r[0] == 0 && str(f, 136) == "= ..ame/another_one/disk.dsk", "Drives: a long path ('%s')", str(f, 136).c_str()); }
+      fdcdev = FDCDevice(); qddev = QDDevice();
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
     }
 
     // --- 13. RESET closes everything and returns to the root

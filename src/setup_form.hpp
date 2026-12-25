@@ -38,10 +38,12 @@
 // on/off, base port), "dev=<section>" (one device: its switch, its port -
 // checked against the other devices' ports, src/dev_ports.hpp - and a link
 // to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
-// page's advanced rows). Values are read from the loaded ini on
+// page's advanced rows), "RAMdisks" and "rdadv=<section>" (the RAM disks
+// page and its cow details: setup_page_ramdisks.hpp). Values are read from the loaded ini on
 // every call and written through the SETCONFIG path; nothing is cached.
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 namespace form {
 
@@ -79,6 +81,7 @@ enum Widget : uint8_t {
 enum Flag : uint8_t {
     F_DIM = 0x01,       // shown in the label colour (a default, not in the file)
     F_PAN = 0x02,       // W_SLIDER: pan
+    F_EMPTY = 0x02,     // W_FILE: DEL empties it (a drive) - the Z80's footer says "DEL empty", not "DEL default"
     F_SET = 0x04,       // the ini defines the key
     F_LOCK = 0x08,      // not editable: edit[] says why
     F_LIVE = 0x10,      // applies at once (no restart)
@@ -126,7 +129,15 @@ struct Plan {
     char name[32] = {0};
     bool write = false;                 // then: section wsec, key wkey = wval
     std::string wsec, wkey, wval;
+    struct More { std::string sec, key, val; };
+    std::vector<More> more;             // further keys of the same change, written in order after it
     std::string find_page, find_key;    // after the write: row = this key's row there
+    // Back to the empty plan, in place: `p = Plan()` builds a second Plan
+    // (~200 bytes) on the caller's stack, and core 1 has ~2 KB
+    void reset() {
+        code = 0; row = 0xFF; msg[0] = 0; name[0] = 0; write = false;
+        wsec.clear(); wkey.clear(); wval.clear(); more.clear(); find_page.clear(); find_key.clear();
+    }
 };
 // What OP_SET does; false = no such page / act
 bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p);

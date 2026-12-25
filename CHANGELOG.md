@@ -6,6 +6,73 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
+- **Settings: the three new pages together** (Drives, RAM disks, Menu).
+  The page list is Card, WiFi, Sound, Drives, RAMdisks, Clock, Menu,
+  Config, Devices, Options: the everyday pages above Config, the expert
+  ones below. The setup program holds 12 pages (Deluxe W shows 10, the old
+  limit). One mechanism for a change of several keys (`form::Plan::more`;
+  the Menu page's `wkey2` is gone). Devices -> *Switched on* for a RAM disk
+  that is not in the ini creates it as the RAM disks page does (file on
+  `flash:/`, fit check). On a drive's *Disk* row the footer says `DEL
+  empty`; an empty drive whose ini names a disk says `Reset tries: <name>`
+  instead of `Until reset`. Core-1 stack: the Drives and Menu pages are
+  dispatched like the RAM disks page (not from under the built-in pages'
+  frames), `cmdForm` went from 336 to 88 bytes of stack, and the Drives
+  page's live mount starts 160 bytes deeper than FDDMOUNT (was 408): see
+  "Core-1 stack" in `docs/design/settings-forms.md`.
+- **Settings: Drives page** (issue #28). Floppy drives 1-4 and the Quick
+  Disk, one row each with what is in the drive ("Floppy 2   games/  prot",
+  "empty"). `CR` opens a drive: **Disk** (the file picker: a DSK/MZQ image
+  or a folder; `DEL` empties the drive), **Folder format** (auto / BASIC /
+  CP/M, floppy drives) and **Write protect**. Unlike the other pages a
+  change is saved to `mzpico.ini` **and made at once** in the running
+  device, like the explorer's F3 mounts but permanent: the image a Z80 reset
+  reverts the drive to is updated too, so the disk is still there after a
+  reset and after a restart. Refused with a message: an image or folder
+  that another drive already holds ("Already in Floppy 2"). A folder that
+  does not fit the RAM is saved and reported ("Saved, no RAM to mount it").
+  A controller that is off or not in the ini is one row leading to its
+  switch on the Devices page; a second controller's drives are listed as
+  "fdc2 #1". The page is composed by the card (`src/setup_page_drives.cpp`,
+  the running devices behind `src/mz_devices/setup_drives_live.cpp`): the
+  Z80 setup program did not change. Host tests: the page through
+  `unicard.cpp` (sim.cpp 12k) and against the real `fdc.cpp`/`qd.cpp`
+  (`tests/unicard_sim/drives_real.cpp`).
+- **Settings: RAM disks page** (issue #30, `RAMdisks` in the page list,
+  before Clock). The MZPico RAM disk (`[pico_rd]`) and the paged RAM disk
+  (`[ramdisk]`, Deluxe; "(Deluxe)" and locked on Frugal) in plain words:
+  on/off (a disk that is not in the file is added - the PicoRD as a 64K
+  file on `flash:/`, the paged disk in RAM, or in a file when RAM is
+  short; the Devices page's port check applies), **Size** (64K, 128K,
+  256K, 512K, 1M; a disk in RAM 64K and 128K; sizes that cannot fit are
+  skipped), **Storage** (RAM / a file / image+RAM = `mode=cow`; switching
+  fills in the image `flash:/pico_rd.img` or `flash:/ramdisk.img` and a
+  size, removes `mode` and `image` again on the way back), **Image** (the
+  file picker; an image that exists brings its size), **Read only**, and
+  **Advanced...** for the cow pool and learning. **Fits?** says whether
+  the card can hold the configuration at the next start - RAM ("RAM:
+  needs 74K, has 168K": the free heap now plus what the RAM disks hold)
+  and the image's volume ("flash:/ needs 448K, has 1.0M"). What surely
+  does not fit is refused with the numbers; within 8 KB of RAM or 16 KB of
+  disk space it is saved with "Saved, but it may not fit". Changes apply
+  after Config -> Restart the card. No change on the Z80: the page is a
+  form of the card (`src/setup_page_ramdisks.cpp`); a SET can now write
+  several keys (`form::Plan::more`).
+- **Settings: Menu page** (issue #29). The boot menu's own entries without
+  typing ini keys: one row per `[menu]` entry in the menu's order ("1 Flappy
+  flappy.mzf"), **Add an entry...** (pick a program, a disk image or a
+  built-in program in the file picker; the entry gets a free key and the
+  file's name, and its page opens), `CR` on an entry changes its **Key**,
+  **Name** or what it **Starts**, `DEL` removes it after `Y`. The built-in
+  keys F, Q, C, M and S and a key another entry uses are refused, the page
+  shows the limits (13 entries, 24 characters of name) and says what is
+  wrong with hand-written entries the menu cannot use. **The boot menu
+  shows a change at once** - `ESC` back to it, no restart. **At power-on**
+  sets `[sramdisk] image`: the boot menu, the explorer or a program (after
+  a restart; a program there means no menu and no Settings, and the page
+  says so). Not possible yet: moving an entry up or down - a changed key
+  puts it at the end. Setup grew by 58 bytes.
+
 - **Settings: a file picker** (issue #27). `CR` on a path key of the Options
   page (`image_disk1`..., `image`) opens a browser of `sd:/` and `flash:/`
   instead of a text field: Up/Down, Left/Right for 14 entries at a time,

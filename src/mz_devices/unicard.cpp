@@ -14,6 +14,7 @@
 #include "cloud_fs.hpp"
 #include "card_info.hpp"
 #include "ini_catalog.hpp"
+#include "setup_page_drives.hpp"
 #include <ctype.h>
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
@@ -1202,7 +1203,11 @@ void UnicardDevice::formSink(const form::Field& f, void* user) {
 void UnicardDevice::cmdForm() {
     closeDir();
     const uint8_t op = buf_[0], n = buf_[1];
-    const std::string page = reinterpret_cast<char*>(buf_ + 2);
+    // static (one context, core 1), like the plan below: a SET of the Drives
+    // page mounts from under this frame (drives::applied), as deep as
+    // FDDMOUNT goes from its own small one
+    static std::string page;
+    page = reinterpret_cast<char*>(buf_ + 2);
     const char* sec = reinterpret_cast<char*>(buf_ + 2) + page.size() + 1;
     const char* key = sec + strlen(sec) + 1;
     const char* val = key + strlen(key) + 1;
@@ -1228,7 +1233,7 @@ void UnicardDevice::cmdForm() {
         if (!ini) return;
         c.ini = ini;
     }
-    form::Header h;
+    static form::Header h;
     if (op == form::OP_ROWS) {
         form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
         form_rec_size_ = form::ROW_SIZE;
@@ -1253,7 +1258,7 @@ void UnicardDevice::cmdForm() {
     }
     // OP_SET: what it means, the write, then where the row went
     static form::Plan p;
-    p = form::Plan();
+    p.reset();
     const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
     free(ini);
     if (!ok) { setError(uc::errBAD_PARAM); return; }
@@ -1262,11 +1267,19 @@ void UnicardDevice::cmdForm() {
         if (p.wsec.empty() || p.wkey.empty() || p.wsec.find(']') != std::string::npos || p.wkey.find('=') != std::string::npos) { setError(uc::errBAD_PARAM); return; }
         const FRESULT r = applyConfig(p.wsec.c_str(), p.wkey.c_str(), p.wval.c_str());
         if (r != FR_OK) { ffDone(r); return; }
+        // a change of several keys (the RAM disks page, a boot menu entry
+        // moving to another key): the rest, in order
+        for (const auto& m : p.more) {
+            const FRESULT rm = applyConfig(m.sec.c_str(), m.key.c_str(), m.val.c_str());
+            if (rm != FR_OK) { ffDone(rm); return; }
+        }
     }
     if (!p.find_page.empty()) {
         ini = iniText();
         if (!ini) return;
         c.ini = ini;
+        // the Drives page: the running drive follows the file at once
+        if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p);
         p.row = form::find_row(c, p.find_page.c_str(), p.find_key.c_str());
         free(ini);
     }

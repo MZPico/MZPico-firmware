@@ -74,8 +74,11 @@ in a `ramdisk` section.
 
 1. Copy the program's RAM-disk image onto the internal flash over USB (or
    let the card create one).
-2. **Settings → Options → pico_rd**: `image` = `flash:/POP800RD.IMG`,
-   `mode` = `cow`, `size` = `512K`.
+2. **Settings → RAM disks**, under *MZPico RAM disk*: `CR` on **Storage**
+   until it says `image+RAM (cow)`; `CR` on **Image** and pick
+   `POP800RD.IMG` on `flash:/` — the size follows the image (512K). Without
+   a prepared image, leave the image as it is and step **Size** to 512K.
+   **Fits?** should say yes.
 3. **Config → Restart the card.** The first start is slower while the card
    learns the image; later starts are quick.
 

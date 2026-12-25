@@ -40,7 +40,7 @@ strings; the unused ones are sent empty).
 | 0 PAGES | The page list of this board | one 10-byte record per STSR poll: kind, label[9] |
 | 1 ROWS | The rows of `page` | 33-byte records: a header (version, page flags, row count, title), then one per row: widget, flags, y, num, text[29] |
 | 2 FIELD | Everything about row `n` of `page` | 194 bytes: widget, flags, num, aux[3], section[32], key[32], edit[64], line1[29], line2[29] |
-| 3 SET | Changes the row `key` of `section`; `n` = what to do (0 write `value`, 1 next/toggle, 2 back to the default, 3 "may this new key be added?") | 63 bytes: code (0 done, 1 refused), row to select, msg[29], name[32] |
+| 3 SET | Changes the row `key` of `section`; `n` = what to do (0 write `value` - an empty `value` removes the key, and key `*` with an empty `value` removes the whole section, as SETCONFIG does; 1 next/toggle; 2 back to the default; 3 "may this new key be added?") | 63 bytes: code (0 done, 1 refused), row to select, msg[29], name[32] |
 | 4 DIR | One window of the directory `page` for the file picker: `section` = what the row accepts, `n` = mode and anchor kind, `key` = the anchor name | 67-byte records: a header (version, flags, count, cursor, hint[29], msg[29]), then up to 14 entries: kind, size[6], name[60] |
 
 Design points:
@@ -68,7 +68,7 @@ Design points:
 
 Widgets: 0 info text, 1 toggle, 2 choice, 3 number, 4 port, 5 text, 6 file
 (a path: the file picker), 7 slider, 8 action, 9 link (opens the page its key names), 10 "Add
-a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
+a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider (on a file row: DEL empties it, the footer says "DEL empty"),
 0x04 set in the ini, 0x08 locked (edit[] says why), 0x10 applies at once,
 0x20 advanced, 0x40 the menu needs it, 0x80 not in the catalog.
 
@@ -85,6 +85,12 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
 | `Devices` | one link row per device: name, on/off, base port (issue #31) | Devices (a `K_FORM` page) |
 | `dev=<section>` | one device: its switch, its base port, a link to `=<section>` | Devices → a device |
 | `net` | `[cloud] net_relay`, `net_port` (Pico W) | WiFi → `A` |
+| `Drives` | one link row per floppy drive and Quick Disk: what is in it (issue #28) | Drives (a `K_FORM` page) |
+| `drv=<n><section>` | one drive (`drv=1fdc`, `drv=0qd`): the disk (a picker row), the folder format, the write protection | Drives → a drive |
+| `RAMdisks` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
+| `rdadv=<section>` | the `mode=cow` details: pool, learning, a link to `=<section>` | RAM disks → Advanced... |
+| `Menu` | one link row per `[menu]` entry, "Add an entry...", "At power-on" (issue #29, `src/setup_page_menu.cpp`) | Menu (a `K_FORM` page) |
+| `menu=<ini key>` | one entry: Key, Name, Starts | Menu → an entry |
 
 Hand-written on the Z80, on purpose: the WiFi scan and connect dialog, the
 Clock page and its dialogs, the Config actions and restart, and on the
@@ -129,17 +135,172 @@ setup.c) and comes back to the row it left. `Devices` → `dev=<section>` →
 The WiFi page's `A` opens the form `net` with `form_open` — the same few
 lines any hand-written page needs to show a form of its own.
 
+## Drives: a page that changes running devices (issue #28)
+
+`src/setup_page_drives.{hpp,cpp}` — a page in a file of its own
+(`form::build`, `form::plan` and the page table call into it with one line
+each) and the first whose SET does more than write the ini. The Z80 program
+did not change for it: link rows, a `W_FILE` row, a choice and a toggle.
+
+- **The page works on the ini text** like every form, and asks the running
+  devices through `drives::live` — two function pointers (`state`, `apply`)
+  that `src/mz_devices/setup_drives_live.cpp` installs at start. Without
+  them (the per-board forms test) every drive is "not running" and a change
+  is the usual "Saved: restart on Config".
+- **A row shows what is in the drive**, not what the ini says, when the
+  device runs; if the two differ the help line says `Until reset. ini:
+  <name>` (an explorer F3 mount) or `Reset tries: <name>` (the drive is
+  empty: the configured disk did not mount or was taken out) and the
+  picker row's edit text is empty, so that any pick is sent (the Z80 skips a
+  SET whose value equals the edit text).
+- **SET**: `drives::plan` decides (the key, the "one image or folder in one
+  drive" refusal against the ini's and the running drives' contents of every
+  controller), `cmdForm` writes through `applyConfig` as always, then calls
+  `drives::applied` with the ini as it is now. That reads the drive's whole
+  configuration back from the file and hands it to the device:
+  `FDCDevice::setDriveConfig` (the image `softReset()` reverts to, the
+  folder format, the write protection) or `QDDevice::setConfigPath` /
+  `setWriteProtected`, and — when the image changed, or the format of a
+  folder that is in the drive — `setDriveContent` / `ejectDrive`, the calls
+  FDDMOUNT makes, in the same context (core 1, the unicard handler, under
+  EXWAIT). Write protection never remounts a floppy; the Quick Disk opens
+  its image again (`setWriteProtected` always did).
+- **The write comes first.** A mount that fails afterwards (no RAM for a
+  folder's model, a file that does not open) leaves the setting saved and
+  the drive empty, and the answer says so; the reset-revert image is the
+  ini's, so a reset tries again, as a restart would.
+- **Off or absent controllers** are one link row to `dev=<section>`: the
+  Devices page owns the switch, no device is created from here.
+- Core-1 stack: the mount runs below `cmdForm` → `applied` → `apply`, so
+  the `Drive` records of `plan`/`applied` are static, and `is_dir` keeps its
+  `FILINFO` static.
+- `FDCDevice::setDriveContent` now clears `cur_image` when a mount fails
+  (the drive is empty then; it used to keep the previous name, which
+  `cmdX_MOUNTS` and this page would show).
+
+Tests: `sim.cpp` 12k (through `unicard.cpp`, stand-in devices that mirror
+the mount rules), `drives_real.cpp` (the real `fdc.cpp`, `qd.cpp` and byte
+sources over the POSIX FatFS stub: mounts, formats, `softReset()` keeping
+what the page set and reverting what F3 mounted), `forms.cpp` (default ini
+per board class).
+## RAM disks and the fit estimate (issue #30)
+
+A page in a file of its own: `src/setup_page_ramdisks.cpp`, called
+from `form::build()` / `form::plan()` (two small dispatchers, so the page is
+not under the frames of the built-in pages - core 1 has ~2 KB of stack and
+this page calls FatFS). No Z80 change.
+
+- **One row, several keys.** A disk is read into its section's keys, a
+  change edits a copy, and the difference is written: `Plan::more` carries
+  the keys after the first, `cmdForm` writes them in order (one ini rewrite
+  each; a failure in between leaves the earlier ones written). "Storage"
+  is a row without a key of its own: RAM = no `image`, a file = `image`,
+  image+RAM = `mode=cow` and a `flash:/` image.
+- **Rows have no unique key** (both disks have `size`): the page sets
+  `Plan::row` itself instead of `find_page`/`find_key`.
+- **What the card is asked** goes through three functions
+  (`rd_ram_free`, `rd_stat`, `rd_vol_free_kb`;
+  `setup_page_ramdisks_env.cpp`, FatFS and the heap), so the tests bring a
+  card of their own.
+- **RAM: measured, not modelled.** `rd_ram_free()` = the free heap now
+  (`heap_diag_free`) + what the running RAM disks hold (`heapHeld()` of
+  `RamDisk`/`PicoRD`, `CowStore::ramBytes()`) + the ini text the caller
+  holds. Everything else took its share at this boot and takes it again.
+  A disk needs: in RAM its size; a file ~1 KB (file object + 128-byte
+  cache); cow `pool x 1030 + size/256 + size/1024 + 1 KB`
+  (`CowStore::ramBytes`). Both disks that are on must fit together, so the
+  verdict does not depend on the order of the sections. Within
+  `RAM_MARGIN` (8 KB, as the ini check) of the limit it is "maybe"; beyond
+  it "no" and the change is refused - a disk that takes the last RAM makes
+  boot skip whatever allocates next, `[pico_mgr]` (the menu) included: in
+  the default ini it comes after `[pico_rd]`.
+- **One way to create a disk.** Devices -> "Switched on" for a `[pico_rd]`
+  / `[ramdisk]` that is not in the file is handed to this page
+  (`rdpage::plan_new`, called from the `form::plan` dispatcher, not from
+  `plan_device` under `plan_here`'s frame): the same default storage, fit
+  check and refusal; the answer's row is the Devices page's.
+- **Limits of the measurement**: it is this boot's - other devices changed
+  since (not restarted yet), a device that was itself skipped for RAM at
+  this boot, or heap held for a moment (a cloud transfer) shift it. The
+  ini check's model (issue #32, `ini_check.cpp`: heap from the linker
+  symbols minus every device's cost, in the file's order) predicts from the
+  ini alone; once both are merged `judge()` can take its RAM verdict from
+  an `INICHK_RAM` record for the section (will -> no, may -> maybe)
+  instead of `rd_ram_free()`.
+- **Disk**: the image's missing bytes against `f_getfree` of its volume
+  (16 KB margin). FatFS keeps the free count after the first call; on a
+  large FAT32 card without FSInfo that first call scans the FAT.
+## The Menu page (issue #29)
+
+The first page whose rows are not keys: an entry is a whole ini line
+(`key_b=Basic|@basic`), so the builder and the SET rules live in a file of
+their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
+`form::plan` and `form::pages` with one line each.
+
+- **Rows.** `Menu`: a `W_LINK` row per entry (key = its page,
+  `menu=key_b`; `F_SET`; edit[] = the question DEL asks), a `W_FILE` row
+  "Add an entry..." (key `+`, class `A_RUN`) and a `W_FILE` row "At
+  power-on" (key `power`, class `A_MZF`, section = the first sramdisk
+  section). `menu=<ini key>`: `W_TEXT` Key, `W_TEXT` Name, `W_FILE` Starts.
+  The row keys are the prompts the Z80 shows, not ini keys; SET ignores the
+  section the Z80 sends and takes the entry from the page name.
+- **Two engine additions on the Z80** (58 bytes, `__tail` 0x8653 -> 0x868D):
+  DEL on a `W_LINK` row with `F_SET` asks edit[] and sends `ACT_DEFAULT`
+  (remove); after the SET of a `W_FILE` row, an answer with name[] set opens
+  that page (the entry just added). Both are generic.
+- **A second write.** `Plan::more` (one mechanism for every page: the
+  RAM disks page uses it too): further keys, written in order after the
+  first. A new key for an entry is "write the
+  new line, then delete the old one" - the new one first, so a failure in
+  between leaves the entry twice rather than not at all. The page
+  `menu=<old key>` is then an empty page (no error): the Z80's `form_run`
+  falls back to the list.
+- **The menu's copy.** The firmware keeps `[menu]` parsed in RAM
+  (`picoConfig`, what GETCONFIG serves to the menu program);
+  `applyConfig` -> `setConfigKey` updates it with every write, in the
+  file's order (a replaced key in place, a new one at the end). So the page
+  needs nothing of its own for "the menu shows it at once"; the sim checks
+  GETCONFIG after every kind of change. Keys are written lower case, as
+  iniparser keeps them in RAM.
+- **The rules** are menu.c's, restated in `setup_page_menu.hpp`: the key is
+  `toupper(key[4])`; F Q C M are built in and win over an ini entry; `key_s`
+  takes S and hides Settings, so the page refuses to create one (an existing
+  one is listed with what it does and can be moved); 13 entries
+  (`MAX_MENU_ITEMS` 18 = F Q C M + 13 + Settings); 24 characters of name;
+  name|target at most 63 (GETCONFIG's value field).
+- **Not done: reordering.** The menu shows entries in file order and
+  `rewrite_ini` can replace or append one key, not move a line. A changed
+  key therefore puts the entry at the end. Moving an entry (and renaming a
+  key in place) needs one more primitive beside `rewrite_ini`: swap two
+  `key_` lines of a section / replace a line's key, plus the same swap in
+  `picoConfig` - about 60 lines in `unicard.cpp` and two "Move up / Move
+  down" choice rows on the entry page (no Z80 change: `CR` on a choice row
+  is `ACT_NEXT`).
+- Known, not touched here: `rewrite_ini` appends a new key after a comment
+  block that follows the section's last key, even when that block belongs
+  to the next section header (the default ini: a new `[menu]` entry lands
+  under "; SRAM memory card ..."). The file still parses the same.
+
 ## Adding a page (issues #27–#31)
 
 1. Add it to `form::pages()` with kind `K_FORM` and its label (8
    characters; the label is also the page name) and, if it is not for every
    board, the board filter.
-2. Write a builder in `setup_form.cpp` and call it from `form::build()`. A
-   list page sets `PF_LIST` and a title; each row gets its text (use
-   `two_col`), widget, flags, section and key, the editor's start text and
-   the help lines.
-3. Handle its rows in `form::plan()` if they are not plain catalog keys of
-   one section (the `=<section>` code is the model).
+2. Write its builder in a file of its own (`src/setup_page_<name>.{hpp,cpp}`:
+   `is_page`, `build`, `plan`) and call it from the dispatchers
+   `form::build()` / `form::plan()` at the end of `setup_form.cpp` - not
+   from `build_here()` / `plan_here()`, whose frames (208 / 368 bytes) the
+   built-in pages need: core 1 has ~2 KB of stack, and a page that calls
+   FatFS or is followed by a mount must not start under them. A list page
+   sets `PF_LIST` and a title; each row gets its text (`two_col`), widget,
+   flags, section and key, the editor's start text and the help lines.
+   `setup_form_int.hpp` has the shared helpers (`put`, `two_col`, `blank` -
+   the one `Field` every page composes its rows in -, `refuse`, `bool_of`).
+   Keep big records (a `Plan`, a page's model of its section) static or on
+   the heap, and reset them in place: `x = X()` builds a second one on the
+   stack.
+3. Handle its rows in its `plan()`; several keys in one change go into
+   `Plan::more` (written in order after the first, one ini rewrite each).
 4. Add checks to `tests/unicard_sim/sim.cpp` (section 12h).
 
 The Z80 already shows such a page in the page list, draws it, and runs
@@ -224,6 +385,58 @@ For the pages to come: a list page gets the picker for free (give the row
 record in `cur` and `v[64]` holding the current value; 1 = `v` is the
 choice. The picker draws over rows 2-21 of the page, so the caller loads
 its page again (`form_set` does; `form_edit` does it after a cancel).
+
+## Core-1 stack (measured on the combined pages)
+
+Core 1's stack is 2 KB (`core1_stack`, 0x20040000-0x20040800), directly
+above the heap's end: what runs deeper writes into the top of the heap
+arena without any fault. The numbers below are worst-case sums over the
+call graph of the Deluxe 2M W image (frames from the disassembly, checked
+against `-fstack-usage`; error-only diagnostics left out: the SD driver's
+`error_message_printf`, 288 bytes, and the flash map's messages), counted
+from the unicard data-port handler. `device_main1` (616 bytes) and
+`listen_loop` (72) lie under every one of them and are not included.
+
+| Path | Bytes |
+|------|-------|
+| build: Drives / Menu / RAMdisks / built-in pages | 856 / 1008 / 1652 / 1120 |
+| SET, the plan: Drives / Menu / RAMdisks / built-in | 840 / 1088 / 1764 / 1448 |
+| SET, the ini rewrite (`cmdForm` -> `applyConfig`) | 1852 |
+| reference: SETCONFIG (`cmdSetConfig` -> `applyConfig`) | 1788 |
+| Drives live apply, at the entry of `setDriveContent` | 320 |
+| reference: FDDMOUNT, at the entry of `setDriveContent` | 160 |
+| Drives live apply: image or folder into a floppy drive | 2596 |
+| reference: FDDMOUNT, the same | 2436 |
+| Drives live apply: the old folder commits first (CP/M) | 3356 |
+| reference: FDDMOUNT, the same | 3196 |
+| Drives live apply: Quick Disk folder | 3012 |
+| reference: FDDMOUNT, the same | 2852 |
+
+What follows from them:
+
+- **The mount paths were over 2 KB before Settings existed**, by this
+  arithmetic: `QDDirSource::build_index` (1080-byte frame),
+  `FDCDirSource::uniqueFatName` (736), `buildBasic` (528),
+  `buildCpm` (464), `detectFs` (424), `FDCDevice::setDriveContent` (408:
+  a `FILINFO`), `QDDevice::open` (320), and under every flash:/ write
+  `flash_fs_verify_FAT_sector` (528: a 512-byte sector copy). They work on
+  hardware; the overflow lands in heap that is normally free. That is
+  device and storage code, not changed here - a follow-up of its own, with
+  a stack watermark on hardware first.
+- **Settings must not add to it.** A page in a file of its own is called
+  from the dispatchers `form::build()` / `form::plan()`, not from under
+  `build_here()` (208 bytes) / `plan_here()` (368). `cmdForm` keeps its
+  page name, header and `Plan` static and resets the plan in place
+  (`Plan::reset()`: `p = Plan()` cost ~200 bytes); it is 88 bytes (was
+  336). The Drives page keeps its `Drive` records static. Its live mount
+  therefore starts 160 bytes deeper than FDDMOUNT's (`cmdForm` 88 +
+  `applied` 64 + `apply` 72 against `cmdFddMount` 64), was 408; the ini
+  rewrite of a SET starts 64 bytes deeper than SETCONFIG's.
+- The tool: `arm-none-eabi-objdump -d` of the ELF, frames from the
+  prologues, edges from `bl`/tail `b`, the indirect calls that matter
+  (the row sink, `drives::live`, the byte sources' destructors, the SD
+  driver's block functions) added by hand; C++ exception paths and float
+  `printf` cut.
 
 ## Testing
 

@@ -203,6 +203,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
                 other.pop_back();
             if (other == path) {
                 printf("fdc: %s already dir-mounted on drive %d\n", path.c_str(), j + 1);
+                cur_image[drive_id].clear();   // the drive is empty now
                 return -1;
             }
         }
@@ -215,6 +216,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
             // The constructor only fails on allocation failure, so this is
             // the out-of-RAM degrade path: drive stays empty, boot continues
             printf("fdc: dir mount %s failed: out of RAM\n", path.c_str());
+            cur_image[drive_id].clear();
             return -1;
         }
         d.dirsrc = static_cast<FDCDirSource*>(d.bs.get());
@@ -226,6 +228,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
         // remapped page program
         if (ByteSourceFactory::from_file(file_path, 0, 512, /* wrap = */false, d.bs) != 0) {
             d.bs.reset();
+            cur_image[drive_id].clear();
             return -1;
         }
     }
@@ -233,6 +236,25 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
     d.track_offset = getTrackOffset(drive_id, d.TRACK, d.SIDE);
     cur_image[drive_id] = file_path;
     return 1;
+}
+
+FDCDevice::DriveStatus FDCDevice::driveStatus(uint8_t drive_id) const {
+    DriveStatus st{false, false, false, false, 0};
+    if (drive_id >= FDC_NUM_DRIVES) return st;
+    const FDDrive& d = drive[drive_id];
+    st.mounted = d.bs != nullptr;
+    st.dir = d.dirsrc != nullptr;
+    st.read_only = d.bs && d.bs->readOnly();
+    st.protect = d.wp != 0;
+    if (d.dirsrc) st.fs = d.dirsrc->fsType() == FDCDirSource::Fs::BASIC ? 1 : 2;
+    return st;
+}
+
+void FDCDevice::setDriveConfig(uint8_t drive_id, const char* image, uint8_t fs_cfg, bool wp) {
+    if (drive_id >= FDC_NUM_DRIVES) return;
+    cfg_image[drive_id] = image ? image : "";
+    drive[drive_id].fs_cfg = fs_cfg <= 2 ? fs_cfg : 0;
+    drive[drive_id].wp = wp ? 1 : 0;
 }
 
 // -------------------- Static thunks --------------------
