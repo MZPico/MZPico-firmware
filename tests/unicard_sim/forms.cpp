@@ -1,0 +1,250 @@
+// The Settings forms (src/setup_form.cpp) per board class: run.sh builds
+// this once per class, since the forms are compiled for one board. Checks
+// the Devices page of the default ini and the port rules; the write path
+// (SET through the real unicard.cpp) is in sim.cpp, section 12h.
+#include "setup_form.hpp"
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include <vector>
+
+static const char DEFAULT_INI[] =
+#include "forms_default_ini.inc"
+
+#ifdef BOARD_DELUXE
+static const bool DELUXE = true;
+#else
+static const bool DELUXE = false;
+#endif
+#ifdef USE_PICO_W
+static const bool WIFI = true;
+#else
+static const bool WIFI = false;
+#endif
+
+static int checks, fails;
+static void check(bool ok, const char* fmt, ...) {
+    checks++;
+    if (ok) return;
+    fails++;
+    va_list ap;
+    va_start(ap, fmt);
+    printf("FAIL [%s] ", FORMS_BOARD);
+    vprintf(fmt, ap);
+    printf("\n");
+    va_end(ap);
+}
+#define CHECK(c, ...) check((c), __VA_ARGS__)
+
+struct Page { bool ok; form::Header h; std::vector<form::Field> rows; };
+static void sink(const form::Field& f, void* user) { static_cast<Page*>(user)->rows.push_back(f); }
+static Page page(const std::string& ini, const char* name) {
+    Page p;
+    form::Ctx c{ini.c_str(), nullptr, "test"};
+    p.ok = form::build(c, name, p.h, sink, &p);
+    return p;
+}
+static const form::Field* row(const Page& p, const char* sec) {
+    for (const auto& f : p.rows) if (!strcmp(f.sec, sec)) return &f;
+    return nullptr;
+}
+static std::string text(const Page& p, const char* sec) {
+    const form::Field* f = row(p, sec);
+    return f ? f->text : "(no row)";
+}
+struct Res { bool ok; form::Plan p; };
+static Res set(const std::string& ini, const char* pg, uint8_t act, const char* key, const char* value = "") {
+    Res r;
+    form::Ctx c{ini.c_str(), nullptr, "test"};
+    r.ok = form::plan(c, pg, act, "", key, value, r.p);
+    return r;
+}
+static bool refused(const Res& r, const char* msg) { return r.ok && r.p.code == 1 && !r.p.write && !strcmp(r.p.msg, msg); }
+static bool written(const Res& r, const char* sec, const char* key, const char* val, const char* msg = "Saved: restart on Config") {
+    return r.ok && r.p.code == 0 && r.p.write && r.p.wsec == sec && r.p.wkey == key && r.p.wval == val && !strcmp(r.p.msg, msg);
+}
+static void show(const Page& p, const char* name) {
+    printf("--- %s: %s ---\n%s\n", FORMS_BOARD, name, p.h.title);
+    for (const auto& f : p.rows) printf("%-28s|%c%c  %s\n", f.text, (f.flags & form::F_DIM) ? 'd' : ' ', (f.flags & form::F_LOCK) ? 'L' : ' ', f.line1);
+}
+
+int main(int argc, char** argv) {
+    const bool verbose = argc > 1 && !strcmp(argv[1], "-v");
+    const std::string def = DEFAULT_INI;
+
+    // ---- the page list
+    {
+        uint8_t recs[16 * form::PAGE_SIZE];
+        const unsigned n = form::pages(recs, 16);
+        std::string l;
+        for (unsigned i = 0; i < n; i++) l += std::string(reinterpret_cast<char*>(recs + i * form::PAGE_SIZE + 1)) + "/" + std::to_string(recs[i * form::PAGE_SIZE]) + " ";
+        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Clock/5 Config/3 Devices/6 Options/4 ";
+        CHECK(l == want, "pages: '%s'", l.c_str());
+    }
+
+    // ---- Devices, default ini: the file's sections in its order, then the types it lacks
+    {
+        const Page d = page(def, "Devices");
+        if (verbose) show(d, "Devices (default ini)");
+        CHECK(d.ok && (d.h.flags & form::PF_LIST) && !strcmp(d.h.title, "Device             On  Port"), "Devices header '%s'", d.h.title);
+        std::string order;
+        for (const auto& f : d.rows) order += std::string(f.sec) + " ";
+        CHECK(order == "sramdisk pico_rd pico_mgr fdc qd psg ctc ramdisk ", "Devices order '%s'", order.c_str());
+        CHECK(text(d, "sramdisk") == "SRAM card (boot)   on  0xF8", "sramdisk row '%s'", text(d, "sramdisk").c_str());
+        CHECK(text(d, "pico_rd") == "MZPico RAM disk    on  0x45", "pico_rd row '%s'", text(d, "pico_rd").c_str());
+        CHECK(text(d, "pico_mgr") == "Menu and explorer  on  0x50", "pico_mgr row '%s'", text(d, "pico_mgr").c_str());
+        CHECK(text(d, "fdc") == "Floppy drives      on  0xD8", "fdc row '%s'", text(d, "fdc").c_str());
+        CHECK(text(d, "qd") == "Quick Disk         on  0xF4", "qd row '%s'", text(d, "qd").c_str());
+        CHECK(text(d, "psg") == (DELUXE ? "SN76489 sound      on  0xF2" : "SN76489 sound      (Deluxe)"), "psg row '%s'", text(d, "psg").c_str());
+        CHECK(text(d, "ctc") == (DELUXE ? "8253 beeper        on  fixed" : "8253 beeper        (Deluxe)"), "ctc row '%s'", text(d, "ctc").c_str());
+        // [ramdisk] is commented out in the default ini: off, and one CR away
+        CHECK(text(d, "ramdisk") == (DELUXE ? "Paged RAM disk     off 0xE9" : "Paged RAM disk     (Deluxe)"), "ramdisk row '%s'", text(d, "ramdisk").c_str());
+        const form::Field* f = row(d, "fdc");
+        CHECK(f && f->widget == form::W_LINK && !strcmp(f->key, "dev=fdc") && !(f->flags & (form::F_DIM | form::F_LOCK)) && !strcmp(f->line1, "fdc: ports D8-DF")
+              && !strcmp(f->line2, "CR: on/off and its port"), "fdc row details '%s'", f ? f->line1 : "");
+        f = row(d, "pico_rd");
+        CHECK(f && !strcmp(f->line1, "pico_rd: ports 45-4B"), "pico_rd ports '%s'", f ? f->line1 : "");
+        f = row(d, "sramdisk");
+        CHECK(f && (f->flags & form::F_PROT) && !strcmp(f->line1, "sramdisk: ports F8-FA"), "sramdisk ports '%s'", f ? f->line1 : "");
+        f = row(d, "psg");
+        if (DELUXE) CHECK(f && !strcmp(f->line1, "psg: port F2"), "psg port '%s'", f ? f->line1 : "");
+        else CHECK(f && (f->flags & form::F_LOCK) && (f->flags & form::F_DIM) && !strcmp(f->edit, "Needs the Deluxe board") && !strcmp(f->line1, "Needs the Deluxe board"), "psg locked on Frugal");
+        f = row(d, "ctc");
+        if (DELUXE) CHECK(f && !strcmp(f->line1, "ctc: ports CE D0-D7 E1 E3-E6"), "ctc ports '%s'", f ? f->line1 : "");
+        f = row(d, "ramdisk");
+        if (DELUXE) CHECK(f && (f->flags & form::F_DIM) && !(f->flags & form::F_LOCK) && !strcmp(f->line1, "ramdisk: ports E9-EB F8"), "ramdisk ports '%s'", f ? f->line1 : "");
+        // a type of another board has no page and takes no change
+        CHECK(page(def, "dev=psg").ok == DELUXE, "dev=psg exists on Deluxe only");
+        CHECK(set(def, "dev=psg", form::ACT_NEXT, "enabled").ok == DELUXE, "dev=psg SET on Deluxe only");
+        CHECK(!page(def, "dev=cloud").ok && !page(def, "dev=nosuch").ok && !page(def, "dev=").ok, "dev= of something that is no device");
+    }
+
+    // ---- one device
+    {
+        const Page d = page(def, "dev=fdc");
+        if (verbose) show(d, "dev=fdc");
+        CHECK(d.ok && !strcmp(d.h.title, "[fdc] Floppy drives") && d.rows.size() == 3, "dev=fdc: 3 rows (%zu)", d.rows.size());
+        if (d.rows.size() == 3) {
+            CHECK(d.rows[0].widget == form::W_TOGGLE && !strcmp(d.rows[0].text, "Switched on        yes") && d.rows[0].num == 1 && !(d.rows[0].flags & (form::F_DIM | form::F_SET)) && !strcmp(d.rows[0].key, "enabled")
+                  && !strcmp(d.rows[0].line2, "Applies after a restart"), "dev=fdc switch '%s'", d.rows[0].text);
+            CHECK(d.rows[1].widget == form::W_PORT && !strcmp(d.rows[1].text, "Base port          0xD8") && !strcmp(d.rows[1].edit, "0xD8") && !strcmp(d.rows[1].line1, "Ports D8-DF")
+                  && !(d.rows[1].flags & form::F_LOCK), "dev=fdc port '%s' '%s'", d.rows[1].text, d.rows[1].line1);
+            CHECK(d.rows[2].widget == form::W_LINK && !strcmp(d.rows[2].key, "=fdc"), "dev=fdc link '%s'", d.rows[2].key);
+        }
+        const Page m = page("[fdc]\r\nenabled=false\r\nbase_port=0xb0\r\n[fdc2]\r\nread_ports=1,2,3,4\r\nwrite_ports=1,2,3,4,5,6,7,8\r\n", "dev=fdc");
+        CHECK(m.rows.size() == 3 && !strcmp(m.rows[0].text, "Switched on        no") && (m.rows[0].flags & form::F_SET) && !strcmp(m.rows[1].text, "Base port          0xB0")
+              && (m.rows[1].flags & form::F_SET) && !strcmp(m.rows[1].line1, "Ports B0-B7"), "dev=fdc off and moved");
+        const Page l = page("[fdc]\r\n[fdc2]\r\nread_ports=1,2,3,4\r\nwrite_ports=1,2,3,4,5,6,7,8\r\n", "dev=fdc2");
+        CHECK(l.rows.size() == 3 && !strcmp(l.h.title, "[fdc2] Floppy drives") && !strcmp(l.rows[1].text, "Base port          list") && (l.rows[1].flags & form::F_LOCK)
+              && !strcmp(l.rows[1].edit, "Port lists set: see Options") && !strcmp(l.rows[1].line1, "Ports 01-08"), "dev=fdc2 with port lists '%s'", l.rows.size() == 3 ? l.rows[1].line1 : "");
+        const Page two = page("[fdc]\r\n[fdc2]\r\nbase_port=0xB8\r\n[foo]\r\n[cloud]\r\n", "Devices");
+        CHECK(text(two, "fdc2") == "Floppy drives 2    on  0xB8" && !row(two, "foo") && !row(two, "cloud"), "Devices: a second fdc '%s'", text(two, "fdc2").c_str());
+        // a device the ini does not have: off, CR on the switch adds it, the port waits
+        const Page q = page("[pico_mgr]\r\n", "dev=qd");
+        CHECK(q.ok && q.rows.size() == 2 && !strcmp(q.rows[0].text, "Switched on        no") && !strcmp(q.rows[0].line1, "Not in the ini: CR adds it")
+              && (q.rows[1].flags & form::F_LOCK) && !strcmp(q.rows[1].edit, "Switch it on first"), "dev=qd, not in the file (%zu rows)", q.rows.size());
+        CHECK(written(set("[pico_mgr]\r\n", "dev=qd", form::ACT_NEXT, "enabled"), "qd", "enabled", "true"), "an absent device is added with enabled=true");
+        CHECK(refused(set("[pico_mgr]\r\n", "dev=qd", form::ACT_SET, "base_port", "0xA0"), "Switch it on first"), "an absent device has no port yet");
+    }
+
+    // ---- the switch
+    {
+        CHECK(written(set(def, "dev=fdc", form::ACT_NEXT, "enabled"), "fdc", "enabled", "false"), "fdc off");
+        CHECK(written(set("[fdc]\r\nenabled=false\r\n", "dev=fdc", form::ACT_NEXT, "enabled"), "fdc", "enabled", ""), "fdc on again: the key goes");
+        CHECK(written(set("[fdc]\r\nenabled=false\r\n", "dev=fdc", form::ACT_DEFAULT, "enabled"), "fdc", "enabled", ""), "DEL on the switch: on");
+        CHECK(refused(set(def, "dev=pico_mgr", form::ACT_NEXT, "enabled"), "Needed for the menu"), "pico_mgr stays on");
+        CHECK(refused(set(def, "dev=sramdisk", form::ACT_NEXT, "enabled"), "Needed for the menu"), "sramdisk stays on");
+        CHECK(!set(def, "dev=fdc", form::ACT_SET, "enabled", "x").ok && !set(def, "dev=fdc", form::ACT_NEXT, "image_disk1").ok, "dev= takes its two keys only");
+        // switching on is checked against the running devices
+        const std::string clash = "[fdc]\r\n[fdc2]\r\nenabled=false\r\n[pico_mgr]\r\n";
+        CHECK(refused(set(clash, "dev=fdc2", form::ACT_NEXT, "enabled"), "Port D8 is used by fdc"), "a second fdc on the first one's ports: '%s'", set(clash, "dev=fdc2", form::ACT_NEXT, "enabled").p.msg);
+        CHECK(written(set("[fdc]\r\nenabled=false\r\n[fdc2]\r\nenabled=false\r\n", "dev=fdc2", form::ACT_NEXT, "enabled"), "fdc2", "enabled", ""), "no clash with a device that is off");
+        CHECK(written(set("[fdc]\r\n[fdc2]\r\nenabled=false\r\nbase_port=0xB8\r\n", "dev=fdc2", form::ACT_NEXT, "enabled"), "fdc2", "enabled", ""), "a second fdc on its own ports");
+        // writes count too: fdc2 at DC reads DC-DF (free) but is written at DC-E3
+        CHECK(refused(set("[fdc]\r\n[fdc2]\r\nenabled=false\r\nbase_port=0xDC\r\n", "dev=fdc2", form::ACT_NEXT, "enabled"), "Port DC is used by fdc"), "write ports collide");
+        // explicit lists are what boot uses
+        CHECK(refused(set("[qd]\r\nread_ports=0x50,2,3,4\r\nwrite_ports=1,2,3,4\r\nenabled=false\r\n[pico_mgr]\r\n", "dev=qd", form::ACT_NEXT, "enabled"), "Port 50 is used by pico_mgr"), "a port list collides");
+        if (DELUXE) {
+            // the shared reset strobe: sramdisk and ramdisk both listen for the read of F8
+            CHECK(written(set(def, "dev=ramdisk", form::ACT_NEXT, "enabled"), "ramdisk", "enabled", "true"), "ramdisk next to sramdisk: F8 is shared by design");
+            const std::string two = "[sramdisk]\r\n[ramdisk]\r\n[ramdisk2]\r\nenabled=false\r\nbase_port=0xA0\r\n";
+            CHECK(refused(set(two, "dev=ramdisk2", form::ACT_NEXT, "enabled"), "Port F8 has two devices"), "a third listener on F8: '%s'", set(two, "dev=ramdisk2", form::ACT_NEXT, "enabled").p.msg);
+            CHECK(written(set("[ramdisk]\r\n[ramdisk2]\r\nenabled=false\r\nbase_port=0xA0\r\n", "dev=ramdisk2", form::ACT_NEXT, "enabled"), "ramdisk2", "enabled", ""), "two ramdisks without sramdisk share F8");
+            // a device this board does not run holds no port: psg off the list on Frugal only matters there
+            CHECK(refused(set("[psg]\r\n[qd]\r\nenabled=false\r\nbase_port=0xF2\r\n", "dev=qd", form::ACT_NEXT, "enabled"), "Port F2 is used by psg"), "psg holds F2 on Deluxe");
+            CHECK(refused(set(def, "dev=ctc", form::ACT_SET, "base_port", "0x10"), "Fixed: MZ-800 system ports"), "ctc has no base port");
+        } else {
+            CHECK(written(set("[psg]\r\n[qd]\r\nenabled=false\r\nbase_port=0xF2\r\n", "dev=qd", form::ACT_NEXT, "enabled"), "qd", "enabled", ""), "psg holds nothing on Frugal");
+        }
+    }
+
+    // ---- the base port
+    {
+        CHECK(written(set(def, "dev=fdc", form::ACT_SET, "base_port", "0xb8"), "fdc", "base_port", "0xB8"), "fdc to B8 (written as 0xB8)");
+        CHECK(written(set(def, "dev=fdc", form::ACT_SET, "base_port", "184"), "fdc", "base_port", "0xB8"), "decimal is taken");
+        CHECK(written(set("[fdc]\r\nbase_port=0xB8\r\n", "dev=fdc", form::ACT_SET, "base_port", "0xD8"), "fdc", "base_port", ""), "back on the default: the key goes");
+        CHECK(written(set("[fdc]\r\nbase_port=0xB8\r\n", "dev=fdc", form::ACT_DEFAULT, "base_port"), "fdc", "base_port", ""), "DEL: the default port");
+        CHECK(refused(set(def, "dev=fdc", form::ACT_SET, "base_port", "D8"), "Range 0x00-0xFF") && refused(set(def, "dev=fdc", form::ACT_SET, "base_port", "0x100"), "Range 0x00-0xFF"), "not a port");
+        CHECK(refused(set(def, "dev=fdc", form::ACT_SET, "base_port", "0xFA"), "Too high: it has 8 ports"), "ports past FF");
+        CHECK(written(set("[fdc]\r\n", "dev=fdc", form::ACT_SET, "base_port", "0xF8"), "fdc", "base_port", "0xF8"), "F8-FF is the last place for 8 ports");
+        CHECK(refused(set(def, "dev=fdc", form::ACT_SET, "base_port", "0x4E"), "Port 50 is used by pico_mgr"), "fdc onto pico_mgr: '%s'", set(def, "dev=fdc", form::ACT_SET, "base_port", "0x4E").p.msg);
+        CHECK(refused(set(def, "dev=pico_mgr", form::ACT_SET, "base_port", "0x45"), "Port 45 is used by pico_rd"), "pico_mgr onto pico_rd");
+        CHECK(written(set(def, "dev=pico_mgr", form::ACT_SET, "base_port", "0x40"), "pico_mgr", "base_port", "0x40"), "pico_mgr to 0x40 (the Unicard recipe)");
+        CHECK(refused(set(def, "dev=sramdisk", form::ACT_SET, "base_port", "0xA0"), "The ROM boots it only at F8"), "sramdisk stays at F8");
+        CHECK(written(set("[sramdisk]\r\nbase_port=0xA0\r\n", "dev=sramdisk", form::ACT_DEFAULT, "base_port"), "sramdisk", "base_port", ""), "sramdisk back to F8");
+        // DEL onto a taken default is refused as well
+        CHECK(refused(set("[fdc]\r\nbase_port=0xB8\r\n[fdc2]\r\n", "dev=fdc", form::ACT_DEFAULT, "base_port"), "Port D8 is used by fdc2"), "the default port is taken");
+        // a switched-off device may be moved anywhere: it is said, not refused
+        const std::string off = "[fdc]\r\n[fdc2]\r\nenabled=false\r\nbase_port=0xB8\r\n";
+        CHECK(written(set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA"), "fdc2", "base_port", "0xDA", "Saved, but fdc uses DA"), "moving a device that is off: '%s'", set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA").p.msg);
+        CHECK(refused(set("[fdc]\r\n[fdc2]\r\nread_ports=1,2,3,4\r\nwrite_ports=1,2,3,4,5,6,7,8\r\n", "dev=fdc2", form::ACT_SET, "base_port", "0xB8"), "Port lists set: see Options"), "port lists lock the base port");
+        if (DELUXE) {
+            // ramdisk keeps its strobe on F8 wherever it goes; its other ports must be free
+            CHECK(written(set("[sramdisk]\r\n[ramdisk]\r\n", "dev=ramdisk", form::ACT_SET, "base_port", "0xA0"), "ramdisk", "base_port", "0xA0"), "ramdisk moved");
+            CHECK(refused(set("[sramdisk]\r\n[ramdisk]\r\n", "dev=ramdisk", form::ACT_SET, "base_port", "0xF7"), "Port F8 is used by sramdisk"), "ramdisk written at F8: '%s'", set("[sramdisk]\r\n[ramdisk]\r\n", "dev=ramdisk", form::ACT_SET, "base_port", "0xF7").p.msg);
+            CHECK(refused(set("[ctc]\r\n[ramdisk]\r\n", "dev=ramdisk", form::ACT_SET, "base_port", "0xE1"), "Port E1 is used by ctc"), "ramdisk onto the bank ports ctc listens on");
+            const Page r = page("[ramdisk]\r\nbase_port=0xA0\r\n", "dev=ramdisk");
+            CHECK(r.rows.size() == 3 && !strcmp(r.rows[1].line1, "Ports A0-A2 F8"), "ramdisk ports '%s'", r.rows.size() == 3 ? r.rows[1].line1 : "");
+        }
+    }
+
+    // ---- the Options page takes the same changes and says what the Devices page refuses
+    {
+        const std::string ini = "[fdc]\r\n[fdc2]\r\nenabled=false\r\n[qd]\r\n[pico_mgr]\r\n";
+        CHECK(written(set(ini, "=fdc2", form::ACT_NEXT, "enabled"), "fdc2", "enabled", "", "Saved, but fdc uses D8"), "Options: switched on with a warning: '%s'", set(ini, "=fdc2", form::ACT_NEXT, "enabled").p.msg);
+        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x50"), "qd", "base_port", "0x50", "Saved, but pico_mgr uses 50"), "Options: moved with a warning: '%s'", set(ini, "=qd", form::ACT_SET, "base_port", "0x50").p.msg);
+        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x60"), "qd", "base_port", "0x60"), "Options: a free port, no warning");
+        CHECK(written(set(ini, "=fdc2", form::ACT_SET, "base_port", "0x50"), "fdc2", "base_port", "0x50"), "Options: a device that is off, no warning");
+        CHECK(written(set(ini, "=qd", form::ACT_NEXT, "enabled"), "qd", "enabled", "false"), "Options: switching off");
+        CHECK(written(set(ini, "=fdc", form::ACT_NEXT, "write_protected"), "fdc", "write_protected", "true"), "Options: other keys as before");
+    }
+
+    // ---- the WiFi page's advanced rows
+    {
+        const Page n = page(def, "net");
+        CHECK(n.ok == WIFI, "net: a Pico W page");
+        if (WIFI) {
+            if (verbose) show(n, "net");
+            CHECK(n.rows.size() == 2 && (n.h.flags & form::PF_LIST) && !strcmp(n.h.title, "NET games relay (advanced):"), "net: two rows (%zu)", n.rows.size());
+            if (n.rows.size() == 2) {
+                CHECK(!strcmp(n.rows[0].text, "Relay host  api.mzpico.com") && n.rows[0].widget == form::W_TEXT && (n.rows[0].flags & form::F_DIM) && !strcmp(n.rows[0].sec, "cloud")
+                      && !strcmp(n.rows[0].key, "net_relay") && !strcmp(n.rows[0].edit, "api.mzpico.com"), "net host '%s'", n.rows[0].text);
+                CHECK(!strcmp(n.rows[1].text, "Relay port  80") && n.rows[1].widget == form::W_NUMBER && !strcmp(n.rows[1].key, "net_port"), "net port '%s'", n.rows[1].text);
+            }
+            const Page s = page("[cloud]\r\nnet_relay=relay.example.org\r\nnet_port=8080\r\n", "net");
+            CHECK(s.rows.size() == 2 && !strcmp(s.rows[0].text, "Relay host  relay.example.or") && (s.rows[0].flags & form::F_SET) && !strcmp(s.rows[0].line1, "= relay.example.org")
+                  && !strcmp(s.rows[1].text, "Relay port  8080"), "net: set values");
+            CHECK(written(set(def, "net", form::ACT_SET, "net_relay", "my.host"), "cloud", "net_relay", "my.host"), "net: the host is written to [cloud]");
+            CHECK(written(set(def, "net", form::ACT_SET, "net_port", "8080"), "cloud", "net_port", "8080"), "net: the port");
+            CHECK(refused(set(def, "net", form::ACT_SET, "net_port", "70000"), "Range 1-65535"), "net: port range");
+            CHECK(written(set("[cloud]\r\nnet_port=8080\r\n", "net", form::ACT_DEFAULT, "net_port"), "cloud", "net_port", ""), "net: DEL, the default");
+            CHECK(!set(def, "net", form::ACT_SET, "wifi_ssid", "x").ok && !set(def, "net", form::ACT_PROBE, "other").ok, "net: its two keys only");
+        } else {
+            CHECK(!set(def, "net", form::ACT_SET, "net_port", "8080").ok, "net: no SET without WiFi");
+        }
+    }
+
+    printf("forms [%s]: %d checks, %d failures\n", FORMS_BOARD, checks, fails);
+    return fails ? 1 : 0;
+}

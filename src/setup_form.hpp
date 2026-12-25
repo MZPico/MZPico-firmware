@@ -32,7 +32,11 @@
 // Pages: "card" (info rows), "sound" (sliders), "ini" / "ini0" (the sections
 // of the loaded mzpico.ini, entered / as the page list shows it), "types"
 // (section types that can be added), "=<section>" (the keys of a section:
-// the catalog's and the file's). Values are read from the loaded ini on
+// the catalog's and the file's), "Devices" (a link row per device: name,
+// on/off, base port), "dev=<section>" (one device: its switch, its port -
+// checked against the other devices' ports, src/dev_ports.hpp - and a link
+// to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
+// page's advanced rows). Values are read from the loaded ini on
 // every call and written through the SETCONFIG path; nothing is cached.
 #include <stdint.h>
 #include <string>
