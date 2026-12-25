@@ -766,7 +766,8 @@ bool needs_card(const char* page) {
 
 // The pages in files of their own are called from the small build() and
 // plan() below, not from under the frames of these two: core 1 has ~2 KB
-// of stack, and such a page may call FatFS (setup_page_ramdisks.cpp)
+// of stack, and such a page may call FatFS (setup_page_ramdisks.cpp) or is
+// followed by a mount (setup_page_drives.cpp)
 __attribute__((noinline)) static bool build_here(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     memset(&h, 0, sizeof(h));
     if (page[0] == '=' && page[1]) return build_section(c, page + 1, h, sink, user);
@@ -776,8 +777,6 @@ __attribute__((noinline)) static bool build_here(const Ctx& c, const char* page,
     if (!strcmp(page, "sound")) { build_sound(c, h, sink, user); return true; }
     if (!strcmp(page, DEVICES)) { build_devices(c, h, sink, user); return true; }
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return build_device(c, page + 4, h, sink, user);
-    if (drives::is_page(page)) return drives::build(c, page, h, sink, user);
-    if (menu_page::is_page(page)) return menu_page::build(c, page, h, sink, user);
 #ifdef USE_PICO_W
     if (!strcmp(page, "net")) { build_net(c, h, sink, user); return true; }
 #endif
@@ -927,8 +926,6 @@ static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char*
 __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (!strcmp(page, "types")) return act == ACT_SET && plan_type(c, key, p);
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return plan_device(c, page, act, key, value, p);
-    if (drives::is_page(page)) return drives::plan(c, page, act, key, value, p);
-    if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
 #ifdef USE_PICO_W
     const bool net = !strcmp(page, "net");    // two keys of [cloud]
 #else
@@ -998,12 +995,18 @@ __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, 
 }
 
 bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
-    if (rdpage::is_page(page)) { memset(&h, 0, sizeof(h)); return rdpage::build(c, page, h, sink, user); }
+    const bool rd = rdpage::is_page(page), drv = !rd && drives::is_page(page), menu = !rd && !drv && menu_page::is_page(page);
+    if (rd || drv || menu) memset(&h, 0, sizeof(h));
+    if (rd) return rdpage::build(c, page, h, sink, user);
+    if (drv) return drives::build(c, page, h, sink, user);
+    if (menu) return menu_page::build(c, page, h, sink, user);
     return build_here(c, page, h, sink, user);
 }
 
 bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (rdpage::is_page(page)) return rdpage::plan(c, page, act, sec, key, value, p);
+    if (drives::is_page(page)) return drives::plan(c, page, act, key, value, p);
+    if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
     return plan_here(c, page, act, sec, key, value, p);
 }
 

@@ -131,6 +131,12 @@ struct Plan {
     struct More { std::string sec, key, val; };
     std::vector<More> more;             // further keys of the same change, written in order after it
     std::string find_page, find_key;    // after the write: row = this key's row there
+    // Back to the empty plan, in place: `p = Plan()` builds a second Plan
+    // (~200 bytes) on the caller's stack, and core 1 has ~2 KB
+    void reset() {
+        code = 0; row = 0xFF; msg[0] = 0; name[0] = 0; write = false;
+        wsec.clear(); wkey.clear(); wval.clear(); more.clear(); find_page.clear(); find_key.clear();
+    }
 };
 // What OP_SET does; false = no such page / act
 bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p);

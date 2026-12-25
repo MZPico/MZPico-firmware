@@ -1203,7 +1203,11 @@ void UnicardDevice::formSink(const form::Field& f, void* user) {
 void UnicardDevice::cmdForm() {
     closeDir();
     const uint8_t op = buf_[0], n = buf_[1];
-    const std::string page = reinterpret_cast<char*>(buf_ + 2);
+    // static (one context, core 1), like the plan below: a SET of the Drives
+    // page mounts from under this frame (drives::applied), as deep as
+    // FDDMOUNT goes from its own small one
+    static std::string page;
+    page = reinterpret_cast<char*>(buf_ + 2);
     const char* sec = reinterpret_cast<char*>(buf_ + 2) + page.size() + 1;
     const char* key = sec + strlen(sec) + 1;
     const char* val = key + strlen(key) + 1;
@@ -1229,7 +1233,7 @@ void UnicardDevice::cmdForm() {
         if (!ini) return;
         c.ini = ini;
     }
-    form::Header h;
+    static form::Header h;
     if (op == form::OP_ROWS) {
         form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
         form_rec_size_ = form::ROW_SIZE;
@@ -1254,7 +1258,7 @@ void UnicardDevice::cmdForm() {
     }
     // OP_SET: what it means, the write, then where the row went
     static form::Plan p;
-    p = form::Plan();
+    p.reset();
     const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
     free(ini);
     if (!ok) { setError(uc::errBAD_PARAM); return; }

@@ -30,7 +30,9 @@ bool is_dir(const char* path) {
 }
 
 bool state(const char* sec, bool is_qd, unsigned drive, drives::State& st) {
-    st = drives::State();
+    st.mounted = st.dir = st.read_only = false;   // in place: no second State on the stack
+    st.fs = 0;
+    st.image.clear();
     if (is_qd) {
         const QDDevice* q = qd_of(sec);
         if (!q) return false;
@@ -78,7 +80,8 @@ int apply(const char* sec, bool is_qd, unsigned drive, const drives::Want& w) {
         // a folder in the drive is shown in the new format: mounted again
         // (the folder that is in it, which an explorer mount may have changed)
         if (!f->driveStatus(d).dir) return drives::R_OK;
-        const std::string cur = f->currentImage(d);              // a copy: the mount rewrites it
+        static std::string cur;                                  // static: the mount runs below this frame
+        cur = f->currentImage(d);                                // a copy: the mount rewrites it
         return mount_result(f->setDriveContent(d, cur.c_str()) >= 0, cur.c_str());
     }
     if (!w.image[0]) { f->ejectDrive(d); return drives::R_OK; }

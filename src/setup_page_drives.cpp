@@ -95,6 +95,11 @@ struct Drive {
     bool differs = false;       // the running drive holds something else than the ini says
 };
 
+// The drive a call works on, and the other drive taken() compares it with:
+// static (one context, core 1) - a Drive is ~200 bytes, and the mount that
+// follows a SET runs deep below these functions on a 2 KB stack
+static Drive g_drive, g_other;
+
 // A path without the slashes a directory may end with ("sd:/" stays)
 static std::string norm(std::string p) {
     while (p.size() > 1 && p.back() == '/' && p[p.size() - 2] != ':') p.pop_back();
@@ -106,9 +111,13 @@ static bool same_path(const std::string& a, const std::string& b) {
 }
 
 static void describe(const Sec& s, unsigned n, Drive& d) {
-    d = Drive();
+    // in place: `d = Drive()` would build a second Drive on the stack
     d.sec = &s;
     d.n = n;
+    d.image.clear();
+    d.image_set = d.cut = d.fs_set = d.wp = d.wp_set = d.wp_all = d.running = d.shown_dir = d.differs = false;
+    d.fs_cfg = 0;
+    d.shown.clear();
     if (s.qd) {
         if (!strcasecmp(s.name.c_str(), "qd")) strcpy(d.label, "Quick Disk");
         else snprintf(d.label, sizeof(d.label), "%.10s", s.name.c_str());
@@ -216,7 +225,7 @@ static void off_row(const char* sec, bool qd, Sink sink, void* user) {
 }
 
 static void drive_row(const Sec& s, unsigned n, Sink sink, void* user) {
-    Drive d;
+    Drive& d = g_drive;
     describe(s, n, d);
     char val[24];
     if (d.shown.empty()) strcpy(val, "empty");
@@ -274,7 +283,7 @@ static bool build_drive(const Ctx& c, const char* page, Header& h, Sink sink, vo
     unsigned n;
     const Sec* s = drive_of(secs, page, n);
     if (!s) return false;
-    Drive d;
+    Drive& d = g_drive;
     describe(*s, n, d);
     h.flags = PF_LIST;
     snprintf(h.title, sizeof(h.title), "%s [%.12s]", s->qd ? "Quick Disk" : d.label, s->name.c_str());
@@ -348,7 +357,7 @@ static bool taken(const std::vector<Sec>& secs, const Drive& me, const std::stri
         if (s.off) continue;
         for (unsigned n = s.qd ? 0 : 1; n <= (s.qd ? 0u : 4u); n++) {
             if (&s == me.sec && n == me.n) continue;
-            static Drive o;                   // static: see plan()
+            Drive& o = g_other;
             describe(s, n, o);
             if ((!o.image.empty() && same_path(o.image, path)) || (o.running && o.st.mounted && same_path(o.st.image, path))) {
                 strcpy(who, o.label);
@@ -365,9 +374,7 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* key, const ch
     unsigned n;
     const Sec* s = drive_of(secs, page, n);
     if (!s) return false;
-    // static (one context, core 1): the mount that follows a SET runs deep
-    // below this on a 2 KB stack
-    static Drive d;
+    Drive& d = g_drive;
     describe(*s, n, d);
     std::string v;
     const char* wkey;
@@ -412,7 +419,7 @@ void applied(const Ctx& c, const char* page, Plan& p) {
     unsigned n;
     const Sec* s = drive_of(secs, page, n);
     if (!s) return;
-    static Drive d;
+    Drive& d = g_drive;
     describe(*s, n, d);
     if (!d.running) return;                   // the device starts with the next restart: RESTART stands
     const What what = !strcasecmp(p.wkey.c_str(), d.k_image) ? CH_IMAGE : !strcasecmp(p.wkey.c_str(), d.k_wp) ? CH_WP : CH_FS;
