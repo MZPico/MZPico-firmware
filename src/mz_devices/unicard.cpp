@@ -1216,6 +1216,7 @@ void UnicardDevice::cmdForm() {
         streamNext();
         return;
     }
+    if (op == form::OP_DIR) { cmdFormDir(n, page.c_str(), sec, key); return; }
     if (op > form::OP_SET) { setError(uc::errBAD_PARAM); return; }
     // core 1 has ~2 KB of stack and SET ends in the ini rewrite: the card
     // record goes into rec_ (free: no stream is running), the plan is static
@@ -1271,6 +1272,108 @@ void UnicardDevice::cmdForm() {
     }
     form::pack_result(p, buf_);
     setOutput(buf_, form::RESULT_SIZE, false);
+}
+
+// ---- FORM op 4: one window of a directory for the Settings file picker
+// (setup_picker.hpp). A window is one pass over the directory (two for a
+// jump or a short "before"); nothing is kept between calls ----
+
+// Offers every usable entry of dir ("" = the volumes and the special values)
+FRESULT UnicardDevice::pickScan(const char* dir, uint8_t accept, pick::Window& w) {
+    const size_t dl = strlen(dir);
+    if (!dl) {
+        for (unsigned i = 0; ; i++) {
+            const char* s = pick::special(accept, i);
+            if (!s) break;
+            w.offer(pick::K_FILE, s, 0);
+        }
+        for (uint8_t i = 0; i < device_count; i++) {
+            char vol[MAX_DEV_NAME_LENGTH + 2];
+            snprintf(vol, sizeof(vol), "%s:", devices[i].name);
+            if (!isCloudPath(vol)) w.offer(pick::K_DIR, vol, 0);   // device images are local files
+        }
+        return FR_OK;
+    }
+    FRESULT r = f_opendir(&dir_, dir);
+    if (r != FR_OK) return r;
+    w.offer(pick::K_UP, "..", 0);              // from a volume's root: to the volumes
+    for (unsigned guard = 0; guard < pick::SCAN_MAX; guard++) {
+        r = f_readdir(&dir_, &fno_);
+        if (r != FR_OK || !fno_.fname[0]) break;
+        if (fno_.fattrib & (AM_HID | AM_SYS)) continue;
+        const bool is_dir = fno_.fattrib & AM_DIR;
+        if (!is_dir && !pick::accepts(accept, fno_.fname)) continue;
+        // dir ends in '/': the value would be dir + name
+        if (dl + strlen(fno_.fname) > pick::PATH_LEN) { w.hidden++; continue; }
+        w.offer(is_dir ? pick::K_DIR : pick::K_FILE, fno_.fname, static_cast<uint32_t>(fno_.fsize));
+    }
+    f_closedir(&dir_);
+    return r;
+}
+
+void UnicardDevice::cmdFormDir(uint8_t n, const char* path, const char* accept_s, const char* anchor_s) {
+    uint8_t mode = n & 0x0F, kind = n >> 4;
+    const uint8_t accept = accept_s[0] ? static_cast<uint8_t>(accept_s[0] - '0') : 0;
+    if (mode > pick::M_JUMP || kind > pick::K_AUTO || accept >= pick::A_COUNT) { setError(uc::errBAD_PARAM); return; }
+    // the directory with its slash ("sd:/games/"), as the values are built
+    // from it; "" = the volumes. The parameters sit in buf_: copied first
+    static char dir[pick::PATH_LEN + 2];
+    static pick::Window w;
+    char anchor[pick::NAME_LEN + 1];
+    size_t dl = strlen(path);
+    if (dl > pick::PATH_LEN - 1) { setError(uc::errBAD_PARAM); return; }
+    memcpy(dir, path, dl + 1);
+    if (dl && dir[dl - 1] != '/') { dir[dl++] = '/'; dir[dl] = 0; }
+    strncpy(anchor, anchor_s, pick::NAME_LEN);
+    anchor[pick::NAME_LEN] = 0;
+    if (kind == pick::K_AUTO) {
+        // an anchor from an ini value: a file or a directory?
+        kind = pick::K_FILE;
+        if (!dl) { if (strchr(anchor, ':')) kind = pick::K_DIR; }
+        else if (anchor[0] && dl + strlen(anchor) <= pick::PATH_LEN) {
+            char full[pick::PATH_LEN + 2];
+            snprintf(full, sizeof(full), "%s%s", dir, anchor);
+            if (f_stat(full, &fno_) == FR_OK && (fno_.fattrib & AM_DIR)) kind = pick::K_DIR;
+        }
+    }
+    form_recs_.assign((pick::WIN + 1) * pick::REC_SIZE, 0);
+    uint8_t* buf = form_recs_.data();
+    uint8_t sel = 0;
+    FRESULT r = FR_OK;
+    if (mode == pick::M_JUMP) {
+        w.start(buf, pick::M_FIND, 0, anchor);
+        r = pickScan(dir, accept, w);
+        if (r == FR_OK && w.count) {
+            kind = w.entry(0)[0];
+            memcpy(anchor, w.entry(0) + 7, pick::NAME_LEN + 1);
+            mode = pick::M_AT;
+        }
+    }
+    if (mode != pick::M_JUMP) {
+        w.start(buf, mode, kind, anchor);
+        r = pickScan(dir, accept, w);
+        if (r == FR_OK && ((mode == pick::M_BEFORE && w.count < pick::WIN) || (mode == pick::M_AT && !w.count))) {
+            // fewer than a window before the anchor: the first window, the
+            // cursor on the entry before the anchor. Nothing at the anchor
+            // (the ini names a file that is not there): the first window
+            if (mode == pick::M_BEFORE && w.before) sel = static_cast<uint8_t>(w.before - 1);
+            w.start(buf, pick::M_FIRST, 0, "");
+            r = pickScan(dir, accept, w);
+        } else if (mode == pick::M_BEFORE) sel = pick::WIN - 1;
+        else if (mode == pick::M_AT && w.count < pick::WIN && (w.flags & pick::H_PREV)) {
+            // the anchor is near the end: the last window, the cursor on it
+            const uint8_t tail = w.count;
+            w.start(buf, pick::M_LAST, 0, "");
+            r = pickScan(dir, accept, w);
+            if (w.count >= tail) sel = static_cast<uint8_t>(w.count - tail);
+        }
+    }
+    if (r != FR_OK) { std::vector<uint8_t>().swap(form_recs_); ffDone(r); return; }
+    w.finish(accept, sel);
+    form_recs_.resize((w.count + 1u) * pick::REC_SIZE);
+    form_rec_size_ = pick::REC_SIZE;
+    stream_ = Stream::FORM;
+    streamNext();
 }
 
 void UnicardDevice::cmdGetConfig() {

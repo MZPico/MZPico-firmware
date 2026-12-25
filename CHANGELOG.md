@@ -4,6 +4,21 @@ All notable changes to the MZPico firmware.
 
 ## Unreleased
 
+### Added
+
+- **Settings: a file picker** (issue #27). `CR` on a path key of the Options
+  page (`image_disk1`..., `image`) opens a browser of `sd:/` and `flash:/`
+  instead of a text field: Up/Down, Left/Right for 14 entries at a time,
+  `CR` opens a folder or takes the file, `F1` takes the folder under the
+  cursor (floppy drives and the Quick Disk accept a directory), `F2` types a
+  path (a file that does not exist yet), `DEL` = none, a letter jumps to the
+  first name beginning with it. It starts at the current value and lists
+  only what the key can use (DSK, MZQ, MZF and `@menu`/`@explorer`, any
+  file), sorted, folders first. The card sorts and filters (`FORM` op 4,
+  `src/setup_picker.hpp`): one pass over the directory per window of 14
+  entries, nothing kept on the heap, so the Z80 holds 14 entries however
+  big the directory is. Setup grew by 3.7 KB (19 KB still free).
+
 ### Changed
 
 - **Settings runs on forms** (issue #26; no visible change). The setup

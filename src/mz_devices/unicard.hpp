@@ -16,6 +16,7 @@
 #include "cloud_fs.hpp"
 #include "unicard_net.hpp"
 #include "setup_form.hpp"
+#include "setup_picker.hpp"
 
 constexpr uint8_t UNICARD_DEFAULT_BASE_PORT = 0x50;
 // ini section name: the management device keeps its historical [pico_mgr]
@@ -132,6 +133,8 @@ private:
     void cmdWifiScan();
     void cmdIni();
     void cmdForm();
+    void cmdFormDir(uint8_t n, const char* path, const char* accept, const char* anchor);   // the file picker
+    FRESULT pickScan(const char* dir, uint8_t accept, pick::Window& w);
     char* iniText();                   // the loaded ini (malloc), nullptr + status on failure
     FRESULT applyConfig(const char* sec, const char* key, const char* val);
     void cmdCopy();
