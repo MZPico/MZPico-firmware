@@ -6,6 +6,7 @@
 #include "ini_catalog.hpp"
 #include "setup_picker.hpp"
 #include "dev_ports.hpp"
+#include "setup_page_menu.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -762,6 +763,7 @@ bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     if (!strcmp(page, "sound")) { build_sound(c, h, sink, user); return true; }
     if (!strcmp(page, DEVICES)) { build_devices(c, h, sink, user); return true; }
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return build_device(c, page + 4, h, sink, user);
+    if (menu_page::is_page(page)) return menu_page::build(c, page, h, sink, user);
 #ifdef USE_PICO_W
     if (!strcmp(page, "net")) { build_net(c, h, sink, user); return true; }
 #endif
@@ -779,6 +781,7 @@ unsigned pages(uint8_t* out, unsigned max) {
         { K_WIFI, "WiFi", 2 },
         { K_SOUND, "Sound", 1 },
         { K_CLOCK, "Clock", 0 },
+        { K_FORM, menu_page::LIST, 0 }, // the boot menu's entries, what starts at power-on
         { K_CONFIG, "Config", 0 },      // holds "Restart the card"
         { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports
         { K_OPTIONS, "Options", 0 },    // last: the every-key editor
@@ -908,6 +911,7 @@ static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char*
 bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (!strcmp(page, "types")) return act == ACT_SET && plan_type(c, key, p);
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return plan_device(c, page, act, key, value, p);
+    if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
 #ifdef USE_PICO_W
     const bool net = !strcmp(page, "net");    // two keys of [cloud]
 #else

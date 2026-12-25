@@ -126,6 +126,7 @@ struct Plan {
     char name[32] = {0};
     bool write = false;                 // then: section wsec, key wkey = wval
     std::string wsec, wkey, wval;
+    std::string wkey2, wval2;           // a second key of wsec, written after the first (wkey2 empty: none)
     std::string find_page, find_key;    // after the write: row = this key's row there
 };
 // What OP_SET does; false = no such page / act

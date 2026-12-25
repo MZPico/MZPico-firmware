@@ -1260,7 +1260,8 @@ void UnicardDevice::cmdForm() {
     if (p.write) {
         // as SETCONFIG refuses them
         if (p.wsec.empty() || p.wkey.empty() || p.wsec.find(']') != std::string::npos || p.wkey.find('=') != std::string::npos) { setError(uc::errBAD_PARAM); return; }
-        const FRESULT r = applyConfig(p.wsec.c_str(), p.wkey.c_str(), p.wval.c_str());
+        FRESULT r = applyConfig(p.wsec.c_str(), p.wkey.c_str(), p.wval.c_str());
+        if (r == FR_OK && !p.wkey2.empty()) r = applyConfig(p.wsec.c_str(), p.wkey2.c_str(), p.wval2.c_str());
         if (r != FR_OK) { ffDone(r); return; }
     }
     if (!p.find_page.empty()) {
