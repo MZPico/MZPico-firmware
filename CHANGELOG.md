@@ -18,6 +18,33 @@ All notable changes to the MZPico firmware.
   `src/setup_picker.hpp`): one pass over the directory per window of 14
   entries, nothing kept on the heap, so the Z80 holds 14 entries however
   big the directory is. Setup grew by 3.7 KB (19 KB still free).
+- **Settings: Devices page** (issue #31). Every device with its state and
+  first I/O port - one row per device section of `mzpico.ini` ("Floppy
+  drives  on  0xD8"; `[fdc2]` is "Floppy drives 2"), and the device types
+  the file does not have as "off". `CR` opens a device: **Switched on**
+  (`enabled`; switching on a type that is not in the file adds its
+  section), **Base port** (typed; `DEL` = the default) and **All its
+  settings...**, the section as on Options. `[pico_mgr]` and `[sramdisk]`
+  stay on ("Needed for the menu"), the SRAM card stays at 0xF8 (the ROM
+  boots it only there), the beeper's ports are fixed, and a device this
+  board cannot run shows "(Deluxe)". Changes apply after Config -> Restart
+  the card.
+- **Port check.** Switching a device on or moving it is refused when one of
+  its ports belongs to another switched-on device ("Port 50 is used by
+  pico_mgr"): of two devices on a port only the first answers reads and
+  both get the writes, and a third is silently not connected. The shared
+  reset strobe of the SRAM card and the paged RAM disk (read of 0xF8) is
+  allowed. A device that is off can be moved anywhere ("Saved, but fdc
+  uses D8"). The Options page writes such a change and reports it with the
+  same sentence instead of "Saved: restart on Config". The ports of a
+  device type come from a table (`src/dev_ports.cpp`, tied to the device
+  headers by static_asserts), so nothing is instantiated to ask.
+- **Settings: WiFi -> `A`, advanced** (Pico W): the NET games relay,
+  `[cloud] net_relay` and `net_port`, as two rows of a form. The WiFi
+  page's footer now reads `Up/Dn  CR network  A advanced  ESC`.
+- For both, the setup program learned one thing: `CR` on a link row of a
+  form opens the form it names (202 bytes on the Z80; setup ends at 0x77E3,
+  22.5 KB below the stack). The pages themselves are composed by the card.
 
 ### Changed
 

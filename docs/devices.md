@@ -22,8 +22,12 @@ Every device setting is on the Settings program's **Options** page:
 3. Pick the setting, press `CR`, change it, `CR` again.
 4. `ESC` back to the page list, go to **Config**, choose **Restart the card**.
 
-To switch a device off, set its `enabled` to off; to add one, choose
-**Add a section…**. Details: [Settings → Options](settings.md#options).
+To switch a device on or off, or to move it to other I/O ports, use the
+**Devices** page instead: it lists every device with its state and port and
+refuses a port another device already uses
+([Settings → Devices](settings.md#devices)). A second device of a type is
+added with Options → **Add a section…**
+([Settings → Options](settings.md#options)).
 (Or edit `mzpico.ini` on a PC — all keys are in [Configuration](configuration.md).)
 
 Images can live on `sd:/` or `flash:/`. For disks you write to often, prefer

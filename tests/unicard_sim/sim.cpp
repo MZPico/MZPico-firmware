@@ -363,7 +363,7 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
       auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
       auto pg = rows("", 10);
-      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Clock/5 Config/3 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
+      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Clock/5 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
       writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[fdc]\r\nimage_disk1 = sd:/a.dsk ; note\r\nFS_DISK1=cpm\r\nmy_key=7\r\n[qd]\r\nenabled=false\r\n[pico_mgr]\r\n[foo2]\r\nx=1\r\n");
       auto il = rows("ini");
       CHECK(il.size() == 7 && il[0][0] == form::VERSION && (il[0][1] & form::PF_LIST) && il[0][2] == 6 && str(il[0], 4) == "Sections of mzpico.ini:", "FORM ini: header, 5 sections + add (%zu)", il.size());
@@ -410,6 +410,38 @@ int main() {
       writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
       form(3, form::ACT_SET, "types", "", "menu"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is already there", "FORM add: [menu] exists once"); }
       form(3, form::ACT_SET, "types", "", "psg"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM add: a type of another board"); }
+      // Devices (issue #31): one row per device, a page per device, port checks
+      // (the rules per board class: forms.cpp; here the writes, on a Frugal build)
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_mgr]\r\n[fdc]\r\n[qd]\r\nenabled=false\r\n[psg]\r\n");
+      auto dv = rows("Devices");
+      CHECK(dv.size() == 1 + 8 && (dv[0][1] & form::PF_LIST) && str(dv[0], 4) == "Device             On  Port", "FORM Devices: 5 sections + 3 absent types (%zu)", dv.size());
+      CHECK(dv.size() == 9 && str(dv[1], 4) == "SRAM card (boot)   on  0xF8" && str(dv[2], 4) == "Menu and explorer  on  0x50" && str(dv[3], 4) == "Floppy drives      on  0xD8"
+            && str(dv[4], 4) == "Quick Disk         off 0xF4" && (dv[4][1] & form::F_DIM) && str(dv[5], 4) == "SN76489 sound      (Deluxe)" && (dv[5][1] & form::F_LOCK)
+            && str(dv[6], 4) == "Paged RAM disk     (Deluxe)" && str(dv[7], 4) == "MZPico RAM disk    off 0x45" && str(dv[8], 4) == "8253 beeper        (Deluxe)", "FORM Devices rows");
+      form(2, 2, "Devices"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_LINK && str(f, 40) == "dev=fdc" && str(f, 8) == "fdc" && str(f, 136) == "fdc: ports D8-DF", "FORM field: a device row"); }
+      form(2, 4, "Devices"); { auto f = out(194); CHECK(f.size() && (f[1] & form::F_LOCK) && str(f, 72) == "Needs the Deluxe board", "FORM field: a device of another board"); }
+      auto d1 = rows("dev=fdc");
+      CHECK(d1.size() == 4 && str(d1[0], 4) == "[fdc] Floppy drives" && str(d1[1], 4) == "Switched on        yes" && d1[1][0] == form::W_TOGGLE && str(d1[2], 4) == "Base port          0xD8" && d1[2][0] == form::W_PORT
+            && str(d1[3], 4) == "All its settings..." && d1[3][0] == form::W_LINK, "FORM dev=fdc rows (%zu)", d1.size());
+      form(2, 2, "dev=fdc"); { auto f = out(194); CHECK(f.size() && str(f, 40) == "=fdc", "FORM field: the link to the section's keys"); }
+      form(1, 0, "dev=psg"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM dev= of another board's type"); }
+      form(3, form::ACT_NEXT, "dev=fdc", "fdc", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && str(r, 2) == "Saved: restart on Config" && slurp().find("[fdc]\r\nenabled=false\r\n") != std::string::npos, "FORM dev: switched off"); }
+      { auto l = rows("Devices"); CHECK(l.size() == 9 && str(l[3], 4) == "Floppy drives      off 0xD8", "FORM Devices follows the file"); }
+      form(3, form::ACT_NEXT, "dev=fdc", "fdc", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("[fdc]\r\n[qd]") != std::string::npos, "FORM dev: switched on, the key goes"); }
+      form(3, form::ACT_NEXT, "dev=pico_mgr", "pico_mgr", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needed for the menu" && slurp().find("[pico_mgr]\r\n[fdc]") != std::string::npos, "FORM dev: pico_mgr stays on"); }
+      { const std::string before = slurp();
+        form(3, form::ACT_SET, "dev=fdc", "fdc", "base_port", "0x4E"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Port 50 is used by pico_mgr" && slurp() == before, "FORM dev: a taken port is refused ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+        form(3, form::ACT_SET, "dev=qd", "qd", "base_port", "0xD8"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, but fdc uses D8" && slurp().find("base_port=0xD8\r\n") != std::string::npos, "FORM dev: a device that is off moves with a warning"); }
+        form(3, form::ACT_NEXT, "dev=qd", "qd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Port D8 is used by fdc" && slurp().find("[qd]\r\nenabled=false\r\n") != std::string::npos, "FORM dev: and cannot be switched on there"); }
+        form(3, form::ACT_DEFAULT, "dev=qd", "qd", "base_port"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp() == before, "FORM dev: DEL puts the port back (row %d)", r.size() ? r[1] : -1); } }
+      form(3, form::ACT_SET, "dev=fdc", "fdc", "base_port", "0xb8"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("[fdc]\r\nbase_port=0xB8\r\n") != std::string::npos, "FORM dev: a free port is written (row %d)", r.size() ? r[1] : -1); }
+      { auto l = rows("Devices"); CHECK(l.size() == 9 && str(l[3], 4) == "Floppy drives      on  0xB8", "FORM Devices shows the new port"); }
+      form(3, form::ACT_NEXT, "dev=pico_rd", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("[pico_rd]\r\nenabled=true\r\n") != std::string::npos, "FORM dev: an absent device is added"); }
+      { auto l = rows("Devices"); CHECK(l.size() == 9 && str(l[6], 4) == "MZPico RAM disk    on  0x45" && str(l[7], 4) == "Paged RAM disk     (Deluxe)", "FORM Devices: the added device is a section now"); }
+      // the Options editor writes the same change and says what is wrong with it
+      form(3, form::ACT_SET, "=pico_rd", "pico_rd", "base_port", "0x4F"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, but pico_mgr uses 50" && slurp().find("base_port=0x4F\r\n") != std::string::npos, "FORM =section: a clash is a warning ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+      form(1, 0, "net"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM net: Pico W only"); }
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
       // sound (this harness is a Frugal build: no sound device runs), card
       auto sn = rows("sound");
       CHECK(sn.size() == 3 && !(sn[0][1] & form::PF_LIST) && str(sn[1], 4) == "No sound device in the ini" && sn[1][2] == 3 && sn[2][2] == 4, "FORM sound without devices");
