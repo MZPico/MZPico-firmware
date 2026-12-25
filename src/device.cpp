@@ -37,6 +37,7 @@
 #include "embedded_mzf.hpp"
 #include "card_info.hpp"
 #include "clock.hpp"
+#include "ini_check.hpp"
 #ifdef USE_PICO_W
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
@@ -348,25 +349,16 @@ std::string stripTrailingNumbers(const std::string& s) {
     return s.substr(0, end);
 }
 
-// Comma-separated port list: "0xD8, 0xD9" or decimal. No <sstream>: it
-// drags libstdc++'s whole locale/iostream machinery (wchar_t time_get...,
-// ~100 KB) into an image that must stay below the 1 MB flash_fs boundary.
+// Comma-separated port list: "0xD8, 0xD9" or decimal. The parsing is
+// ini_parse_ports (ini_check.cpp), shared with the INICHECK test-parse so
+// the two cannot disagree. No <sstream>: it drags libstdc++'s whole
+// locale/iostream machinery (wchar_t time_get..., ~100 KB) into an image
+// that must stay below the flash_fs boundary.
 static std::vector<uint8_t> parsePortsList(const char* s) {
-    std::vector<uint8_t> out;
-    if (!s) return out;
-    while (*s) {
-        const char* end = std::strchr(s, ',');
-        if (!end) end = s + std::strlen(s);
-        while (s < end && std::isspace(static_cast<unsigned char>(*s))) ++s;
-        if (s < end) {
-            // strtoul base 0 takes 0x.. hex and plain decimal; it stops at
-            // trailing blanks and at the comma
-            unsigned long num = std::strtoul(s, nullptr, 0);
-            if (num <= 0xFF) out.push_back(static_cast<uint8_t>(num));
-        }
-        s = *end ? end + 1 : end;
-    }
-    return out;
+    uint8_t ports[32];   // a device has at most MAX_DEVICE_PORTS (16)
+    int n = ini_parse_ports(s, ports, sizeof(ports));
+    if (n > (int)sizeof(ports)) n = sizeof(ports);   // too many either way: setPortsList refuses
+    return std::vector<uint8_t>(ports, ports + n);
 }
 
 // Helper to create consecutive port list from base_port and count
