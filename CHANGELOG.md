@@ -6,6 +6,24 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
+- **Settings: Drives page** (issue #28). Floppy drives 1-4 and the Quick
+  Disk, one row each with what is in the drive ("Floppy 2   games/  prot",
+  "empty"). `CR` opens a drive: **Disk** (the file picker: a DSK/MZQ image
+  or a folder; `DEL` empties the drive), **Folder format** (auto / BASIC /
+  CP/M, floppy drives) and **Write protect**. Unlike the other pages a
+  change is saved to `mzpico.ini` **and made at once** in the running
+  device, like the explorer's F3 mounts but permanent: the image a Z80 reset
+  reverts the drive to is updated too, so the disk is still there after a
+  reset and after a restart. Refused with a message: an image or folder
+  that another drive already holds ("Already in Floppy 2"). A folder that
+  does not fit the RAM is saved and reported ("Saved, no RAM to mount it").
+  A controller that is off or not in the ini is one row leading to its
+  switch on the Devices page; a second controller's drives are listed as
+  "fdc2 #1". The page is composed by the card (`src/setup_page_drives.cpp`,
+  the running devices behind `src/mz_devices/setup_drives_live.cpp`): the
+  Z80 setup program did not change. Host tests: the page through
+  `unicard.cpp` (sim.cpp 12k) and against the real `fdc.cpp`/`qd.cpp`
+  (`tests/unicard_sim/drives_real.cpp`).
 - **Settings: RAM disks page** (issue #30, `RAMdisks` in the page list,
   before Clock). The MZPico RAM disk (`[pico_rd]`) and the paged RAM disk
   (`[ramdisk]`, Deluxe; "(Deluxe)" and locked on Frugal) in plain words:

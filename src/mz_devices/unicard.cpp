@@ -14,6 +14,7 @@
 #include "cloud_fs.hpp"
 #include "card_info.hpp"
 #include "ini_catalog.hpp"
+#include "setup_page_drives.hpp"
 #include <ctype.h>
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
@@ -1272,6 +1273,8 @@ void UnicardDevice::cmdForm() {
         ini = iniText();
         if (!ini) return;
         c.ini = ini;
+        // the Drives page: the running drive follows the file at once
+        if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p);
         p.row = form::find_row(c, p.find_page.c_str(), p.find_key.c_str());
         free(ini);
     }

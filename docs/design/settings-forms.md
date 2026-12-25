@@ -85,6 +85,8 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
 | `Devices` | one link row per device: name, on/off, base port (issue #31) | Devices (a `K_FORM` page) |
 | `dev=<section>` | one device: its switch, its base port, a link to `=<section>` | Devices → a device |
 | `net` | `[cloud] net_relay`, `net_port` (Pico W) | WiFi → `A` |
+| `Drives` | one link row per floppy drive and Quick Disk: what is in it (issue #28) | Drives (a `K_FORM` page) |
+| `drv=<n><section>` | one drive (`drv=1fdc`, `drv=0qd`): the disk (a picker row), the folder format, the write protection | Drives → a drive |
 | `RAMdisks` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
 | `rdadv=<section>` | the `mode=cow` details: pool, learning, a link to `=<section>` | RAM disks → Advanced... |
 
@@ -131,6 +133,53 @@ setup.c) and comes back to the row it left. `Devices` → `dev=<section>` →
 The WiFi page's `A` opens the form `net` with `form_open` — the same few
 lines any hand-written page needs to show a form of its own.
 
+## Drives: a page that changes running devices (issue #28)
+
+`src/setup_page_drives.{hpp,cpp}` — the first page in a file of its own
+(`form::build`, `form::plan` and the page table call into it with one line
+each) and the first whose SET does more than write the ini. The Z80 program
+did not change for it: link rows, a `W_FILE` row, a choice and a toggle.
+
+- **The page works on the ini text** like every form, and asks the running
+  devices through `drives::live` — two function pointers (`state`, `apply`)
+  that `src/mz_devices/setup_drives_live.cpp` installs at start. Without
+  them (the per-board forms test) every drive is "not running" and a change
+  is the usual "Saved: restart on Config".
+- **A row shows what is in the drive**, not what the ini says, when the
+  device runs; if the two differ (an explorer F3 mount, a configured disk
+  that did not mount) the help line says `Until reset. ini: <name>` and the
+  picker row's edit text is empty, so that any pick is sent (the Z80 skips a
+  SET whose value equals the edit text).
+- **SET**: `drives::plan` decides (the key, the "one image or folder in one
+  drive" refusal against the ini's and the running drives' contents of every
+  controller), `cmdForm` writes through `applyConfig` as always, then calls
+  `drives::applied` with the ini as it is now. That reads the drive's whole
+  configuration back from the file and hands it to the device:
+  `FDCDevice::setDriveConfig` (the image `softReset()` reverts to, the
+  folder format, the write protection) or `QDDevice::setConfigPath` /
+  `setWriteProtected`, and — when the image changed, or the format of a
+  folder that is in the drive — `setDriveContent` / `ejectDrive`, the calls
+  FDDMOUNT makes, in the same context (core 1, the unicard handler, under
+  EXWAIT). Write protection never remounts a floppy; the Quick Disk opens
+  its image again (`setWriteProtected` always did).
+- **The write comes first.** A mount that fails afterwards (no RAM for a
+  folder's model, a file that does not open) leaves the setting saved and
+  the drive empty, and the answer says so; the reset-revert image is the
+  ini's, so a reset tries again, as a restart would.
+- **Off or absent controllers** are one link row to `dev=<section>`: the
+  Devices page owns the switch, no device is created from here.
+- Core-1 stack: the mount runs below `cmdForm` → `applied` → `apply`, so
+  the `Drive` records of `plan`/`applied` are static, and `is_dir` keeps its
+  `FILINFO` static.
+- `FDCDevice::setDriveContent` now clears `cur_image` when a mount fails
+  (the drive is empty then; it used to keep the previous name, which
+  `cmdX_MOUNTS` and this page would show).
+
+Tests: `sim.cpp` 12k (through `unicard.cpp`, stand-in devices that mirror
+the mount rules), `drives_real.cpp` (the real `fdc.cpp`, `qd.cpp` and byte
+sources over the POSIX FatFS stub: mounts, formats, `softReset()` keeping
+what the page set and reverting what F3 mounted), `forms.cpp` (default ini
+per board class).
 ## RAM disks and the fit estimate (issue #30)
 
 The first page in a file of its own: `src/setup_page_ramdisks.cpp`, called

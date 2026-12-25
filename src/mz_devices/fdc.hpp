@@ -50,6 +50,16 @@ public:
     int setDriveContent(uint8_t drive_id, const char* file_path);
     void ejectDrive(uint8_t drive_id); // leave the drive empty (session state)
     const std::string& currentImage(uint8_t drive_id) const { return cur_image[drive_id < FDC_NUM_DRIVES ? drive_id : 0]; }
+    // The Settings Drives page: what a drive holds right now, and a change
+    // of its ini configuration while the device runs. setDriveConfig only
+    // records (the image a Z80 reset reverts to, the folder format of the
+    // next directory mount, the write protection - that one acts at once);
+    // the caller mounts with setDriveContent / ejectDrive.
+    // fs: 0 none, 1 basic, 2 cpm (a directory mount); read_only: the image
+    // file cannot be written; protect: the configured write protection
+    struct DriveStatus { bool mounted, dir, read_only, protect; uint8_t fs; };
+    DriveStatus driveStatus(uint8_t drive_id) const;
+    void setDriveConfig(uint8_t drive_id, const char* image, uint8_t fs_cfg, bool wp);
 
 private:
     static int ReadThunk(MZDevice* dev, uint8_t port, uint8_t* dt, uint8_t high_addr);
