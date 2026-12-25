@@ -9,6 +9,7 @@
 #include "config.hpp"
 #include "sharpmz_ascii.h"
 #include "embedded_mzf.hpp"
+#include "ini_move.hpp"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -613,7 +614,7 @@ int main() {
       CHECK(l.size() == 8 && str(l[3], 4) == "1 flappy          flappy.mzf" && str(l[4], 4) == "2 Settings            @setup" && str(l[5], 4) == "Z Zork I          Zork I.DSK" && str(l[6], 4) == " Add an entry...    5 of 13", "Menu rows after adds: '%s' '%s' '%s'", str(l[3], 4).c_str(), str(l[5], 4).c_str(), str(l[6], 4).c_str());
       // one entry
       auto e = rows("menu=key_1");
-      CHECK(e.size() == 4 && str(e[0], 4) == "Menu entry 1" && str(e[1], 4) == "Key     1" && e[1][0] == form::W_TEXT && str(e[2], 4) == "Name    flappy" && str(e[3], 4) == "Starts  sd:/games/flappy.mzf" && e[3][0] == form::W_FILE, "menu=key_1 rows (%zu)", e.size());
+      CHECK(e.size() == 6 && str(e[0], 4) == "Menu entry 1        3rd of 5" && str(e[4], 4) == "Move up" && e[4][0] == form::W_CHOICE && str(e[5], 4) == "Move down" && str(e[1], 4) == "Key     1" && e[1][0] == form::W_TEXT && str(e[2], 4) == "Name    flappy" && str(e[3], 4) == "Starts  sd:/games/flappy.mzf" && e[3][0] == form::W_FILE, "menu=key_1 rows (%zu)", e.size());
       { auto f = field("menu=key_1", 1); CHECK(str(f, 40) == "Name" && str(f, 72) == "flappy" && str(f, 136) == "6 of 24 characters", "entry field: name"); }
       { auto f = field("menu=key_1", 2); CHECK(f.size() && f[3] == pick::A_RUN && str(f, 40) == "Starts" && str(f, 72) == "sd:/games/flappy.mzf", "entry field: target"); }
       // awkward characters go through the ini's quoting and come back
@@ -640,14 +641,14 @@ int main() {
         form(3, form::ACT_NEXT, "menu=key_1", "", "Name"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "entry: only SET"); }
         form(3, form::ACT_SET, "menu=key_1", "", "other", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "entry: its three rows only"); } }
       { auto r = set("menu=key_1", form::ACT_SET, "Starts", "sd:/games/bird.m12"); CHECK(r.size() && r[0] == 0 && r[1] == 2 && has("key_1=Flappy Bird|sd:/games/bird.m12\r\n"), "entry target: written (row %d)", r.size() ? r[1] : -1); }
-      // a new key: the entry is written under it, the old line goes; the old page is empty (the Z80 returns to the list)
+      // a new key: the entry's line is renamed where it stands (issue #44); the old page is empty (the Z80 returns to the list)
       { auto r = set("menu=key_1", form::ACT_SET, "Key", "x");
-        CHECK(r.size() && r[0] == 0 && r[1] == 0xFF && str(r, 2) == "Saved: it is on key X now" && has("key_x=Flappy Bird|sd:/games/bird.m12\r\n") && !has("\r\nkey_1="), "entry key: changed ('%s') '%s'", str(r, 2).c_str(), slurp().c_str());
-        CHECK(ram() == "key_b=Basic|@basic key_e=Explorer|@explorer key_2=Settings|@setup key_z=Zork I|sd:/disks/Zork I.DSK key_x=Flappy Bird|sd:/games/bird.m12 ", "entry key: the menu's copy '%s'", ram().c_str());
+        CHECK(r.size() && r[0] == 0 && r[1] == 0xFF && str(r, 2) == "Saved: it is on key X now" && has("\r\n;key_1=My game|sd:/games/game.mzf\r\nkey_x=Flappy Bird|sd:/games/bird.m12\r\nkey_2=Settings|@setup\r\n") && !has("\r\nkey_1="), "entry key: changed ('%s') '%s'", str(r, 2).c_str(), slurp().c_str());
+        CHECK(ram() == "key_b=Basic|@basic key_e=Explorer|@explorer key_x=Flappy Bird|sd:/games/bird.m12 key_2=Settings|@setup key_z=Zork I|sd:/disks/Zork I.DSK ", "entry key: the menu's copy keeps the entry's place '%s'", ram().c_str());
         auto gone = rows("menu=key_1"); CHECK(gone.size() == 1 && gone[0][2] == 0, "entry key: the old page is empty (%zu)", gone.size());
-        auto now = rows("menu=key_x"); CHECK(now.size() == 4 && str(now[0], 4) == "Menu entry X", "entry key: the new page"); }
+        auto now = rows("menu=key_x"); CHECK(now.size() == 6 && str(now[0], 4) == "Menu entry X        3rd of 5", "entry key: the new page, at the old place '%s'", now.size() ? str(now[0], 4).c_str() : ""); }
       // remove (the Z80 asks first: the row's edit text)
-      { auto r = set("Menu", form::ACT_DEFAULT, "menu=key_2"); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Removed from the menu" && !has("key_2=") && ram().find("key_2") == std::string::npos, "Menu remove (row %d) '%s'", r.size() ? r[1] : -1, ram().c_str());
+      { auto r = set("Menu", form::ACT_DEFAULT, "menu=key_2"); CHECK(r.size() && r[0] == 0 && r[1] == 3 && str(r, 2) == "Removed from the menu" && !has("key_2=") && ram().find("key_2") == std::string::npos, "Menu remove (row %d) '%s'", r.size() ? r[1] : -1, ram().c_str());
         r = set("Menu", form::ACT_DEFAULT, "menu=key_2"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is gone already", "Menu remove: twice");
         form(3, form::ACT_SET, "Menu", "", "menu=key_b", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "Menu: an entry row takes DEL only"); } }
       // 13 entries fit the menu (18 items: F Q C M, 13, Settings)
@@ -657,7 +658,7 @@ int main() {
         { auto f = field("Menu", 13); CHECK(str(f, 72) == "The menu is full: 13 entries", "Menu full: the lock text"); }
         const std::string before = slurp();
         auto r = set("Menu", form::ACT_SET, "+", "@basic"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "The menu is full: 13 entries" && slurp() == before, "Menu full: add refused");
-        { std::string keys; for (size_t i = 1; i < 14 && i < l.size(); i++) keys += (char)l[i][4]; CHECK(keys == "BEZX123456789", "Menu fill: the keys in order '%s'", keys.c_str()); } }
+        { std::string keys; for (size_t i = 1; i < 14 && i < l.size(); i++) keys += (char)l[i][4]; CHECK(keys == "BEXZ123456789", "Menu fill: the keys in order '%s'", keys.c_str()); } }
       // hand-edited files: S, a built-in key, a 14th entry, no target, a twin, a long value
       fresh("[Menu]\r\nKEY_S=Mine|@basic\r\nkey_q=Quick|sd:/q.mzq\r\nkey_n=Nothing\r\nkey_d=One|@basic\r\nkey_dd=Two|@basic\r\nkey_l=" + std::string(70, 'v') + "|@basic\r\nother=1\r\n");
       l = rows("Menu");
@@ -701,6 +702,174 @@ int main() {
         set("Menu", form::ACT_SET, "power", "sd:/b.M12");
         r = set("Menu", form::ACT_DEFAULT, "power"); CHECK(r.size() && r[0] == 0 && has("[sramdisk]\r\n[pico_mgr]"), "power-on: DEL = the boot menu");
         l = rows("Menu"); CHECK(l.size() == 4 && str(l[3], 4) == "At power-on  Boot menu" && (l[3][1] & form::F_DIM), "power-on: back"); }
+      // --- 12k. the order of the entries (issue #44): ini_move.hpp, Move up / Move down, a key change in place
+      {
+        // the primitive on text: everything but the two lines stays byte for byte
+        auto T = [](const std::string& in, const char* sec, ini_move::Op op, const char* a, const char* b, const char* val = nullptr) {
+          char* o = nullptr; size_t n = 0;
+          const FRESULT r = ini_move::text(in.data(), in.size(), sec, op, a, b, val, &o, &n);
+          std::string s = r == FR_OK ? std::string(o, n) : "ERR " + std::to_string((int)r);
+          free(o);
+          return s;
+        };
+        const ini_move::Op SW = ini_move::SWAP, RN = ini_move::RENAME;
+        { // comments between the entries, trailing comments, a quoted value, indentation, CRLF, the same key in another section
+          const std::string a = "; top\r\n[other]\r\nkey_b=not this\r\n\r\n[ Menu ]\r\n; about b\r\nkey_b = Basic|@basic ; the basic\r\n\r\n# about e\r\n  key_e=\"Ex;plorer|@explorer\"\r\nother=1\r\n; the SRAM card\r\n[sramdisk]\r\nkey_e=nor this\r\n";
+          const std::string b = "; top\r\n[other]\r\nkey_b=not this\r\n\r\n[ Menu ]\r\n; about b\r\n  key_e=\"Ex;plorer|@explorer\"\r\n\r\n# about e\r\nkey_b = Basic|@basic ; the basic\r\nother=1\r\n; the SRAM card\r\n[sramdisk]\r\nkey_e=nor this\r\n";
+          CHECK(T(a, "menu", SW, "key_b", "key_e") == b, "ini_move swap: the lines trade places, the rest stays '%s'", T(a, "menu", SW, "key_b", "key_e").c_str());
+          CHECK(T(a, "menu", SW, "key_e", "key_b") == b, "ini_move swap: either way round");
+          CHECK(T(b, "MENU", SW, "KEY_B", "Key_E") == a, "ini_move swap: twice is the file as it was; names without case");
+          CHECK(T(a, "menu", SW, "key_b", "other").find("[ Menu ]\r\n; about b\r\nother=1\r\n\r\n# about e\r\n  key_e=\"Ex;plorer|@explorer\"\r\nkey_b = Basic|@basic ; the basic\r\n; the SRAM card") != std::string::npos, "ini_move swap: any two keys of the section");
+          CHECK(T(a, "menu", SW, "key_b", "key_x") == "ERR 4" && T(a, "nosuch", SW, "key_b", "key_e") == "ERR 4" && T(a, "menu", SW, "key_b", "key_B") == "ERR 19" && T(a, "menu", ini_move::NONE, "key_b", "key_e") == "ERR 19", "ini_move swap: a missing key, a missing section, one key twice");
+          // rename: the key's name only; with a value: the value too, the comment goes (as rewrite_ini)
+          CHECK(T(a, "menu", RN, "key_b", "key_x").find("; about b\r\nkey_x = Basic|@basic ; the basic\r\n\r\n# about e") != std::string::npos && T(a, "menu", RN, "key_b", "key_x").size() == a.size(), "ini_move rename: in place, value and comment kept");
+          CHECK(T(a, "menu", RN, "key_e", "key_explorer").find("# about e\r\n  key_explorer=\"Ex;plorer|@explorer\"\r\nother=1") != std::string::npos, "ini_move rename: indentation and quoting kept");
+          CHECK(T(a, "menu", RN, "key_b", "key_x", "New|@basic").find("; about b\r\nkey_x = New|@basic\r\n\r\n# about e") != std::string::npos, "ini_move rename with a value '%s'", T(a, "menu", RN, "key_b", "key_x", "New|@basic").c_str());
+          CHECK(T(a, "menu", RN, "key_b", "KEY_B").find("; about b\r\nKEY_B = Basic|@basic ; the basic\r\n") != std::string::npos, "ini_move rename: the same key in another case");
+          CHECK(T(a, "menu", RN, "key_b", "key_e") == "ERR 8" && T(a, "menu", RN, "key_x", "key_y") == "ERR 4" && T(a, "menu", RN, "key_b", "a=b") == "ERR 19" && T(a, "menu", RN, "key_b", "k y") == "ERR 19" && T(a, "menu", RN, "key_b", "key_x", "a\nb") == "ERR 19", "ini_move rename: a key that exists, a missing one, bad names");
+          { std::string x = T(a, "menu", RN, "key_b", "key_x"); CHECK(x.substr(0, x.find("key_x")) == a.substr(0, a.find("key_b = ")) && x.substr(x.find("key_x") + 5) == a.substr(a.find("key_b = ") + 5), "ini_move rename: every other byte"); }
+        }
+        { // LF files, mixed line ends, [menu] last without a final newline: the line ends stay where they are
+          CHECK(T("[a]\nx=1\n[menu]\nkey_a=A|@basic\nkey_b=B|@basic", "menu", SW, "key_a", "key_b") == "[a]\nx=1\n[menu]\nkey_b=B|@basic\nkey_a=A|@basic", "ini_move: the last line has no newline");
+          CHECK(T("[menu]\nkey_a=A|@basic\r\nkey_b=B|@basic\nkey_c=C|@basic", "menu", SW, "key_a", "key_c") == "[menu]\nkey_c=C|@basic\r\nkey_b=B|@basic\nkey_a=A|@basic", "ini_move: mixed line ends");
+          CHECK(T("[menu]\nkey_a=A|@basic", "menu", RN, "key_a", "key_z") == "[menu]\nkey_z=A|@basic" && T("[menu]\nkey_a=A|@basic", "menu", RN, "key_a", "key_z", "\"q;\"") == "[menu]\nkey_z=\"q;\"", "ini_move rename: the last line");
+          // a key twice: iniparser has the last value at the first place; so has the result, with one line
+          CHECK(T("[menu]\nkey_a=old|@basic\nkey_b=B|@basic\nkey_a=new|@basic ; c\n", "menu", SW, "key_a", "key_b") == "[menu]\nkey_b=B|@basic\nkey_a=new|@basic ; c\n", "ini_move swap: a key written twice '%s'", T("[menu]\nkey_a=old|@basic\nkey_b=B|@basic\nkey_a=new|@basic ; c\n", "menu", SW, "key_a", "key_b").c_str());
+          CHECK(T("[menu]\nkey_a=old|@basic\nkey_b=B|@basic\nKEY_A=new|@basic", "menu", RN, "key_a", "key_x") == "[menu]\nkey_x=new|@basic\nkey_b=B|@basic\n", "ini_move rename: a key written twice");
+          CHECK(T("[menu]\nkey_b=1\nkey_a=old\n[x]\n[menu]\nkey_a=new\n", "menu", SW, "key_a", "key_b") == "[menu]\nkey_a=new\nkey_b=1\n[x]\n[menu]\n", "ini_move swap: a section written twice");
+          // names that begin alike are other keys; a commented-out line is no key
+          CHECK(T("[menu]\nkey_d=1\nkey_dd=2\n;key_e=0\nkey_e=3\n", "menu", SW, "key_d", "key_e") == "[menu]\nkey_e=3\nkey_dd=2\n;key_e=0\nkey_d=1\n", "ini_move: key_d is not key_dd, a comment is not a key");
+          CHECK(T(std::string("[menu]\nkey_a=1\0x\nkey_b=2\n", 24), "menu", SW, "key_a", "key_b") == std::string("[menu]\nkey_b=2\nkey_a=1\0x\n", 24), "ini_move: a NUL byte in the file does not cut it");
+        }
+
+        // through the page. picoConfig as boot loads the file: [menu] in file order, a repeated key at its first place
+        auto boot = [&](const std::string& ini) {
+          writefile(root + "/mzpico.ini", ini);
+          picoConfig.clear();
+          SectionConfig kv; std::string a, v; bool in = false;
+          for (size_t p0 = 0; p0 < ini.size(); ) {
+            size_t e = ini.find('\n', p0); if (e == std::string::npos) e = ini.size();
+            const int t = form::ini_line(ini.data() + p0, ini.data() + e, a, v);
+            if (t == 1) in = form::lower(a) == "menu";
+            else if (t == 2 && in) { size_t i = 0; for (; i < kv.size(); i++) if (kv[i].first == form::lower(a)) break; if (i < kv.size()) kv[i].second = v; else kv.emplace_back(form::lower(a), v); }
+            p0 = e + 1;
+          }
+          picoConfig.emplace_back("menu", kv);
+        };
+        // what a boot would load from the file now, as ram() prints it
+        auto filed = [&]() { auto keep = picoConfig; boot(slurp()); std::string l = ram(); picoConfig = keep; return l; };
+        auto keys = [&](const std::string& l) { std::string k; for (size_t i = 0; (i = l.find("key_", i)) != std::string::npos; i += 4) if (!i || l[i - 1] == ' ') k += l[i + 4]; return k; };
+        auto move = [&](const char* key, bool up) { return set((std::string("menu=") + key).c_str(), form::ACT_NEXT, up ? "Move up" : "Move down"); };
+        const std::string m3 = "; c\r\n[menu]\r\n; the first\r\nkey_b=Basic|@basic\r\nkey_e = \"Ex;plorer|@explorer\" ; quoted\r\n\r\n;key_1=My game|sd:/games/game.mzf\r\nkey_g=Game|sd:/g.mzf\r\n\r\n; SRAM memory card\r\n[sramdisk]\r\n\r\n[pico_mgr]\r\n";
+        boot(m3);
+        CHECK(ram() == "key_b=Basic|@basic key_e=Ex;plorer|@explorer key_g=Game|sd:/g.mzf ", "order: the start '%s'", ram().c_str());
+        { auto e = rows("menu=key_e");
+          CHECK(e.size() == 6 && str(e[0], 4) == "Menu entry E        2nd of 3" && e[4][0] == form::W_CHOICE && !(e[4][1] & form::F_LOCK) && !(e[5][1] & form::F_LOCK), "order: the entry page '%s'", e.size() ? str(e[0], 4).c_str() : "");
+          auto f = field("menu=key_e", 3); CHECK(str(f, 40) == "Move up" && str(f, 136) == "Goes above: Basic" && str(f, 165) == "CR: one place up", "order: the up row says what it passes ('%s')", str(f, 136).c_str());
+          f = field("menu=key_e", 4); CHECK(str(f, 40) == "Move down" && str(f, 136) == "Goes below: Game" && str(f, 165) == "CR: one place down", "order: the down row ('%s')", str(f, 136).c_str()); }
+        { auto r = move("key_e", true);
+          CHECK(r.size() && r[0] == 0 && r[1] == 3 && str(r, 2) == "Now 1st of 3", "move up: '%s' row %d", str(r, 2).c_str(), r.size() ? r[1] : -1);
+          CHECK(slurp() == "; c\r\n[menu]\r\n; the first\r\nkey_e = \"Ex;plorer|@explorer\" ; quoted\r\nkey_b=Basic|@basic\r\n\r\n;key_1=My game|sd:/games/game.mzf\r\nkey_g=Game|sd:/g.mzf\r\n\r\n; SRAM memory card\r\n[sramdisk]\r\n\r\n[pico_mgr]\r\n", "move up: the file '%s'", slurp().c_str());
+          CHECK(ram() == "key_e=Ex;plorer|@explorer key_b=Basic|@basic key_g=Game|sd:/g.mzf " && ram() == filed(), "move up: the menu's copy, as a boot would load it '%s'", ram().c_str());
+          auto e = rows("menu=key_e"); CHECK(e.size() == 6 && str(e[0], 4) == "Menu entry E        1st of 3" && (e[4][1] & form::F_LOCK) && (e[4][1] & form::F_DIM) && !(e[5][1] & form::F_LOCK), "move up: the page follows, up is locked at the top");
+          auto f = field("menu=key_e", 3); CHECK(str(f, 72) == "It is the first already", "move up: the lock text");
+          const std::string before = slurp(), rb = ram();
+          r = move("key_e", true); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is the first already" && slurp() == before && ram() == rb, "move up at the top: refused, nothing written");
+          auto l2 = rows("Menu"); CHECK(l2.size() == 6 && str(l2[1], 4).rfind("E Ex;plorer", 0) == 0 && str(l2[2], 4).rfind("B Basic", 0) == 0, "move up: the list"); }
+        { auto r = move("key_e", false); CHECK(r.size() && r[0] == 0 && r[1] == 4 && str(r, 2) == "Now 2nd of 3" && slurp() == m3, "move down: back to the file as it was ('%s')", str(r, 2).c_str());
+          r = move("key_e", false); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 3rd of 3" && keys(ram()) == "bge" && ram() == filed(), "move down again: over the commented-out line and the blank ('%s')", str(r, 2).c_str());
+          CHECK(has("key_g=Game|sd:/g.mzf\r\n\r\n;key_1=My game|sd:/games/game.mzf\r\nkey_e = \"Ex;plorer|@explorer\" ; quoted\r\n\r\n; SRAM memory card\r\n[sramdisk]"), "move down: comments and blanks stay where they were '%s'", slurp().c_str());
+          const std::string before = slurp();
+          r = move("key_e", false); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is the last already" && slurp() == before, "move down at the end: refused");
+          // rewrite_ini's known quirk is untouched: a new key lands after the comment block that heads the next section
+          set("Menu", form::ACT_SET, "+", "@basic");
+          CHECK(has("; SRAM memory card\r\nkey_1=Basic|@basic\r\n[sramdisk]") && keys(ram()) == "bge1" && ram() == filed(), "after moves an added entry is the last, file and copy '%s'", ram().c_str());
+          r = move("key_1", true); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 3rd of 4" && keys(ram()) == "bg1e" && ram() == filed() && has(";key_1=My game|sd:/games/game.mzf\r\nkey_1=Basic|@basic\r\n\r\n; SRAM memory card\r\nkey_e = \"Ex;plorer|@explorer\" ; quoted\r\n[sramdisk]"), "move: an entry from behind the comment block '%s'", slurp().c_str()); }
+        { form(3, form::ACT_SET, "menu=key_e", "", "Move up", "x"); uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "order rows: CR only");
+          form(3, form::ACT_DEFAULT, "menu=key_e", "", "Move up"); st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "order rows: no DEL");
+          form(3, form::ACT_NEXT, "menu=key_nosuch", "", "Move up"); st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "order rows: an entry that is gone"); }
+        // one entry: nowhere to go
+        boot("[menu]\r\nkey_b=Basic|@basic\r\n");
+        { auto e = rows("menu=key_b"); CHECK(e.size() == 6 && str(e[0], 4) == "Menu entry B        1st of 1" && (e[4][1] & form::F_LOCK) && (e[5][1] & form::F_LOCK), "order: one entry, both rows locked");
+          auto r = move("key_b", true); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is the only entry", "order: one entry ('%s')", str(r, 2).c_str()); }
+
+        // a key change keeps the place, the value's text and the line's comment
+        boot(m3);
+        { auto r = set("menu=key_e", form::ACT_SET, "Key", "x");
+          CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved: it is on key X now", "key change: '%s'", str(r, 2).c_str());
+          CHECK(slurp() == "; c\r\n[menu]\r\n; the first\r\nkey_b=Basic|@basic\r\nkey_x = \"Ex;plorer|@explorer\" ; quoted\r\n\r\n;key_1=My game|sd:/games/game.mzf\r\nkey_g=Game|sd:/g.mzf\r\n\r\n; SRAM memory card\r\n[sramdisk]\r\n\r\n[pico_mgr]\r\n", "key change: the line where it stood '%s'", slurp().c_str());
+          CHECK(ram() == "key_b=Basic|@basic key_x=Ex;plorer|@explorer key_g=Game|sd:/g.mzf " && ram() == filed(), "key change: the menu's copy keeps the place '%s'", ram().c_str());
+          auto e = rows("menu=key_x"); CHECK(e.size() == 6 && str(e[0], 4) == "Menu entry X        2nd of 3", "key change: the new page is at the old place");
+          r = set("menu=key_b", form::ACT_SET, "Key", "1"); CHECK(r.size() && r[0] == 0 && keys(ram()) == "1xg" && has("; the first\r\nkey_1=Basic|@basic\r\n") && has(";key_1=My game"), "key change: the first entry; a commented-out line of that name is no obstacle"); }
+        // KEY_BX (a hand-written long key) to its own letter: the line's key is rewritten, lower case
+        boot("[menu]\nKEY_BX=Mine|@basic\nkey_e=E|@explorer\n");
+        { auto r = set("menu=key_bx", form::ACT_SET, "Key", "b"); CHECK(r.size() && r[0] == 0 && slurp() == "[menu]\nkey_b=Mine|@basic\nkey_e=E|@explorer\n" && ram() == "key_b=Mine|@basic key_e=E|@explorer ", "key change: a long key to its letter, LF file '%s'", slurp().c_str()); }
+
+        // 13 entries: one walks from the top to the bottom and back; file and copy agree at every step
+        { std::string ini = "; head\r\n[menu]\r\n"; for (int i = 0; i < 13; i++) ini += std::string("key_") + "abdeghijklnop"[i] + "=N" + std::to_string(i) + "|@basic\r\n"; ini += "\r\n[pico_mgr]\r\n";
+          boot(ini);
+          CHECK(keys(ram()) == "abdeghijklnop", "13 entries: the start '%s'", keys(ram()).c_str());
+          bool ok = true; std::string last;
+          for (int i = 0; i < 12; i++) { auto r = move("key_a", false); last = str(r, 2); ok = ok && r.size() && r[0] == 0 && ram() == filed() && slurp().size() == ini.size(); }
+          CHECK(ok && last == "Now 13th of 13" && keys(ram()) == "bdeghijklnopa", "13 entries: the first walked to the end ('%s' %s)", last.c_str(), keys(ram()).c_str());
+          { auto l13 = rows("Menu"); bool dim = false; for (size_t i = 1; i < 14 && i < l13.size(); i++) dim = dim || (l13[i][1] & form::F_DIM); CHECK(l13.size() == 16 && !dim && str(l13[13], 4).rfind("A N0", 0) == 0, "13 entries: all still shown"); }
+          for (int i = 0; i < 12; i++) { auto r = move("key_a", true); last = str(r, 2); ok = ok && r.size() && r[0] == 0 && ram() == filed(); }
+          CHECK(ok && last == "Now 1st of 13" && slurp() == ini, "13 entries: and back: the file as it was");
+          { auto r = move("key_b", true); r = move("key_b", false); r = move("key_b", false); CHECK(str(r, 2) == "Now 3rd of 13" && keys(ram()) == "adbeghijklnop", "13 entries: ordinals ('%s')", str(r, 2).c_str()); } }
+        // 14 entries: the 14th is not shown. Moving across that line changes what the menu shows - the answer says it
+        { std::string ini = "[menu]\r\n"; for (int i = 0; i < 14; i++) ini += std::string("key_") + (char)('g' + i) + "=N|@basic\r\n";
+          boot(ini);
+          auto r = move("key_t", true);
+          CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 13th: S is not shown" && keys(ram()) == "ghijklmnopqrts" && ram() == filed(), "14 entries: the 14th up - the 13th drops out, and it is said ('%s')", str(r, 2).c_str());
+          auto l14 = rows("Menu"); CHECK(l14.size() == 17 && !(l14[13][1] & form::F_DIM) && (l14[14][1] & form::F_DIM) && l14[14][4] == 'S', "14 entries: the list shows which one is out");
+          r = move("key_t", false); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 14th: not shown in menu" && keys(ram()) == "ghijklmnopqrst", "14 entries: the 13th down - it drops out itself ('%s')", str(r, 2).c_str());
+          r = move("key_g", false); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 2nd of 14", "14 entries: a move among the shown ones is plain"); }
+        // an entry the menu skips (no target) is a line like any other: it is passed, and changes nothing
+        boot("[menu]\r\nkey_a=A|@basic\r\nkey_n=Nothing\r\nkey_b=B|@basic\r\n");
+        { auto r = move("key_b", true); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 2nd of 3" && keys(ram()) == "abn" && ram() == filed(), "order: past an entry without a target ('%s')", str(r, 2).c_str());
+          r = move("key_n", true); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 2nd of 3" && keys(ram()) == "anb", "order: an entry without a target moves too"); }
+        // two entries on one key: the first one is started. A move that changes which is said
+        boot("[menu]\r\nkey_d=One|@basic\r\nkey_dd=Two|@explorer\r\nkey_e=E|@basic\r\n");
+        { auto r = move("key_dd", true); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 1st: it takes key D" && ram() == "key_dd=Two|@explorer key_d=One|@basic key_e=E|@basic " && ram() == filed(), "twins: the second up - it takes the key ('%s')", str(r, 2).c_str());
+          auto f = field("Menu", 1); CHECK(str(f, 40) == "menu=key_d" && str(f, 165) == "Its key is taken: change it", "twins: the list says which one lost it");
+          r = move("key_dd", false); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 2nd: its key is taken", "twins: and down again ('%s')", str(r, 2).c_str());
+          r = move("key_dd", false); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 3rd of 3", "twins: past another entry is plain"); }
+        // a key written twice in the file: one entry, at the first line's place with the last line's value
+        boot("[menu]\r\nkey_a=old|@basic\r\nkey_b=B|@basic\r\nkey_a=new|@explorer\r\n");
+        CHECK(ram() == "key_a=new|@explorer key_b=B|@basic ", "a key twice: as boot loads it '%s'", ram().c_str());
+        { auto r = move("key_a", false); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Now 2nd of 2" && slurp() == "[menu]\r\nkey_b=B|@basic\r\nkey_a=new|@explorer\r\n" && ram() == "key_b=B|@basic key_a=new|@explorer ", "a key twice: moved as one entry '%s'", slurp().c_str()); }
+        // a too-long entry cannot be edited here but can be moved: its line is not parsed
+        boot("[menu]\r\nkey_a=A|@basic\r\nkey_l=" + std::string(70, 'v') + "|@basic\r\n");
+        { auto r = move("key_l", true); CHECK(r.size() && r[0] == 0 && slurp() == "[menu]\r\nkey_l=" + std::string(70, 'v') + "|@basic\r\nkey_a=A|@basic\r\n", "order: a long entry moves whole"); }
+
+        // a write that fails leaves the file and the menu's copy as they were
+        boot(m3);
+        for (int fault = 1; fault <= 5; fault++) {
+          const std::string before = slurp(), rb = ram();
+          ffstub_fault = fault;
+          form(3, form::ACT_NEXT, "menu=key_e", "", "Move up"); uint8_t s4[4]; st4(s4);
+          const bool err1 = (s4[0] & 0x80) && s4[2] == uc::errFATFS;
+          form(3, form::ACT_SET, "menu=key_e", "", "Key", "x"); st4(s4);
+          const bool err2 = (s4[0] & 0x80) && s4[2] == uc::errFATFS;
+          ffstub_fault = 0;
+          // fault 5 (the rename of the finished .tmp fails after the old file is gone) is rewrite_ini's
+          // window too: the new text is whole in mzpico.ini.tmp
+          if (fault == 5) { std::ifstream t(root + "/mzpico.ini.tmp", std::ios::binary); std::string tmp((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>()); CHECK(err1 && tmp.find("key_e = \"Ex;plorer|@explorer\" ; quoted\r\nkey_b=Basic|@basic\r\n") != std::string::npos && ram() == rb, "write fault 5: the new file is whole in .tmp, the copy unchanged"); writefile(root + "/mzpico.ini", before); remove((root + "/mzpico.ini.tmp").c_str()); }
+          else CHECK(err1 && err2 && slurp() == before && ram() == rb, "write fault %d: an error, file and copy unchanged (%d %d)", fault, err1, err2);
+        }
+        { auto r = move("key_e", true); CHECK(r.size() && r[0] == 0 && keys(ram()) == "ebg" && ram() == filed(), "after the faults a move works"); }
+        // no loaded ini: the FatFS error, as SETCONFIG
+        { const std::string keep = picoConfigPath; const std::string before = slurp(), rb = ram();
+          writefile(root + "/big.ini", "[menu]\r\nkey_a=A|@basic\r\nkey_b=B|@basic\r\n;" + std::string(17000, 'x') + "\r\n");
+          FIL tf; FILINFO ti;
+          CHECK(ini_move::file(tf, ti, "sd:/big.ini", "menu", SW, "key_a", "key_b", nullptr) == FR_DENIED, "ini_move: a file above 16 KB is refused, as rewrite_ini does");
+          CHECK(ini_move::file(tf, ti, "sd:/nosuch.ini", "menu", SW, "key_a", "key_b", nullptr) == FR_NO_FILE, "ini_move: no file");
+          writefile(root + "/same.ini", "[menu]\r\nKEY_A=A|@basic\r\n");
+          CHECK(ini_move::file(tf, ti, "sd:/same.ini", "menu", RN, "key_a", "KEY_A", nullptr) == FR_OK && ini_move::file(tf, ti, "sd:/same.ini", "menu", RN, "key_a", "key_b", "B|@basic") == FR_OK, "ini_move file: no change, then a rename with a value");
+          { std::ifstream t(root + "/same.ini", std::ios::binary); std::string c((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>()); CHECK(c == "[menu]\r\nkey_b=B|@basic\r\n", "ini_move file: the result '%s'", c.c_str()); }
+          remove((root + "/big.ini").c_str()); remove((root + "/same.ini").c_str());
+          CHECK(slurp() == before && picoConfigPath == keep, "ini_move: the loaded ini untouched by these"); }
+      }
       form(3, form::ACT_SET, "Menu", "", "nosuch", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "Menu: unknown row"); }
       form(1, 0, "menu="); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "menu= without a key is no page"); }
       writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");

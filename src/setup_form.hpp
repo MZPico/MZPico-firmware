@@ -127,6 +127,8 @@ struct Plan {
     bool write = false;                 // then: section wsec, key wkey = wval
     std::string wsec, wkey, wval;
     std::string wkey2, wval2;           // a second key of wsec, written after the first (wkey2 empty: none)
+    uint8_t move = 0;                   // ini_move::Op (1 swap, 2 rename in place): keys move_a, move_b of wsec
+    std::string move_a, move_b;
     std::string find_page, find_key;    // after the write: row = this key's row there
 };
 // What OP_SET does; false = no such page / act

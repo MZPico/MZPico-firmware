@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <utility>
 #include <vector>
 
 namespace form {
@@ -16,10 +17,13 @@ const char LIST[] = "Menu";
 static const char SUB[] = "menu=";            // + the entry's ini key
 static const char K_ADD[] = "+";
 static const char K_POWER[] = "power";
+static const char K_UP[] = "Move up";         // the two order rows of an entry's page
+static const char K_DOWN[] = "Move down";
 static const char RESERVED[] = "FQCMS";       // the menu program's own keys
 
 static constexpr unsigned PAGE_W = 28;        // the page panel, in characters
 static constexpr unsigned MAX_LISTED = MAX_ROWS - 2;   // entries the list holds (+ add, power-on)
+static constexpr uint8_t MV_SWAP = 1, MV_RENAME = 2;   // Plan::move: ini_move::Op (ini_move.hpp)
 
 struct Item {
     std::string key;            // the ini key, "key_b"
@@ -38,6 +42,16 @@ struct Menu {
     std::string image;          // its image key
     bool image_set = false;
 };
+
+// Which entries the menu program shows: the first MAX_ENTRIES it takes, in
+// the file's order
+static void mark(Menu& m) {
+    m.valid = 0;
+    for (Item& it : m.items) {
+        it.shown = it.counts && m.valid < MAX_ENTRIES;
+        if (it.counts) m.valid++;
+    }
+}
 
 // [menu] as iniparser keeps it: a repeated key holds its last value at its
 // first place. The first sramdisk-type section is the one boot starts first.
@@ -76,9 +90,8 @@ static void load(const char* ini, Menu& m) {
         if (it.valid) it.target = raw[i].substr(bar + 1);
         it.cut = raw[i].size() > VALUE_MAX || it.key.size() > 31 - (sizeof(SUB) - 1);
         it.counts = it.valid && bar < VALUE_MAX;
-        it.shown = it.counts && m.valid < MAX_ENTRIES;
-        if (it.counts) m.valid++;
     }
+    mark(m);
 }
 
 static const Item* find(const Menu& m, const char* key, size_t* at = nullptr) {
@@ -93,6 +106,11 @@ static const Item* on_key(const Menu& m, char k, const Item* but) {
 }
 
 static bool reserved(char k) { return k && strchr(RESERVED, k) != nullptr; }
+
+// Another entry earlier in the file has its key: the menu starts that one
+static bool key_taken(const Menu& m, const Item& it) {
+    return !reserved(it.k) && on_key(m, it.k, nullptr) != &it;
+}
 
 // -------------------- text --------------------
 
@@ -207,7 +225,7 @@ static void build_list(const Menu& m, Header& h, Sink sink, void* user) {
         else if (it.name.size() > NAME_MAX) snprintf(f.line2, sizeof(f.line2), "Name over %u: it is cut", NAME_MAX);
         else if (it.k == 'S') strcpy(f.line2, "Takes S: Settings is hidden");
         else if (reserved(it.k)) snprintf(f.line2, sizeof(f.line2), "%c is built in: use another", it.k);
-        else if (on_key(m, it.k, &it) && on_key(m, it.k, nullptr) != &it) strcpy(f.line2, "Its key is taken: change it");
+        else if (key_taken(m, it)) strcpy(f.line2, "Its key is taken: change it");
         else strcpy(f.line2, "CR: change   DEL: remove");
         sink(f, user);
     }
@@ -243,10 +261,45 @@ static void build_list(const Menu& m, Header& h, Sink sink, void* user) {
     sink(*f, user);
 }
 
-static void build_entry(const Item* it, Header& h, Sink sink, void* user) {
+// "2nd"
+static const char* ordinal(unsigned n, char* o, size_t size) {
+    const char* suf = "th";
+    if (n % 100 < 11 || n % 100 > 13) suf = n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
+    snprintf(o, size, "%u%s", n, suf);
+    return o;
+}
+
+// One of the two order rows. The neighbour it would pass is named; at the
+// end of the list the row is locked and says so.
+static void move_row(const Menu& m, size_t at, bool up, Sink sink, void* user) {
+    const size_t n = m.items.size();
+    const bool end = up ? at == 0 : at + 1 >= n;
+    Field* f = &blank(W_CHOICE);
+    strcpy(f->text, up ? K_UP : K_DOWN);
+    strcpy(f->key, up ? K_UP : K_DOWN);
+    put(f->sec, m.items[at].key.c_str(), 31);
+    if (end) {
+        f->flags = F_LOCK | F_DIM;
+        strcpy(f->edit, n < 2 ? "It is the only entry" : up ? "It is the first already" : "It is the last already");
+        strcpy(f->line1, f->edit);
+    } else {
+        const Item& o = m.items[up ? at - 1 : at + 1];
+        snprintf(f->line1, sizeof(f->line1), "Goes %s: %.16s", up ? "above" : "below", o.name.empty() ? o.key.c_str() : o.name.c_str());
+        strcpy(f->line2, up ? "CR: one place up" : "CR: one place down");
+    }
+    sink(*f, user);
+}
+
+static void build_entry(const Menu& m, const Item* it, size_t at, Header& h, Sink sink, void* user) {
     h.flags = PF_LIST;
     if (!it) return;                          // gone (its key changed): an empty page, back to the list
+    // "Menu entry B        2nd of 5": its place among the entries, which the two order rows change
+    char ord[8], place[16];
     snprintf(h.title, sizeof(h.title), "Menu entry %c", shown_key(it->k));
+    snprintf(place, sizeof(place), "%s of %u", ordinal((unsigned)at + 1, ord, sizeof(ord)), (unsigned)m.items.size());
+    const size_t tl = strlen(h.title), pl = strlen(place);
+    memset(h.title + tl, ' ', PAGE_W - tl);
+    memcpy(h.title + PAGE_W - pl, place, pl + 1);
     if (!sink) return;
     const uint8_t lock = it->cut ? F_LOCK : 0;
     static const char too_long[] = "Too long: edit it on a PC";
@@ -282,6 +335,9 @@ static void build_entry(const Item* it, Header& h, Sink sink, void* user) {
     snprintf(f->line1, sizeof(f->line1), "= %s", tail(it->target, PAGE_W - 2).c_str());
     strcpy(f->line2, "CR: pick a program or disk");
     sink(*f, user);
+
+    move_row(m, at, true, sink, user);
+    move_row(m, at, false, sink, user);
 }
 
 bool is_page(const char* page) {
@@ -292,7 +348,11 @@ bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     Menu m;
     load(c.ini, m);
     if (!strcmp(page, LIST)) build_list(m, h, sink, user);
-    else build_entry(find(m, page + sizeof(SUB) - 1), h, sink, user);
+    else {
+        size_t at = 0;
+        const Item* it = find(m, page + sizeof(SUB) - 1, &at);
+        build_entry(m, it, at, h, sink, user);
+    }
     return true;
 }
 
@@ -367,6 +427,40 @@ static bool plan_power(const Menu& m, uint8_t act, const char* value, Plan& p) {
     return true;
 }
 
+// Move up / Move down: the entry's line and its neighbour's trade places in
+// the file. Every listed entry takes part - the order is the file's, as
+// the list shows it - so a move can change what the menu does with the two:
+// which of them is the 13th, which of two on one key is started. The answer
+// says so instead of the plain "Now 2nd of 5".
+static bool plan_move(const Menu& m, size_t at, bool up, Plan& p) {
+    const size_t n = m.items.size();
+    if (up ? at == 0 : at + 1 >= n) {
+        refuse(p, n < 2 ? "It is the only entry" : up ? "It is the first already" : "It is the last already");
+        return true;
+    }
+    const size_t to = up ? at - 1 : at + 1;
+    Menu after = m;
+    std::swap(after.items[at], after.items[to]);
+    mark(after);
+    const Item& me0 = m.items[at];
+    const Item& he0 = m.items[to];
+    const Item& me1 = after.items[to];
+    const Item& he1 = after.items[at];
+    char ord[8];
+    ordinal((unsigned)to + 1, ord, sizeof(ord));
+    if (me0.shown && !me1.shown) snprintf(p.msg, sizeof(p.msg), "Now %s: not shown in menu", ord);
+    else if (he0.shown && !he1.shown) snprintf(p.msg, sizeof(p.msg), "Now %s: %c is not shown", ord, shown_key(he0.k));
+    else if (!key_taken(m, me0) && key_taken(after, me1)) snprintf(p.msg, sizeof(p.msg), "Now %s: its key is taken", ord);
+    else if (!key_taken(m, he0) && key_taken(after, he1)) snprintf(p.msg, sizeof(p.msg), "Now %s: it takes key %c", ord, shown_key(me0.k));
+    else snprintf(p.msg, sizeof(p.msg), "Now %s of %u", ord, (unsigned)n);
+    p.wsec = "menu";
+    p.move = MV_SWAP;
+    p.move_a = me0.key;
+    p.move_b = he0.key;
+    p.row = up ? 3 : 4;                       // the cursor stays on the row: CR again moves on
+    return true;
+}
+
 static bool plan_entry(const Menu& m, const char* page, const Item& it, const char* key, const char* value, Plan& p) {
     if (it.cut) { refuse(p, "Too long: edit it on a PC"); return true; }
     std::string v = trimmed(value);
@@ -382,10 +476,11 @@ static bool plan_entry(const Menu& m, const char* page, const Item& it, const ch
         }
         char nk[8];
         snprintf(nk, sizeof(nk), "key_%c", tolower((unsigned char)k));
-        // the new key first: a failure in between leaves the entry twice, not gone
-        write(p, nk, it.valid ? it.name + "|" + it.target : it.name);
-        p.wkey2 = it.key;
-        p.wval2.clear();
+        // its line gets the new key where it stands: the entry keeps its place in the menu
+        p.wsec = "menu";
+        p.move = MV_RENAME;
+        p.move_a = it.key;
+        p.move_b = nk;
         snprintf(p.msg, sizeof(p.msg), "Saved: it is on key %c now", k);
         return true;                          // this page is gone: the Z80 returns to the list
     }
@@ -425,8 +520,11 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* key, const ch
         p.row = (uint8_t)at;
         return true;
     }
-    const Item* it = find(m, page + sizeof(SUB) - 1);
-    if (!it || act != ACT_SET) return false;
+    size_t at = 0;
+    const Item* it = find(m, page + sizeof(SUB) - 1, &at);
+    if (!it) return false;
+    if (act == ACT_NEXT && (!strcmp(key, K_UP) || !strcmp(key, K_DOWN))) return plan_move(m, at, !strcmp(key, K_UP), p);
+    if (act != ACT_SET) return false;
     return plan_entry(m, page, *it, key, value, p);
 }
 
