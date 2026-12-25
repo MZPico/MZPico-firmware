@@ -89,6 +89,8 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
 | `drv=<n><section>` | one drive (`drv=1fdc`, `drv=0qd`): the disk (a picker row), the folder format, the write protection | Drives → a drive |
 | `RAMdisks` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
 | `rdadv=<section>` | the `mode=cow` details: pool, learning, a link to `=<section>` | RAM disks → Advanced... |
+| `Menu` | one link row per `[menu]` entry, "Add an entry...", "At power-on" (issue #29, `src/setup_page_menu.cpp`) | Menu (a `K_FORM` page) |
+| `menu=<ini key>` | one entry: Key, Name, Starts | Menu → an entry |
 
 Hand-written on the Z80, on purpose: the WiFi scan and connect dialog, the
 Clock page and its dialogs, the Config actions and restart, and on the
@@ -222,6 +224,56 @@ this page calls FatFS). No Z80 change.
 - **Disk**: the image's missing bytes against `f_getfree` of its volume
   (16 KB margin). FatFS keeps the free count after the first call; on a
   large FAT32 card without FSInfo that first call scans the FAT.
+## The Menu page (issue #29)
+
+The first page whose rows are not keys: an entry is a whole ini line
+(`key_b=Basic|@basic`), so the builder and the SET rules live in a file of
+their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
+`form::plan` and `form::pages` with one line each.
+
+- **Rows.** `Menu`: a `W_LINK` row per entry (key = its page,
+  `menu=key_b`; `F_SET`; edit[] = the question DEL asks), a `W_FILE` row
+  "Add an entry..." (key `+`, class `A_RUN`) and a `W_FILE` row "At
+  power-on" (key `power`, class `A_MZF`, section = the first sramdisk
+  section). `menu=<ini key>`: `W_TEXT` Key, `W_TEXT` Name, `W_FILE` Starts.
+  The row keys are the prompts the Z80 shows, not ini keys; SET ignores the
+  section the Z80 sends and takes the entry from the page name.
+- **Two engine additions on the Z80** (58 bytes, `__tail` 0x8653 -> 0x868D):
+  DEL on a `W_LINK` row with `F_SET` asks edit[] and sends `ACT_DEFAULT`
+  (remove); after the SET of a `W_FILE` row, an answer with name[] set opens
+  that page (the entry just added). Both are generic.
+- **A second write.** `Plan::more` (one mechanism for every page: the
+  RAM disks page uses it too): further keys, written in order after the
+  first. A new key for an entry is "write the
+  new line, then delete the old one" - the new one first, so a failure in
+  between leaves the entry twice rather than not at all. The page
+  `menu=<old key>` is then an empty page (no error): the Z80's `form_run`
+  falls back to the list.
+- **The menu's copy.** The firmware keeps `[menu]` parsed in RAM
+  (`picoConfig`, what GETCONFIG serves to the menu program);
+  `applyConfig` -> `setConfigKey` updates it with every write, in the
+  file's order (a replaced key in place, a new one at the end). So the page
+  needs nothing of its own for "the menu shows it at once"; the sim checks
+  GETCONFIG after every kind of change. Keys are written lower case, as
+  iniparser keeps them in RAM.
+- **The rules** are menu.c's, restated in `setup_page_menu.hpp`: the key is
+  `toupper(key[4])`; F Q C M are built in and win over an ini entry; `key_s`
+  takes S and hides Settings, so the page refuses to create one (an existing
+  one is listed with what it does and can be moved); 13 entries
+  (`MAX_MENU_ITEMS` 18 = F Q C M + 13 + Settings); 24 characters of name;
+  name|target at most 63 (GETCONFIG's value field).
+- **Not done: reordering.** The menu shows entries in file order and
+  `rewrite_ini` can replace or append one key, not move a line. A changed
+  key therefore puts the entry at the end. Moving an entry (and renaming a
+  key in place) needs one more primitive beside `rewrite_ini`: swap two
+  `key_` lines of a section / replace a line's key, plus the same swap in
+  `picoConfig` - about 60 lines in `unicard.cpp` and two "Move up / Move
+  down" choice rows on the entry page (no Z80 change: `CR` on a choice row
+  is `ACT_NEXT`).
+- Known, not touched here: `rewrite_ini` appends a new key after a comment
+  block that follows the section's last key, even when that block belongs
+  to the next section header (the default ini: a new `[menu]` entry lands
+  under "; SRAM memory card ..."). The file still parses the same.
 
 ## Adding a page (issues #27–#31)
 

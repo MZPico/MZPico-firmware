@@ -14,6 +14,7 @@ the [boot menu](boot-menu.md).
 | Put a disk image or a folder into a floppy drive or the Quick Disk, write-protect it | [Drives](#drives) |
 | Set up a RAM disk: size, kept in RAM or in a file, a large game disk | [RAM disks](#ram-disks) |
 | Set the date and time or the time zone | [Clock](#clock) |
+| Add, change or remove boot menu entries; choose what starts at power-on | [Menu](#menu) |
 | Switch a device on or off, move it to other I/O ports | [Devices](#devices) |
 | Change any other setting | [Options](#options) |
 | Back up the configuration, go back to the backup or to the defaults | [Config](#config) |
@@ -34,6 +35,7 @@ need:
 | [Drives](#drives) | every board |
 | [RAM disks](#ram-disks) (`RAMdisks`) | every board |
 | [Clock](#clock) | every board |
+| [Menu](#menu) | every board |
 | [Config](#config) | every board |
 | [Devices](#devices) | every board |
 | [Options](#options) | every board |
@@ -213,6 +215,77 @@ Central Europe and the page says "Zone not understood: CET".
 The settings are stored in `[clock]`, see [Configuration](configuration.md#clock).
 
 ![Settings: the Clock page](../resources/screenshots/settings-clock.png)
+
+## Menu
+
+Your own entries of the [boot menu](boot-menu.md) — the `[menu]` section of
+`mzpico.ini` — and what the card starts at power-on.
+
+```
+Key and name          Starts
+B Basic               @basic
+E Explorer         @explorer
+1 Flappy          flappy.mzf
+2 CP/M 2.2           cpm.dsk
+ Add an entry...    4 of 13
+At power-on  Boot menu
+```
+
+One row per entry, in the order the boot menu shows them (the order of the
+file): the key, the name, and the file it starts. Below the list: the whole
+path of the selected entry.
+
+| Key | On an entry | On **Add an entry…** | On **At power-on** |
+|-----|-------------|----------------------|--------------------|
+| `CR` | Open it (below) | Pick what it starts in the [file picker](#the-file-picker) | Pick the program in the file picker |
+| `DEL` | Remove it from the menu, after `Y` | – | Back to the boot menu |
+| `ESC` | Back to the page list | | |
+
+**Add an entry…** opens the file picker: programs (`.MZF`, `.M12`), disk
+images (`.DSK`, `.MZQ`) and, in the list of volumes, the built-in programs
+`@basic`, `@explorer`, `@setup` and `@menu`. The entry is created at once,
+named after the file, on a free key (the first letter of the name, else the
+first free digit), and its page opens so you can change both.
+
+`CR` on an entry opens it:
+
+| Row | `CR` |
+|-----|------|
+| **Key** | Type the key: one letter or digit. `F`, `Q`, `C`, `M` and `S` belong to the built-in entries and a key used by another entry is refused ("B is taken: Basic"). The entry then moves to the end of the menu |
+| **Name** | Type the text the menu shows: up to 24 characters, no `\|` |
+| **Starts** | Pick another program or disk image |
+
+Limits, all shown on the page: the menu holds **13** entries of your own
+("4 of 13"; with 13 the add row says "The menu is full"), a name is at most
+24 characters, and name and path together at most 62 — a file deep in
+folders leaves less room for the name.
+
+Changes to entries are written to `mzpico.ini` at once **and the boot menu
+shows them at once**: press `ESC` twice and look. No restart is needed.
+
+Entries written by hand that the menu cannot use are shown with the reason
+under the list: more than 13 ("Not shown: the menu holds 13", dimmed), a
+built-in key ("Q is built in: use another"), a key another entry has, no
+target, a name of more than 24 characters ("Name over 24: it is cut"), or a
+line too long to edit here. An entry `key_s` takes the `S`
+key away from Settings ("Takes S: Settings is hidden"): this page never
+creates one, so Settings cannot be locked out by accident; give such an
+entry another key to get Settings back.
+
+**At power-on** is `[sramdisk] image`: what the ROM boots from the card at
+power-on and after RESET.
+
+| Value | Means |
+|-------|-------|
+| Boot menu | The default (`@menu`; the key is not in the file) |
+| File explorer | `@explorer`: straight into the [explorer](explorer.md); `F5` there leads to the menu |
+| a program | An `.MZF`/`.M12` on `sd:/` or `flash:/` starts instead of the menu |
+
+It takes effect after **Config → Restart the card** (or the next power-on).
+With a program there is **no boot menu and no way into Settings** on the
+MZ-800 any more — the page says "No boot menu after restart!". Press `DEL`
+on the row before restarting to undo it; afterwards remove the `image=` line
+of `[sramdisk]` on a PC.
 
 ## Config
 

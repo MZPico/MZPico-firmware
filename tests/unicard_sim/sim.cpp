@@ -365,7 +365,7 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
       auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
       auto pg = rows("", 10);
-      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Drives/6 RAMdisks/6 Clock/5 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
+      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Drives/6 RAMdisks/6 Clock/5 Menu/6 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
       writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[fdc]\r\nimage_disk1 = sd:/a.dsk ; note\r\nFS_DISK1=cpm\r\nmy_key=7\r\n[qd]\r\nenabled=false\r\n[pico_mgr]\r\n[foo2]\r\nx=1\r\n");
       auto il = rows("ini");
       CHECK(il.size() == 7 && il[0][0] == form::VERSION && (il[0][1] & form::PF_LIST) && il[0][2] == 6 && str(il[0], 4) == "Sections of mzpico.ini:", "FORM ini: header, 5 sections + add (%zu)", il.size());
@@ -627,6 +627,157 @@ int main() {
       form(1, 0, "rdadv=fdc"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM rdadv= of another device"); }
       rdpage::rd_sim_ram_free = 0;
       writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
+      cmd(uc::cmdCLOSE);
+    }
+
+    // --- 12l. FORM pages "Menu" / "menu=<key>": the boot menu's entries (setup_page_menu.hpp, issue #29)
+    {
+      auto form = [&](uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
+        cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
+      };
+      auto rows = [&](const char* page) {
+        std::vector<std::vector<uint8_t>> recs;
+        form(1, 0, page);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(33); for (int i = 0; i < 33; i++) r[i] = rd(); recs.push_back(r);
+        }
+        return recs;
+      };
+      auto out = [&](int n) { std::vector<uint8_t> r(n); uint8_t s[4]; st4(s); if (s[0] & 0x80) { r.clear(); return r; } for (int i = 0; i < n; i++) r[i] = rd(); return r; };
+      auto str = [](const std::vector<uint8_t>& r, int off) { return r.empty() ? std::string("(error)") : std::string((const char*)r.data() + off); };
+      auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+      auto has = [&](const std::string& t) { return slurp().find(t) != std::string::npos; };
+      // what the menu program gets: GETCONFIG menu, "key=value " per record, in order
+      auto ram = [&]() { std::string l; cmd(uc::cmdX_GETCONFIG); wstr("menu"); while (st() & 0x04) { char rec[80]; for (int i = 0; i < 80; i++) rec[i] = (char)rd(); l += std::string(rec) + "=" + std::string(rec + 16) + " "; } return l; };
+      auto set = [&](const char* page, uint8_t act, const char* key, const char* val = "") { form(3, act, page, "", key, val); return out(63); };
+      auto field = [&](const char* page, uint8_t n) { form(2, n, page); return out(194); };
+      // the default ini's [menu], as boot loads it
+      const std::string head = "; c\r\n[menu]\r\nkey_b=Basic|@basic\r\nkey_e=Explorer|@explorer\r\n;key_1=My game|sd:/games/game.mzf\r\n\r\n[sramdisk]\r\n;image=sd:/program.mzf\r\n\r\n[pico_mgr]\r\n";
+      auto fresh = [&](const std::string& ini) {
+        writefile(root + "/mzpico.ini", ini);
+        picoConfig.clear();
+        picoConfig.emplace_back("menu", SectionConfig{{"key_b", "Basic|@basic"}, {"key_e", "Explorer|@explorer"}});
+      };
+      fresh(head);
+      auto l = rows("Menu");
+      CHECK(l.size() == 5 && (l[0][1] & form::PF_LIST) && str(l[0], 4) == "Key and name          Starts", "Menu: header + 2 entries + add + power-on (%zu)", l.size());
+      CHECK(l.size() == 5 && str(l[1], 4) == "B Basic               @basic" && l[1][0] == form::W_LINK && (l[1][1] & form::F_SET) && !(l[1][1] & form::F_DIM)
+            && str(l[2], 4) == "E Explorer         @explorer" && str(l[3], 4) == " Add an entry...    2 of 13" && l[3][0] == form::W_FILE
+            && str(l[4], 4) == "At power-on  Boot menu" && l[4][0] == form::W_FILE && (l[4][1] & form::F_DIM), "Menu rows: '%s' '%s' '%s' '%s'", str(l[1], 4).c_str(), str(l[2], 4).c_str(), str(l[3], 4).c_str(), str(l[4], 4).c_str());
+      { auto f = field("Menu", 0); CHECK(str(f, 40) == "menu=key_b" && str(f, 8) == "key_b" && str(f, 72) == "Remove B from the menu? Y/N" && str(f, 136) == "-> @basic" && str(f, 165) == "CR: change   DEL: remove", "Menu field: an entry ('%s' '%s')", str(f, 72).c_str(), str(f, 136).c_str()); }
+      { auto f = field("Menu", 2); CHECK(f.size() && f[0] == form::W_FILE && f[3] == pick::A_RUN && str(f, 40) == "+" && str(f, 72).empty() && !(f[1] & form::F_LOCK), "Menu field: add = the picker, class run"); }
+      { auto f = field("Menu", 3); CHECK(f.size() && f[3] == pick::A_MZF && str(f, 40) == "power" && str(f, 8) == "sramdisk" && str(f, 72) == "@menu" && str(f, 136) == "= @menu" && str(f, 165) == "Applies after a restart", "Menu field: power-on"); }
+      // add: a free key (F of "flappy" is built in: the first free digit), named after the file; the menu's copy follows
+      { auto r = set("Menu", form::ACT_SET, "+", "sd:/games/flappy.mzf");
+        CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Added on key 1" && str(r, 31) == "menu=key_1", "Menu add: '%s' '%s' row %d", str(r, 2).c_str(), str(r, 31).c_str(), r.size() ? r[1] : -1);
+        CHECK(has("key_e=Explorer|@explorer\r\n;key_1=My game|sd:/games/game.mzf\r\nkey_1=flappy|sd:/games/flappy.mzf\r\n\r\n[sramdisk]"), "Menu add: the ini '%s'", slurp().c_str());
+        CHECK(ram() == "key_b=Basic|@basic key_e=Explorer|@explorer key_1=flappy|sd:/games/flappy.mzf ", "Menu add: the menu's copy '%s'", ram().c_str()); }
+      { auto r = set("Menu", form::ACT_SET, "+", "@setup"); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Added on key 2" && has("key_2=Settings|@setup\r\n"), "Menu add: @setup is not put on S ('%s')", str(r, 2).c_str()); }
+      { auto r = set("Menu", form::ACT_SET, "+", "sd:/disks/Zork I.DSK"); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Added on key Z" && str(r, 31) == "menu=key_z" && has("key_z=Zork I|sd:/disks/Zork I.DSK\r\n"), "Menu add: the name's first letter ('%s')", str(r, 2).c_str()); }
+      { const std::string before = slurp();
+        auto r = set("Menu", form::ACT_SET, "+", "sd:/note.txt"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Not MZF, M12, DSK or MZQ", "Menu add: not launchable");
+        r = set("Menu", form::ACT_SET, "+", "@nosuch"); CHECK(r.size() && r[0] == 1, "Menu add: an unknown @ program");
+        r = set("Menu", form::ACT_SET, "+", ("sd:/" + std::string(54, 'p') + ".mzf").c_str()); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Path too long for the menu", "Menu add: no room for a name");
+        CHECK(slurp() == before, "Menu add: refusals write nothing"); }
+      { auto r = set("Menu", form::ACT_SET, "+", ("sd:/" + std::string(40, 'q') + ".mzf").c_str()); CHECK(r.size() && r[0] == 0 && has("key_q") == false && has("key_3=" + std::string(14, 'q') + "|sd:/"), "Menu add: the name is cut to what the value holds ('%s')", str(r, 2).c_str());
+        set("Menu", form::ACT_DEFAULT, "menu=key_3"); }
+      l = rows("Menu");
+      CHECK(l.size() == 8 && str(l[3], 4) == "1 flappy          flappy.mzf" && str(l[4], 4) == "2 Settings            @setup" && str(l[5], 4) == "Z Zork I          Zork I.DSK" && str(l[6], 4) == " Add an entry...    5 of 13", "Menu rows after adds: '%s' '%s' '%s'", str(l[3], 4).c_str(), str(l[5], 4).c_str(), str(l[6], 4).c_str());
+      // one entry
+      auto e = rows("menu=key_1");
+      CHECK(e.size() == 4 && str(e[0], 4) == "Menu entry 1" && str(e[1], 4) == "Key     1" && e[1][0] == form::W_TEXT && str(e[2], 4) == "Name    flappy" && str(e[3], 4) == "Starts  sd:/games/flappy.mzf" && e[3][0] == form::W_FILE, "menu=key_1 rows (%zu)", e.size());
+      { auto f = field("menu=key_1", 1); CHECK(str(f, 40) == "Name" && str(f, 72) == "flappy" && str(f, 136) == "6 of 24 characters", "entry field: name"); }
+      { auto f = field("menu=key_1", 2); CHECK(f.size() && f[3] == pick::A_RUN && str(f, 40) == "Starts" && str(f, 72) == "sd:/games/flappy.mzf", "entry field: target"); }
+      // awkward characters go through the ini's quoting and come back
+      { auto r = set("menu=key_1", form::ACT_SET, "Name", "A;b #1 \"q\" 'x' \\");
+        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Saved: the menu shows it", "entry name: awkward characters ('%s')", str(r, 2).c_str());
+        CHECK(has("key_1=\"A;b #1 \\\"q\\\" 'x' \\\\|sd:/games/flappy.mzf\"\r\n"), "entry name: quoted in the ini '%s'", slurp().c_str());
+        auto f = field("menu=key_1", 1); CHECK(str(f, 72) == "A;b #1 \"q\" 'x' \\", "entry name: read back '%s'", str(f, 72).c_str());
+        CHECK(ram().find("key_1=A;b #1 \"q\" 'x' \\|sd:/games/flappy.mzf ") != std::string::npos, "entry name: the menu's copy is unquoted '%s'", ram().c_str()); }
+      { auto r = set("menu=key_1", form::ACT_SET, "Name", "  Flappy Bird  "); CHECK(r.size() && r[0] == 0 && has("key_1=Flappy Bird|sd:/games/flappy.mzf\r\n"), "entry name: blanks trimmed"); }
+      { const std::string before = slurp();
+        auto r = set("menu=key_1", form::ACT_SET, "Name", "a|b"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "No vertical bar in a name", "entry name: no bar");
+        r = set("menu=key_1", form::ACT_SET, "Name", ""); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It needs a name", "entry name: not empty");
+        r = set("menu=key_1", form::ACT_SET, "Name", std::string(25, 'n').c_str()); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Too long: 24 characters fit", "entry name: 24 at most ('%s')", str(r, 2).c_str());
+        r = set("menu=key_1", form::ACT_SET, "Key", "f"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "F Q C M S are built-in keys", "entry key: F is built in");
+        r = set("menu=key_1", form::ACT_SET, "Key", "S"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "F Q C M S are built-in keys", "entry key: S would hide Settings");
+        r = set("menu=key_1", form::ACT_SET, "Key", "b"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "B is taken: Basic", "entry key: a duplicate ('%s')", str(r, 2).c_str());
+        r = set("menu=key_1", form::ACT_SET, "Key", "ab"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "One key: A-Z or 0-9", "entry key: one character");
+        r = set("menu=key_1", form::ACT_SET, "Key", "+"); CHECK(r.size() && r[0] == 1, "entry key: letters and digits");
+        r = set("menu=key_1", form::ACT_SET, "Starts", "sd:/a.txt"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Not MZF, M12, DSK or MZQ", "entry target: launchable only");
+        r = set("menu=key_1", form::ACT_SET, "Starts", ""); CHECK(r.size() && r[0] == 1 && str(r, 2) == "An entry needs a target", "entry target: not empty");
+        r = set("menu=key_1", form::ACT_SET, "Starts", ("sd:/" + std::string(50, 'p') + ".mzq").c_str()); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Path too long: shorten name", "entry target: name|target must fit");
+        r = set("menu=key_1", form::ACT_SET, "Key", "1"); CHECK(r.size() && r[0] == 0 && str(r, 2).empty(), "entry key: unchanged");
+        CHECK(slurp() == before, "entry: refusals write nothing");
+        form(3, form::ACT_NEXT, "menu=key_1", "", "Name"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "entry: only SET"); }
+        form(3, form::ACT_SET, "menu=key_1", "", "other", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "entry: its three rows only"); } }
+      { auto r = set("menu=key_1", form::ACT_SET, "Starts", "sd:/games/bird.m12"); CHECK(r.size() && r[0] == 0 && r[1] == 2 && has("key_1=Flappy Bird|sd:/games/bird.m12\r\n"), "entry target: written (row %d)", r.size() ? r[1] : -1); }
+      // a new key: the entry is written under it, the old line goes; the old page is empty (the Z80 returns to the list)
+      { auto r = set("menu=key_1", form::ACT_SET, "Key", "x");
+        CHECK(r.size() && r[0] == 0 && r[1] == 0xFF && str(r, 2) == "Saved: it is on key X now" && has("key_x=Flappy Bird|sd:/games/bird.m12\r\n") && !has("\r\nkey_1="), "entry key: changed ('%s') '%s'", str(r, 2).c_str(), slurp().c_str());
+        CHECK(ram() == "key_b=Basic|@basic key_e=Explorer|@explorer key_2=Settings|@setup key_z=Zork I|sd:/disks/Zork I.DSK key_x=Flappy Bird|sd:/games/bird.m12 ", "entry key: the menu's copy '%s'", ram().c_str());
+        auto gone = rows("menu=key_1"); CHECK(gone.size() == 1 && gone[0][2] == 0, "entry key: the old page is empty (%zu)", gone.size());
+        auto now = rows("menu=key_x"); CHECK(now.size() == 4 && str(now[0], 4) == "Menu entry X", "entry key: the new page"); }
+      // remove (the Z80 asks first: the row's edit text)
+      { auto r = set("Menu", form::ACT_DEFAULT, "menu=key_2"); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Removed from the menu" && !has("key_2=") && ram().find("key_2") == std::string::npos, "Menu remove (row %d) '%s'", r.size() ? r[1] : -1, ram().c_str());
+        r = set("Menu", form::ACT_DEFAULT, "menu=key_2"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "It is gone already", "Menu remove: twice");
+        form(3, form::ACT_SET, "Menu", "", "menu=key_b", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "Menu: an entry row takes DEL only"); } }
+      // 13 entries fit the menu (18 items: F Q C M, 13, Settings)
+      { for (int i = 0; i < 9; i++) { auto r = set("Menu", form::ACT_SET, "+", "@basic"); CHECK(r.size() && r[0] == 0, "Menu add %d of the fill", i); }
+        l = rows("Menu");
+        CHECK(l.size() == 16 && str(l[14], 4) == " Add an entry...    13 of 13" && (l[14][1] & form::F_LOCK), "Menu full: 13 entries, add locked (%zu) '%s'", l.size(), l.size() > 14 ? str(l[14], 4).c_str() : "");
+        { auto f = field("Menu", 13); CHECK(str(f, 72) == "The menu is full: 13 entries", "Menu full: the lock text"); }
+        const std::string before = slurp();
+        auto r = set("Menu", form::ACT_SET, "+", "@basic"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "The menu is full: 13 entries" && slurp() == before, "Menu full: add refused");
+        { std::string keys; for (size_t i = 1; i < 14 && i < l.size(); i++) keys += (char)l[i][4]; CHECK(keys == "BEZX123456789", "Menu fill: the keys in order '%s'", keys.c_str()); } }
+      // hand-edited files: S, a built-in key, a 14th entry, no target, a twin, a long value
+      fresh("[Menu]\r\nKEY_S=Mine|@basic\r\nkey_q=Quick|sd:/q.mzq\r\nkey_n=Nothing\r\nkey_d=One|@basic\r\nkey_dd=Two|@basic\r\nkey_l=" + std::string(70, 'v') + "|@basic\r\nother=1\r\n");
+      l = rows("Menu");
+      CHECK(l.size() == 9 && str(l[1], 4) == "S Mine                @basic" && str(l[3], 4) == "N Nothing" && (l[3][1] & form::F_DIM) && (l[6][1] & form::F_LOCK), "Menu: a hand-edited section (%zu)", l.size());
+      CHECK(l.size() == 9 && str(l[7], 4) == " Add an entry...    4 of 13", "Menu: only what the menu program takes is counted '%s'", l.size() == 9 ? str(l[7], 4).c_str() : "");
+      fresh("[menu]\r\nkey_a=A name of thirty characters ..|@basic\r\n");
+      { auto f = field("Menu", 0); CHECK(str(f, 165) == "Name over 24: it is cut", "Menu: a name the menu cuts ('%s')", str(f, 165).c_str());
+        auto r = set("menu=key_a", form::ACT_SET, "Starts", "@explorer"); CHECK(r.size() && r[0] == 0, "entry: a long name does not block other rows"); }
+      fresh("[Menu]\r\nKEY_S=Mine|@basic\r\nkey_q=Quick|sd:/q.mzq\r\nkey_n=Nothing\r\nkey_d=One|@basic\r\nkey_dd=Two|@basic\r\nkey_l=" + std::string(70, 'v') + "|@basic\r\nother=1\r\n");
+      { auto f = field("Menu", 0); CHECK(str(f, 165) == "Takes S: Settings is hidden" && str(f, 40) == "menu=key_s", "Menu: key_s says what it does ('%s')", str(f, 165).c_str());
+        f = field("Menu", 1); CHECK(str(f, 165) == "Q is built in: use another", "Menu: a built-in key ('%s')", str(f, 165).c_str());
+        f = field("Menu", 2); CHECK(str(f, 136) == "Starts nothing: no target", "Menu: an entry without a target");
+        f = field("Menu", 4); CHECK(str(f, 165) == "Its key is taken: change it" && str(f, 40) == "menu=key_dd", "Menu: a second entry on a key ('%s')", str(f, 165).c_str());
+        f = field("Menu", 5); CHECK(str(f, 72) == "Too long: edit it on a PC", "Menu: a long value is locked"); }
+      { auto r = set("menu=key_l", form::ACT_SET, "Name", "x"); CHECK(r.size() && r[0] == 1 && has(std::string(70, 'v')), "entry: a locked one is not written");
+        r = set("menu=key_s", form::ACT_SET, "Name", "Still mine"); CHECK(r.size() && r[0] == 0 && has("KEY_S") == false && has("key_s=Still mine|@basic\r\n"), "entry: an existing key_s can be edited '%s'", slurp().c_str());
+        r = set("menu=key_n", form::ACT_SET, "Starts", "@explorer"); CHECK(r.size() && r[0] == 0 && has("key_n=Nothing|@explorer\r\n"), "entry: a target for one that had none");
+        r = set("menu=key_dd", form::ACT_SET, "Key", "d"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "D is taken: One", "entry: the twin cannot take the key");
+        r = set("menu=key_dd", form::ACT_SET, "Key", "7"); CHECK(r.size() && r[0] == 0 && has("key_7=Two|@basic\r\n") && !has("key_dd"), "entry: the twin moves to a key of its own");
+        r = set("menu=key_s", form::ACT_SET, "Key", "t"); CHECK(r.size() && r[0] == 0 && has("key_t=Still mine|@basic\r\n") && !has("key_s"), "entry: S is given back"); }
+      { std::string ini = "[menu]\r\n"; for (int i = 0; i < 15; i++) ini += std::string("key_") + (char)('a' + i) + "=N|@basic\r\n";
+        fresh(ini); l = rows("Menu");
+        CHECK(l.size() == 18 && !(l[13][1] & form::F_DIM) && (l[14][1] & form::F_DIM) && (l[16][1] & form::F_LOCK), "Menu: entries past the 13th are dim");
+        auto f = field("Menu", 13); CHECK(str(f, 165) == "Not shown: the menu holds 13", "Menu: why ('%s')", str(f, 165).c_str());
+        f = field("Menu", 16); CHECK(f.size() && (f[1] & form::F_LOCK) && str(f, 72) == "No SRAM card: see Devices", "Menu: power-on without an sramdisk section"); 
+        auto r = set("Menu", form::ACT_SET, "power", "sd:/a.mzf"); CHECK(r.size() && r[0] == 1 && !has("sramdisk"), "Menu: and it is not created here"); }
+      // a file without [menu]: the first entry creates it
+      fresh("[sramdisk]\r\nimage = @menu\r\n[pico_mgr]\r\n"); picoConfig.clear();
+      l = rows("Menu"); CHECK(l.size() == 3 && str(l[1], 4) == " Add an entry...    0 of 13" && (l[2][1] & form::F_SET), "Menu: no entries (%zu)", l.size());
+      { auto r = set("Menu", form::ACT_SET, "+", "@explorer"); CHECK(r.size() && r[0] == 0 && r[1] == 0 && str(r, 2) == "Added on key E" && has("[menu]\r\nkey_e=Explorer|@explorer\r\n") && ram() == "key_e=Explorer|@explorer ", "Menu: the first entry '%s'", slurp().c_str()); }
+      // what starts at power-on: [sramdisk] image
+      { auto r = set("Menu", form::ACT_SET, "power", "sd:/games/a.mzf");
+        CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "No boot menu after restart!" && has("[sramdisk]\r\nimage=sd:/games/a.mzf\r\n"), "power-on: a program ('%s' row %d)", str(r, 2).c_str(), r.size() ? r[1] : -1);
+        l = rows("Menu"); CHECK(l.size() == 4 && str(l[3], 4) == "At power-on  a.mzf" && (l[3][1] & form::F_SET), "power-on: the row '%s'", str(l[3], 4).c_str());
+        auto f = field("Menu", 2); CHECK(str(f, 72) == "sd:/games/a.mzf" && str(f, 136) == "= sd:/games/a.mzf" && str(f, 165) == "No boot menu then! DEL: menu", "power-on: the field");
+        r = set("Menu", form::ACT_SET, "power", "sd:/a.dsk"); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Pick an MZF or M12 program" && has("image=sd:/games/a.mzf"), "power-on: programs only");
+        r = set("Menu", form::ACT_SET, "power", "@basic"); CHECK(r.size() && r[0] == 1, "power-on: @menu and @explorer only");
+        r = set("Menu", form::ACT_SET, "power", "@explorer"); CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved: restart on Config" && has("image=@explorer\r\n"), "power-on: the explorer");
+        l = rows("Menu"); CHECK(l.size() == 4 && str(l[3], 4) == "At power-on  File explorer", "power-on: its label");
+        r = set("Menu", form::ACT_SET, "power", "@menu"); CHECK(r.size() && r[0] == 0 && has("[sramdisk]\r\n[pico_mgr]"), "power-on: @menu is the default, the key goes '%s'", slurp().c_str());
+        set("Menu", form::ACT_SET, "power", "sd:/b.M12");
+        r = set("Menu", form::ACT_DEFAULT, "power"); CHECK(r.size() && r[0] == 0 && has("[sramdisk]\r\n[pico_mgr]"), "power-on: DEL = the boot menu");
+        l = rows("Menu"); CHECK(l.size() == 4 && str(l[3], 4) == "At power-on  Boot menu" && (l[3][1] & form::F_DIM), "power-on: back"); }
+      form(3, form::ACT_SET, "Menu", "", "nosuch", "x"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "Menu: unknown row"); }
+      form(1, 0, "menu="); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "menu= without a key is no page"); }
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
+      picoConfig.clear();
       cmd(uc::cmdCLOSE);
     }
 

@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         const unsigned n = form::pages(recs, 16);
         std::string l;
         for (unsigned i = 0; i < n; i++) l += std::string(reinterpret_cast<char*>(recs + i * form::PAGE_SIZE + 1)) + "/" + std::to_string(recs[i * form::PAGE_SIZE]) + " ";
-        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Drives/6 RAMdisks/6 Clock/5 Config/3 Devices/6 Options/4 ";
+        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Drives/6 RAMdisks/6 Clock/5 Menu/6 Config/3 Devices/6 Options/4 ";
         CHECK(l == want, "pages: '%s'", l.c_str());
     }
 
@@ -268,6 +268,26 @@ int main(int argc, char** argv) {
         CHECK(written(set(def, "drv=0qd", form::ACT_NEXT, "write_protected"), "qd", "write_protected", "true"), "Drives: the QD's protection");
         CHECK(!page(def, "drv=1ramdisk").ok && !page(def, "drv=").ok, "drv=: drives only");
         for (const auto& r : d.rows) CHECK(strlen(r.text) <= 28 && strlen(r.line1) <= 28 && strlen(r.line2) <= 28, "Drives row fits '%s'", r.text);
+    }
+
+    // ---- Menu (issue #29), default ini: the same on every board
+    {
+        const Page m = page(def, "Menu");
+        if (verbose) show(m, "Menu (default ini)");
+        CHECK(m.ok && m.rows.size() == 4 && !strcmp(m.h.title, "Key and name          Starts"), "Menu: 2 entries, add, power-on (%zu)", m.rows.size());
+        if (m.rows.size() == 4) {
+            CHECK(!strcmp(m.rows[0].text, "B Basic               @basic") && !strcmp(m.rows[1].text, "E Explorer         @explorer") && !strcmp(m.rows[0].key, "menu=key_b"), "Menu entries '%s' '%s'", m.rows[0].text, m.rows[1].text);
+            CHECK(!strcmp(m.rows[2].text, " Add an entry...    2 of 13") && m.rows[2].widget == form::W_FILE && m.rows[2].aux[0] == 4, "Menu add row '%s'", m.rows[2].text);
+            CHECK(!strcmp(m.rows[3].text, "At power-on  Boot menu") && m.rows[3].aux[0] == 3 && !strcmp(m.rows[3].sec, "sramdisk") && !(m.rows[3].flags & form::F_LOCK), "Menu power-on row '%s'", m.rows[3].text);
+        }
+        const Page e = page(def, "menu=key_e");
+        if (verbose) show(e, "menu=key_e");
+        CHECK(e.ok && e.rows.size() == 3 && !strcmp(e.rows[0].text, "Key     E") && !strcmp(e.rows[1].text, "Name    Explorer") && !strcmp(e.rows[2].text, "Starts  @explorer"), "menu=key_e rows");
+        Res r = set(def, "Menu", form::ACT_SET, "+", "sd:/games/game.mzf");
+        CHECK(written(r, "menu", "key_g", "game|sd:/games/game.mzf", "Added on key G") && !strcmp(r.p.name, "menu=key_g") && r.p.row == 2, "Menu add: '%s' %s=%s", r.p.msg, r.p.wkey.c_str(), r.p.wval.c_str());
+        r = set(def, "menu=key_b", form::ACT_SET, "Key", "x");
+        CHECK(written(r, "menu", "key_x", "Basic|@basic", "Saved: it is on key X now") && r.p.more.size() == 1 && r.p.more[0].sec == "menu" && r.p.more[0].key == "key_b" && r.p.more[0].val.empty(), "Menu key change: the new key, then the old one goes");
+        CHECK(written(set(def, "Menu", form::ACT_SET, "power", "flash:/boot.mzf"), "sramdisk", "image", "flash:/boot.mzf", "No boot menu after restart!"), "Menu power-on: [sramdisk] image");
     }
 
     printf("forms [%s]: %d checks, %d failures\n", FORMS_BOARD, checks, fails);

@@ -8,6 +8,7 @@
 #include "dev_ports.hpp"
 #include "setup_page_drives.hpp"
 #include "setup_page_ramdisks.hpp"
+#include "setup_page_menu.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -776,6 +777,7 @@ __attribute__((noinline)) static bool build_here(const Ctx& c, const char* page,
     if (!strcmp(page, DEVICES)) { build_devices(c, h, sink, user); return true; }
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return build_device(c, page + 4, h, sink, user);
     if (drives::is_page(page)) return drives::build(c, page, h, sink, user);
+    if (menu_page::is_page(page)) return menu_page::build(c, page, h, sink, user);
 #ifdef USE_PICO_W
     if (!strcmp(page, "net")) { build_net(c, h, sink, user); return true; }
 #endif
@@ -795,6 +797,7 @@ unsigned pages(uint8_t* out, unsigned max) {
         { K_FORM, "Drives", 0 },        // floppy drives and the Quick Disk: setup_page_drives.cpp
         { K_FORM, rdpage::PAGE, 0 },    // the RAM disks, in plain words (setup_page_ramdisks.cpp)
         { K_CLOCK, "Clock", 0 },
+        { K_FORM, menu_page::LIST, 0 }, // the boot menu's entries, what starts at power-on
         { K_CONFIG, "Config", 0 },      // holds "Restart the card"
         { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports
         { K_OPTIONS, "Options", 0 },    // last: the every-key editor
@@ -925,6 +928,7 @@ __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, 
     if (!strcmp(page, "types")) return act == ACT_SET && plan_type(c, key, p);
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return plan_device(c, page, act, key, value, p);
     if (drives::is_page(page)) return drives::plan(c, page, act, key, value, p);
+    if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
 #ifdef USE_PICO_W
     const bool net = !strcmp(page, "net");    // two keys of [cloud]
 #else
