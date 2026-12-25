@@ -44,9 +44,10 @@ reset.
 
 ### Keep a disk in a drive
 
-In **Settings → Options → fdc**, set `image_disk1` … `image_disk4` to the
-image's path (for example `sd:/cpm.dsk`), then restart the card. `F` in the
-boot menu boots drive 1.
+In **[Settings → Drives](settings.md#drives)**, open a drive and pick the
+image: it is in the drive at once and stays there (the page writes
+`image_disk1` … `image_disk4` of `[fdc]`). `F` in the boot menu boots
+drive 1.
 
 - Only *extended* DSK images are supported — the common format of MZ-800
   disk images. The older standard DSK variant is not.
@@ -88,7 +89,8 @@ for CP/M. Format a directory disk only with its own system.
 The Quick Disk takes an `.MZQ` image or a **directory of `.mzf` files**.
 Mount an `.MZQ` now with the explorer (select it: `CR` boots it, `F3` →
 `Q` mounts it), or keep an image or directory in the drive with
-**Settings → Options → qd → image**.
+**[Settings → Drives](settings.md#drives) → Quick Disk** (at once, and it
+stays).
 
 - With a directory, its `.mzf` files are the disk's content, in the order
   of the directory; booting from the Quick Disk loads the first one. Saving from the

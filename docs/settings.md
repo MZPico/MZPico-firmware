@@ -11,9 +11,10 @@ the [boot menu](boot-menu.md).
 |------------|-------|
 | Connect to WiFi | [WiFi](#wifi) → `CR` |
 | Set the volume or stereo position | [Sound](#sound) |
+| Put a disk image or a folder into a floppy drive or the Quick Disk, write-protect it | [Drives](#drives) |
 | Set the date and time or the time zone | [Clock](#clock) |
 | Switch a device on or off, move it to other I/O ports | [Devices](#devices) |
-| Put a disk image into a drive, change any other setting | [Options](#options) |
+| Change any other setting | [Options](#options) |
 | Back up the configuration, go back to the backup or to the defaults | [Config](#config) |
 | Make a change take effect | [Config](#config) → *Restart the card* |
 | See the firmware version, free space, the SD card | [Card](#card) |
@@ -29,6 +30,7 @@ need:
 | [Card](#card) | every board |
 | [WiFi](#wifi) | Pico W boards |
 | [Sound](#sound) | Deluxe boards |
+| [Drives](#drives) | every board |
 | [Clock](#clock) | every board |
 | [Config](#config) | every board |
 | [Devices](#devices) | every board |
@@ -46,8 +48,8 @@ letters, `SHIFT` for uppercase. Questions that change files ask `Y`/`N`
 first.
 
 Most changes are written into the `mzpico.ini` the card booted from at once
-and take effect after **Config → Restart the card**. WiFi, Sound and the
-time zone apply immediately.
+and take effect after **Config → Restart the card**. WiFi, Sound, the drives
+(the Drives page) and the time zone apply immediately.
 
 ## Card
 
@@ -119,6 +121,65 @@ page); the footer reads `Lt/Rt move SHIFT fine T test ESC`. The value is
 saved into `mzpico.ini` when you leave the slider.
 
 ![Settings: the Sound sliders](../resources/screenshots/settings-sound.png)
+
+## Drives
+
+What is in the floppy drives and in the Quick Disk. Changes here are saved
+to `mzpico.ini` **and made at once**: the disk is in the drive when the
+message appears, and it is still there after a reset of the MZ-800 and after
+a restart of the card. (The explorer's [`F3`](explorer.md#f3--mount-manager)
+mounts a disk only until the next reset.)
+
+```
+Drive      Disk or folder
+Floppy 1   cpm.dsk
+Floppy 2   games/       prot
+Floppy 3   empty
+Floppy 4   empty
+Quick Disk demo.mzq
+```
+
+One row per drive: the name of the image, a folder with a `/`, `prot` when
+it is write-protected, `empty` (dimmed). Below the list: the whole path.
+`CR` opens the drive:
+
+```
+Floppy 2 [fdc]
+Disk          games/
+Folder format auto: BASIC
+Write protect yes
+```
+
+| Row | `CR` | `DEL` |
+|-----|------|-------|
+| **Disk** | The [file picker](#the-file-picker): a `.dsk` image (Quick Disk: `.mzq`) or, with `F1`, a folder | Empties the drive |
+| **Folder format** (floppy drives) | How a [folder](devices.md) is shown as a disk: `auto` (BASIC when it holds `.mzf` files, else CP/M; the page shows what was found), `BASIC`, `CP/M`. A folder that is in the drive is mounted again in the new format | Back to `auto` |
+| **Write protect** | yes / no, at once | Back to the default (the section's all-drives `write_protected`, else no) |
+
+The message under the list says what happened: `Saved. It is in the drive`,
+`Saved. The drive is empty`, `Saved. Protected now`…
+
+- **One image or folder, one drive.** Picking what another drive already
+  holds (or is configured to hold) is refused: `Already in Floppy 2`. A
+  folder in two drives would be changed from two sides.
+- **`Saved, no RAM to mount it`**: a folder as a disk needs 10–16 KB of the
+  card's memory and there was not enough. The setting is saved, the drive is
+  empty; pick an image, or free memory (a smaller RAM disk) and restart.
+  `Saved, but it did not open`: the file is not there or cannot be opened.
+- **`Until reset. ini: …`** under the list: the drive holds something else
+  than the configuration says — a disk mounted with the explorer's `F3`, or
+  a configured disk that did not mount. Picking a disk here makes it
+  permanent.
+- **`Floppy drives: off`** / **`Quick Disk: off`**: the device is switched
+  off or not in `mzpico.ini`. `CR` leads to its switch on the
+  [Devices](#devices) page; a device switched on there starts with the next
+  restart, and until then its drives say `Not running: after a restart`
+  (changes are saved and wait for it).
+- A second controller (`[fdc2]`) has its drives listed as `fdc2 #1`…
+
+The rows edit `image_disk1`–`4`, `fs_disk1`–`4`, `write_protected1`–`4` of
+`[fdc]` and `image`, `write_protected` of `[qd]`
+([configuration](configuration.md)).
 
 ## Clock
 

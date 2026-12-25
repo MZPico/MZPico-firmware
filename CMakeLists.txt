@@ -159,8 +159,10 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/ini_catalog.cpp
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_picker.cpp
+    ${SRC_ROOT}/setup_page_drives.cpp
     ${SRC_ROOT}/dev_ports.cpp
     ${SRC_ROOT}/dev_ports_check.cpp
+    ${SRC_ROOT}/mz_devices/setup_drives_live.cpp
     ${SRC_ROOT}/http_utils.c
     ${SRC_ROOT}/config.cpp
     ${SRC_ROOT}/i2s_audio.cpp
@@ -230,6 +232,8 @@ set_source_files_properties(
 set_source_files_properties(
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_picker.cpp
+    ${SRC_ROOT}/setup_page_drives.cpp
+    ${SRC_ROOT}/mz_devices/setup_drives_live.cpp
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 

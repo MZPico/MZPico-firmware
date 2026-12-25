@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         const unsigned n = form::pages(recs, 16);
         std::string l;
         for (unsigned i = 0; i < n; i++) l += std::string(reinterpret_cast<char*>(recs + i * form::PAGE_SIZE + 1)) + "/" + std::to_string(recs[i * form::PAGE_SIZE]) + " ";
-        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Clock/5 Config/3 Devices/6 Options/4 ";
+        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Drives/6 Clock/5 Config/3 Devices/6 Options/4 ";
         CHECK(l == want, "pages: '%s'", l.c_str());
     }
 
@@ -243,6 +243,31 @@ int main(int argc, char** argv) {
         } else {
             CHECK(!set(def, "net", form::ACT_SET, "net_port", "8080").ok, "net: no SET without WiFi");
         }
+    }
+
+    // ---- Drives (issue #28), default ini: the same on every board. No device
+    // runs in this test, so the rows are the ini's and a change is only planned
+    // (the running drives: sim.cpp, section 12j)
+    {
+        const Page d = page(def, "Drives");
+        if (verbose) show(d, "Drives (default ini)");
+        CHECK(d.ok && (d.h.flags & form::PF_LIST) && d.rows.size() == 5, "Drives: %zu rows", d.rows.size());
+        std::string keys;
+        for (const auto& f : d.rows) keys += std::string(f.key) + " ";
+        CHECK(keys == "drv=1fdc drv=2fdc drv=3fdc drv=4fdc drv=0qd ", "Drives links '%s'", keys.c_str());
+        if (d.rows.size() == 5) {
+            CHECK(!strcmp(d.rows[0].text, "Floppy 1   empty") && (d.rows[0].flags & form::F_DIM) && d.rows[0].widget == form::W_LINK, "Drives row 1 '%s'", d.rows[0].text);
+            CHECK(!strcmp(d.rows[4].text, "Quick Disk empty") && !strcmp(d.rows[4].line2, "Not running: after a restart"), "Drives QD row '%s'", d.rows[4].text);
+        }
+        const Page f = page(def, "drv=1fdc"), q = page(def, "drv=0qd");
+        if (verbose) { show(f, "drv=1fdc"); show(q, "drv=0qd"); }
+        CHECK(f.ok && f.rows.size() == 3 && f.rows[0].widget == form::W_FILE && f.rows[0].aux[0] == 1 && f.rows[1].widget == form::W_CHOICE && f.rows[2].widget == form::W_TOGGLE, "drv=1fdc rows");
+        CHECK(q.ok && q.rows.size() == 2 && q.rows[0].widget == form::W_FILE && q.rows[0].aux[0] == 2 && q.rows[1].widget == form::W_TOGGLE, "drv=0qd rows");
+        CHECK(written(set(def, "drv=1fdc", form::ACT_SET, "image_disk1", "sd:/a.dsk"), "fdc", "image_disk1", "sd:/a.dsk"), "Drives: an image is planned");
+        CHECK(written(set(def, "drv=3fdc", form::ACT_NEXT, "fs_disk3"), "fdc", "fs_disk3", "basic"), "Drives: the folder format");
+        CHECK(written(set(def, "drv=0qd", form::ACT_NEXT, "write_protected"), "qd", "write_protected", "true"), "Drives: the QD's protection");
+        CHECK(!page(def, "drv=1ramdisk").ok && !page(def, "drv=").ok, "drv=: drives only");
+        for (const auto& r : d.rows) CHECK(strlen(r.text) <= 28 && strlen(r.line1) <= 28 && strlen(r.line2) <= 28, "Drives row fits '%s'", r.text);
     }
 
     printf("forms [%s]: %d checks, %d failures\n", FORMS_BOARD, checks, fails);
