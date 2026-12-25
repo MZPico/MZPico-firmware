@@ -194,10 +194,12 @@ settings...": `src/setup_page_sram.cpp`. No Z80 change.
   - `allow_boot=false`: the card stops echoing the 0xA5 the ROM writes to
     find it (9Z-504M `E7BA`). That routine guards the boot at start
     (`E8F2`) and the monitor's `EB`/`ES` (`EAE5`): no way to the menu is
-    left, hence none to Settings. Not refused (it is the user's key, and
-    it takes a restart to bite), but said before and after: "Off: no menu,
-    no Settings!", "Saved: NO MENU after restart", "Undo later: ini on a PC
-    only".
+    left, hence none to Settings. So for `@menu`/`@explorer` the row
+    refuses "no" ("Without it: no menu, no EB"), as "Switched on" does for
+    this device; with an image file it is a plain toggle. An ini that has
+    `allow_boot=false` shows it ("OFF: no menu, no EB!", "CR switches it
+    back on") and `CR`/`DEL` remove the key. `=<section>` (Options) stays
+    the unrestricted editor.
   - `in_ram` is looked at for `@menu`/`@explorer` only (compared exactly:
     `@Menu` is a file name to the firmware); an image file is served from
     the file, read only.

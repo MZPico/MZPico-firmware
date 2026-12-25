@@ -6,6 +6,8 @@
 //     0xA5 to the data port, read it back - 9Z-504M E7BA). The probe guards
 //     the boot at start AND the monitor's EB / ES commands, so nothing in
 //     the ROM reaches the card then: no menu, hence no Settings either.
+//     With @menu / @explorer the row refuses "no" (as "Switched on" does
+//     for this device); an ini that has it shows it and CR/DEL undo it.
 //   - image=@menu / @explorer and in_ram=true: the image is copied to the
 //     heap (its length, 128-byte header included) and read_only decides
 //     whether the MZ-800 may write it. Served from flash it is read only
@@ -160,11 +162,13 @@ NOINLINE static void emit(Card& k, RowKind r, form::Sink sink, void* user) {
             strcpy(f.line1, on ? "Off: the ROM skips the card" : "The ROM skips the card");
             strcpy(f.line2, "Applies after a restart");
         } else if (on) {
-            strcpy(f.line1, "Off: no menu, no Settings!");
-            strcpy(f.line2, "Applies after a restart");
-        } else {
-            strcpy(f.line1, "No menu after the restart!");
-            strcpy(f.line2, "Undo later: ini on a PC only");
+            f.flags |= form::F_PROT;      // the menu needs it: plan() refuses "no"
+            strcpy(f.line1, "Needed for the menu and EB");
+            strcpy(f.line2, "Stays on: it starts the menu");
+        } else {                          // only a hand-edited ini gets here
+            f.flags |= form::F_PROT;
+            strcpy(f.line1, "OFF: no menu, no EB!");
+            strcpy(f.line2, "CR switches it back on");
         }
         break;
     }
@@ -280,8 +284,10 @@ NOINLINE static bool plan_card(const Card& k, const char* page, uint8_t act, Row
         if (why && act == form::ACT_NEXT) { refuse(p, why); return true; }
         if (act == form::ACT_NEXT && r == R_BOOT) {
             if (k.boots()) {
+                // the lock-out: without the probe's answer nothing starts the
+                // menu, so nothing reaches Settings to undo it (Options can)
+                if (k.kind == IMG_BUILTIN) { refuse(p, "Without it: no menu, no EB"); return true; }
                 v = "false";
-                if (k.kind == IMG_BUILTIN) msg = "Saved: NO MENU after restart";
             }
         } else if (act == form::ACT_NEXT && r == R_RO) {
             if (k.ro_key()) v = "false";

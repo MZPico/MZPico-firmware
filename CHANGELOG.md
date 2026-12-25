@@ -10,10 +10,12 @@ All notable changes to the MZPico firmware.
   (boot) now has **Boots at start** (`allow_boot`), **Read only**
   (`read_only`), **Copy into RAM** (`in_ram`) and **Size** between "Base
   port" and "All its settings...". The rows show what the firmware does
-  with the keys: switching "Boots at start" off is allowed but said loudly
-  ("Off: no menu, no Settings!", "Saved: NO MENU after restart") - the ROM
-  asks the card before every use, the monitor's `EB` included, so the way
-  back is `mzpico.ini` on a PC; "Copy into RAM" shows its cost ("RAM: needs
+  with the keys: "Boots at start" cannot be switched off while the image
+  is `@menu` or `@explorer` ("Without it: no menu, no EB") - the ROM asks
+  the card before every use, the monitor's `EB` included, so nothing would
+  start the menu or Settings again and the way back would be `mzpico.ini`
+  on a PC; an ini that has `allow_boot=false` shows it and `CR`/`DEL`
+  switch it back on; Options still writes the key; "Copy into RAM" shows its cost ("RAM: needs
   12K, has 149K") and runs the RAM disks page's fit check - a sure "no" is
   refused with the numbers, a close one saved with "Saved, but it may not
   fit"; "Read only" is locked until the copy is on (served from flash the

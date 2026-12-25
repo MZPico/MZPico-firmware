@@ -3,7 +3,8 @@
 // "dev=<the sramdisk section>": between the page's "Base port" and "All its
 // settings..." rows come
 //
-//   Boots at start   allow_boot  off: the ROM does not see the card at all
+//   Boots at start   allow_boot  off: the ROM does not see the card at all;
+//                                refused for @menu / @explorer (no way back)
 //   Read only        read_only   counts only for a RAM copy
 //   Copy into RAM    in_ram      @menu / @explorer only; costs the image's
 //                                length in RAM: the RAM disks page's fit check

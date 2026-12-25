@@ -657,7 +657,7 @@ int main() {
       auto pg = rows(PG);
       CHECK(pg.size() == 8 && pg[0] == "[sramdisk] SRAM card (boot)" && pg[1] == "Switched on        yes" && pg[2] == "Base port          0xF8" && pg[3] == "Boots at start     yes"
             && pg[4] == "Read only          yes" && pg[5] == "Copy into RAM      no" && pg[6] == "Size               300 B" && pg[7] == "All its settings...", "FORM dev=sramdisk rows (%zu)", pg.size());
-      form(2, 2, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_TOGGLE && f[2] == 1 && str(f, 8) == "sramdisk" && str(f, 40) == "allow_boot" && str(f, 136) == "Off: no menu, no Settings!", "FORM field: Boots at start ('%s')", f.size() ? str(f, 136).c_str() : ""); }
+      form(2, 2, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_TOGGLE && f[2] == 1 && str(f, 8) == "sramdisk" && str(f, 40) == "allow_boot" && str(f, 136) == "Needed for the menu and EB", "FORM field: Boots at start ('%s')", f.size() ? str(f, 136).c_str() : ""); }
       form(2, 3, PG); { auto f = out(194); CHECK(f.size() && (f[1] & form::F_LOCK) && str(f, 40) == "read_only" && str(f, 72) == "First: Copy into RAM = yes", "FORM field: Read only, locked"); }
       form(2, 4, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_TOGGLE && f[2] == 0 && str(f, 40) == "in_ram" && str(f, 136) == "RAM: needs 0K, has 100K", "FORM field: Copy into RAM ('%s')", f.size() ? str(f, 136).c_str() : ""); }
       form(2, 5, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_NUMBER && (f[1] & form::F_LOCK) && str(f, 40) == "size" && str(f, 72) == "The image sets the size", "FORM field: Size, locked"); }
@@ -673,12 +673,23 @@ int main() {
       srpage::sr_sim_ram_held = 436;
       form(2, 4, PG); { auto f = out(194); CHECK(f.size() && f[2] == 1 && (f[1] & form::F_SET) && str(f, 136) == "RAM: needs 0K, has 100K" && str(f, 165) == "Applies after a restart", "FORM field: Copy into RAM, on ('%s')", f.size() ? str(f, 136).c_str() : ""); }
       srpage::sr_sim_ram_held = 0;
-      // not booting: written, and said loudly; DEL brings it back
+      // not booting would lock the user out of the menu: refused, nothing written
+      { const std::string before = slurp();
+        form(3, form::ACT_NEXT, PG, "sramdisk", "allow_boot");
+        { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Without it: no menu, no EB" && slurp() == before, "FORM sramdisk: allow_boot off refused ('%s')", r.size() ? str(r, 2).c_str() : ""); } }
+      // an ini that has it (edited by hand): shown, and CR or DEL switches it back on
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\nallow_boot=false\r\n[pico_mgr]\r\n");
+      { auto l = rows(PG); CHECK(l.size() == 8 && l[3] == "Boots at start     no", "FORM sramdisk: allow_boot=false shown"); }
+      form(2, 2, PG); { auto f = out(194); CHECK(f.size() && f[2] == 0 && (f[1] & form::F_SET) && str(f, 136) == "OFF: no menu, no EB!" && str(f, 165) == "CR switches it back on", "FORM field: Boots at start, off"); }
       form(3, form::ACT_NEXT, PG, "sramdisk", "allow_boot");
-      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: NO MENU after restart" && slurp().find("allow_boot=false\r\n[pico_mgr]") != std::string::npos, "FORM sramdisk: allow_boot off ('%s')", r.size() ? str(r, 2).c_str() : ""); }
-      form(2, 2, PG); { auto f = out(194); CHECK(f.size() && f[2] == 0 && str(f, 136) == "No menu after the restart!" && str(f, 165) == "Undo later: ini on a PC only", "FORM field: Boots at start, off"); }
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: restart on Config" && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: CR switches it back on ('%s')", slurp().c_str()); }
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\nallow_boot=false\r\n[pico_mgr]\r\n");
       form(3, form::ACT_DEFAULT, PG, "sramdisk", "allow_boot");
-      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: restart on Config" && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: allow_boot back ('%s')", slurp().c_str()); }
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: DEL switches it back on ('%s')", slurp().c_str()); }
+      // Options stays the override: it writes the key
+      form(3, form::ACT_NEXT, "=sramdisk", "sramdisk", "allow_boot");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("allow_boot=false") != std::string::npos, "FORM =sramdisk: Options still writes allow_boot"); }
+      form(3, form::ACT_DEFAULT, PG, "sramdisk", "allow_boot"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: and back"); }
       // refusals write nothing
       { const std::string before = slurp();
         form(3, form::ACT_SET, PG, "sramdisk", "size", "32768"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "The image sets the size" && slurp() == before, "FORM sramdisk: no size"); }

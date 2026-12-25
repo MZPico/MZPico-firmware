@@ -120,7 +120,9 @@ has its other options:
   ROM's SRAM card probe any more. The ROM asks before every use — at
   power-on, at reset and for the monitor's `EB` and `ES` commands — so
   nothing starts the menu then, and Settings cannot be reached to undo it:
-  remove `allow_boot=false` from `mzpico.ini` on a PC. (A program that
+  remove `allow_boot=false` from `mzpico.ini` on a PC. Settings → Devices
+  therefore refuses to switch it off while the image is `@menu` or
+  `@explorer`; the Options page does not. (A program that
   reads the card's ports without asking still gets the data.)
 - **Copy into RAM** (`in_ram`) and **Read only** (`read_only`). Normally the
   menu is served straight from the firmware and cannot be written. With a

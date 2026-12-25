@@ -140,12 +140,12 @@ int main(int argc, char** argv) {
         f = &p.rows[6];
         CHECK(f->widget == form::W_LINK && !strcmp(f->key, "=sramdisk") && !strcmp(f->line2, "As on the Options page"), "the link, last");
         // the new ones
-        ROW(p, "allow_boot", "Boots at start     yes||Off: no menu, no Settings!|Applies after a restart");
+        ROW(p, "allow_boot", "Boots at start     yes||Needed for the menu and EB|Stays on: it starts the menu");
         ROW(p, "read_only", "Read only          yes|L|The MZ-800 cannot change it|First: Copy into RAM = yes");
         ROW(p, "in_ram", "Copy into RAM      no||RAM: needs 12K, has 149K|For programs that write it");
         ROW(p, "size", "Size               11914 B|L|The image's body, in bytes|Set by the image: fixed");
         f = row(p, "allow_boot");
-        CHECK(f->widget == form::W_TOGGLE && f->num == 1 && !strcmp(f->sec, "sramdisk"), "allow_boot: a toggle, on");
+        CHECK(f->widget == form::W_TOGGLE && f->num == 1 && (f->flags & form::F_PROT) && !(f->flags & form::F_LOCK) && !strcmp(f->sec, "sramdisk"), "allow_boot: a toggle, on, protected");
         f = row(p, "read_only");
         CHECK(f->widget == form::W_TOGGLE && f->num == 1 && !strcmp(f->edit, "First: Copy into RAM = yes"), "read_only: locked, why ('%s')", f->edit);
         f = row(p, "in_ram");
@@ -188,23 +188,24 @@ int main(int argc, char** argv) {
     // ---- Boots at start
     {
         card(150 * 1024);
-        WROTE(set(def, NEXT, "allow_boot"), S + "allow_boot=false / Saved: NO MENU after restart");
+        WROTE(set(def, NEXT, "allow_boot"), "REFUSED Without it: no menu, no EB");
         WROTE(set(def, DEL, "allow_boot"), "(nothing)");
         const std::string off = "[sramdisk]\r\nallow_boot=false\r\n[pico_mgr]\r\n";
         const Page p = page(off);
-        ROW(p, "allow_boot", "Boots at start     no|s|No menu after the restart!|Undo later: ini on a PC only");
+        ROW(p, "allow_boot", "Boots at start     no|s|OFF: no menu, no EB!|CR switches it back on");
         CHECK(row(p, "allow_boot")->num == 0, "allow_boot off: num");
         WROTE(set(off, NEXT, "allow_boot"), S + "allow_boot=" + SAVED);
         WROTE(set(off, DEL, "allow_boot"), S + "allow_boot=" + SAVED);
         // as iniparser reads booleans: the first character, else the default
         CHECK(row(page("[sramdisk]\r\nallow_boot=No\r\n"), "allow_boot")->num == 0 && row(page("[sramdisk]\r\nallow_boot=0\r\n"), "allow_boot")->num == 0
               && row(page("[sramdisk]\r\nallow_boot=off\r\n"), "allow_boot")->num == 1 && row(page("[sramdisk]\r\nallow_boot=TRUE\r\n"), "allow_boot")->num == 1, "allow_boot as boot reads it");
-        // "off" is not off for iniparser: the row says yes, CR makes it a real false
-        WROTE(set("[sramdisk]\r\nallow_boot=off\r\n", NEXT, "allow_boot"), S + "allow_boot=false / Saved: NO MENU after restart");
-        // @explorer starts the explorer: the same warning. A program of the user's: no menu to lose
+        // "off" is not off for iniparser: the row says yes, and it stays
+        WROTE(set("[sramdisk]\r\nallow_boot=off\r\n", NEXT, "allow_boot"), "REFUSED Without it: no menu, no EB");
+        WROTE(set("[sramdisk]\r\nallow_boot=off\r\n", DEL, "allow_boot"), S + "allow_boot=" + SAVED);
+        // @explorer starts the explorer: refused too. A program of the user's: no menu to lose
         const std::string ex = "[sramdisk]\r\nimage=@explorer\r\n";
-        ROW(page(ex), "allow_boot", "Boots at start     yes||Off: no menu, no Settings!|Applies after a restart");
-        WROTE(set(ex, NEXT, "allow_boot"), S + "allow_boot=false / Saved: NO MENU after restart");
+        ROW(page(ex), "allow_boot", "Boots at start     yes||Needed for the menu and EB|Stays on: it starts the menu");
+        WROTE(set(ex, NEXT, "allow_boot"), "REFUSED Without it: no menu, no EB");
         const std::string file = "[sramdisk]\r\nimage=sd:/game.mzf\r\n";
         g_files["sd:/game.mzf"] = 128 + 20000;
         ROW(page(file), "allow_boot", "Boots at start     yes||Off: the ROM skips the card|Applies after a restart");
@@ -360,7 +361,7 @@ int main(int argc, char** argv) {
         const std::string ini = "[SRamDisk]\r\nIn_Ram = yes\r\n[sramdisk2]\r\nallow_boot=false\r\n";
         ROW(page(ini, "dev=sramdisk"), "in_ram", "Copy into RAM      yes|s|RAM: needs 12K, has 150K|Applies after a restart");
         WROTE(set(ini, NEXT, "in_ram"), "SRamDisk:in_ram=" + SAVED);
-        ROW(page(ini, "dev=sramdisk2"), "allow_boot", "Boots at start     no|s|No menu after the restart!|Undo later: ini on a PC only");
+        ROW(page(ini, "dev=sramdisk2"), "allow_boot", "Boots at start     no|s|OFF: no menu, no EB!|CR switches it back on");
         WROTE(set(ini, NEXT, "allow_boot", "", "dev=sramdisk2"), "sramdisk2:allow_boot=" + SAVED);
         // a section twice: the last value counts, as for iniparser
         ROW(page("[sramdisk]\r\nin_ram=true\r\n[fdc]\r\n[sramdisk]\r\nin_ram=false\r\n"), "in_ram", "Copy into RAM      no|s|RAM: needs 12K, has 150K|For programs that write it");
