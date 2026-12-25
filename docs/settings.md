@@ -277,7 +277,9 @@ Every `mzpico.ini` setting, edited on the MZ-800.
   text is never sent to the MZ-800, so `CR` starts with an empty field. A
   password typed there (8–63 characters) is saved scrambled, as
   `wifi_password_enc`; `DEL` removes the stored password. It is used at the
-  next start — the WiFi page changes the network at once.
+  next start — the WiFi page changes the network at once. On a board
+  without WiFi a password found in the ini is masked the same way; `DEL`
+  removes it, typing one is refused ("WiFi needs a Pico W").
 
 The key list with types, ranges and defaults comes from the firmware, so it
 always matches the firmware version — see [Configuration](configuration.md).

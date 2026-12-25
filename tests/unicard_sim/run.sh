@@ -22,4 +22,8 @@ done
 g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
     wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp -o /tmp/unicard_wifi_sim
 /tmp/unicard_wifi_sim
+# ... and the same file as a board without WiFi has it: the masking only
+g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
+    wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp -o /tmp/unicard_wifi_sim_now
+/tmp/unicard_wifi_sim_now
 sh ../wifi_secret/run.sh

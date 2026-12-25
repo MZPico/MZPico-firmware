@@ -767,10 +767,8 @@ void UnicardDevice::streamNext() {
         memset(rec_, 0, 80);
         strncpy(reinterpret_cast<char*>(rec_), kv.first.c_str(), 15);
         strncpy(reinterpret_cast<char*>(rec_) + 16, kv.second.c_str(), 63);
-#ifdef MZPICO_WIFI_SECRET
-        // the stored password stays on the card
+        // the stored password stays on the card (every board)
         if (wifi_secret::is_key(it->first.c_str(), kv.first.c_str())) { memset(rec_ + 16, 0, 64); if (!kv.second.empty()) strcpy(reinterpret_cast<char*>(rec_) + 16, wifi_secret::MASK); }
-#endif
         rec_count_ = 80;
         setOk();
         return;
@@ -1006,6 +1004,13 @@ FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char*
 #ifdef MZPICO_WIFI_SECRET
     // a password set as a key (Options, SETCONFIG) is stored scrambled
     if (wifi_secret::is_key(sec, key) == 1) return storeWifiPassword(val);
+#else
+    // no WiFi on this board: removing the password (the masked Options row
+    // stands for both keys) removes the scrambled one too
+    if (wifi_secret::is_key(sec, key) == 1 && !*val) {
+        const FRESULT e = setConfigKey(sec, wifi_secret::KEY_ENC, "", "");
+        if (e != FR_OK) return e;
+    }
 #endif
     // the file gets the value as iniparser reads it back: quoted when it
     // holds ; # quotes or edge blanks (the editor sends values unquoted)
@@ -1169,10 +1174,8 @@ void UnicardDevice::cmdIni() {
                 const bool off = c0 == 'n' || c0 == 'N' || c0 == '0' || c0 == 'f' || c0 == 'F';
                 if (off) ini_rows_[sec_row].flags |= 4; else ini_rows_[sec_row].flags &= (uint8_t)~4;
             } else if (ini_mode_ == 3 && in_want) {
-#ifdef MZPICO_WIFI_SECRET
-                // the stored password stays on the card
+                // the stored password stays on the card (every board)
                 if (wifi_secret::is_key(want.c_str(), a.c_str()) && !v.empty()) v = wifi_secret::MASK;
-#endif
                 size_t i = 0;
                 for (; i < ini_rows_.size(); i++) if (lower(ini_rows_[i].a) == lower(a)) break;
                 if (i < ini_rows_.size()) ini_rows_[i].b = v;   // the last definition wins

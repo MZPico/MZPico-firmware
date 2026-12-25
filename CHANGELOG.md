@@ -55,7 +55,9 @@ All notable changes to the MZPico firmware.
     present. It is replaced by the scrambled line when Settings is opened,
     when the WiFi page saves a network and when a password is typed on the
     `wifi_password` row of Options (there is one password row; `DEL`
-    removes the stored password). Never at boot: the boot path writes
+    removes the stored password). Boards without WiFi mask a password
+    found in the ini the same way (their Options row only removes it:
+    "WiFi needs a Pico W"), and convert nothing. Never at boot: the boot path writes
     nothing and only copies the value - core 0 decodes it before its first
     join.
   - **What it protects:** a shared or leaked `mzpico.ini`, SD card or
@@ -75,7 +77,8 @@ All notable changes to the MZPico firmware.
     126-character value whatever the password's length
     (`src/wifi_secret.hpp`; no library - mbedTLS is not linked). Costs
     about 3.7 KB of flash and 0.9 KB of RAM on Pico W builds; other builds
-    carry only the setup program's 218 bytes for the WiFi page's message.
+    carry the masking and the setup program's 218 bytes for the WiFi
+    page's message (about 1 KB together).
     Host tests: `tests/wifi_secret/run.sh` (RFC vectors, values checked
     against Python hashlib + openssl), `tests/unicard_sim/wifi.cpp`.
 

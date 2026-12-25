@@ -76,6 +76,7 @@ static std::string in_file(const char* key) {
     const size_t b = at + k.size(), e = s.find("\r\n", b);
     return s.substr(b, e - b);
 }
+#ifdef MZPICO_WIFI_SECRET
 // What the card joins with at boot: device.cpp hands both keys to
 // wifi_secret::boot() and passes the plain one on; core 0 resolves the
 // scrambled one before the first join (cloud_fs.cpp)
@@ -89,6 +90,8 @@ static Join boot_join() {
     wifi_secret::boot_resolve(pass, sizeof(pass));
     return {pass, wifi_secret::unreadable()};
 }
+
+#endif
 
 static void fcmd(uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
     cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
@@ -137,6 +140,67 @@ int main() {
     dev->init();
     dev->readConfig(nullptr);
     picoConfigPath = "sd:/mzpico.ini";
+#ifndef MZPICO_WIFI_SECRET
+    // ===== a board without WiFi (this file built without WIFI_SECRET_SIM):
+    // no scrambling, no conversion - but an ini with a password in it shows
+    // the same "********" and sends the Z80 nothing of it =====
+    {
+        const std::string ENC = "v1:Y_AMqLcJa_cqpp7QWFXadOL_wv77kesiOnaYGPfOs9mvFXz23X-NTiOanosBPCaX2vk3eYy0irCgdxVpMFBirQBC_5M0fhXbNzYrvciTzTuWvUF-ppCtbVUzVmQ";
+        const std::string both = "[cloud]\r\nwifi_ssid=Home\r\nwifi_password=PlainSecretPass\r\nwifi_password_enc=" + ENC + "\r\nnet_port=81\r\n";
+        const std::string plain_only = "[cloud]\r\nwifi_ssid=Home\r\nwifi_password=PlainSecretPass\r\nnet_port=81\r\n";
+        const std::string enc_only = "[cloud]\r\nwifi_ssid=Home\r\nwifi_password_enc=" + ENC + "\r\nnet_port=81\r\n";
+        const std::string* inis[3] = { &both, &plain_only, &enc_only };
+        for (int pass = 0; pass < 3; pass++) {
+            boot_ini(*inis[pass]);
+            seen.clear();
+            settings_open();
+            CHECK(slurp() == *inis[pass], "no WiFi: opening Settings converts nothing");
+            fcmd(form::OP_ROWS, 0, "=cloud");
+            auto rows = stream(form::ROW_SIZE);
+            std::string keys;
+            for (size_t i = 1; i < rows.size(); i++) {
+                fcmd(form::OP_FIELD, (uint8_t)(i - 1), "=cloud");
+                auto f = out(form::FIELD_SIZE);
+                if (f.size()) keys += str(f, 40) + " ";
+            }
+            CHECK(keys == "wifi_ssid wifi_password net_relay net_port  ", "no WiFi, Options [cloud]: one password row: '%s'", keys.c_str());
+            std::string text; std::vector<uint8_t> f;
+            const int r = cloud_row("wifi_password", text, f);
+            CHECK(r == 1 && text == "wifi_password      ********" && (f[1] & form::F_SET) && str(f, 72).empty() && str(f, 136) == "= ********", "no WiFi: the row is masked, its edit text empty: '%s'", text.c_str());
+            for (const char* pg : {"ini", "ini0", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
+            cmd(uc::cmdX_INI); wr(3); wstr("cloud");
+            auto ini3 = stream(112);
+            std::string kv;
+            for (auto& rec : ini3) kv += str(rec, 0) + "=" + str(rec, 32) + " ";
+            CHECK(kv.find("=********") != std::string::npos && kv.find("wifi_ssid=Home") == 0, "no WiFi, INI mode 3: '%s'", kv.c_str());
+            cmd(uc::cmdX_INI); wr(2); wstr(""); stream(112);
+            cmd(uc::cmdX_GETCONFIG); wstr("cloud");
+            std::string gc;
+            for (int guard = 0; guard < 20 && (st() & 0x04); guard++) { std::vector<uint8_t> rec(80); for (auto& b : rec) b = rdl(); gc += str(rec, 0) + "=" + str(rec, 16) + " "; }
+            CHECK(gc.find("=********") != std::string::npos && gc.find("wifi_ssid=Home") == 0, "no WiFi, GETCONFIG: '%s'", gc.c_str());
+            wifistatus();
+            CHECK(seen.find("SecretPass") == std::string::npos && seen.find(ENC.substr(3, 12)) == std::string::npos, "no WiFi: neither the password nor the scrambled value in anything the Z80 read");
+            CHECK(seen.find("Home") != std::string::npos && seen.find("********") != std::string::npos, "(the log does hold what was sent)");
+            // typing on the row: this board has no WiFi to use it
+            fcmd(form::OP_SET, form::ACT_SET, "=cloud", "cloud", "wifi_password", "typed anyway");
+            auto res = out(form::RESULT_SIZE);
+            CHECK(res.size() && res[0] == 1 && str(res, 2) == "WiFi needs a Pico W" && slurp() == *inis[pass], "no WiFi: typing a password is refused, the file untouched");
+            // DEL: the password goes, whichever key held it
+            fcmd(form::OP_SET, form::ACT_DEFAULT, "=cloud", "cloud", "wifi_password");
+            res = out(form::RESULT_SIZE);
+            CHECK(res.size() && res[0] == 0 && slurp() == "[cloud]\r\nwifi_ssid=Home\r\nnet_port=81\r\n", "no WiFi: DEL removes the stored password: '%s'", slurp().c_str());
+            CHECK(cloud_row("wifi_password", text, f) == 1 && text == "wifi_password      -", "no WiFi: the row is unset: '%s'", text.c_str());
+        }
+        // SETCONFIG of the plain key stays what it was: stored as given
+        boot_ini("[cloud]\r\nwifi_ssid=Home\r\n");
+        cmd(uc::cmdX_SETCONFIG); wstr("cloud"); wstr("wifi_password"); wstr("via setconfig");
+        { uint8_t s[4]; st4(s); CHECK(s[0] == 0 && in_file("wifi_password") == "via setconfig", "no WiFi: SETCONFIG writes the plain key as before"); }
+        auto w = wifistatus();
+        CHECK(w.size() == 6, "no WiFi: WIFISTATUS has no flags byte (%zu bytes)", w.size());
+    }
+    printf("wifi (no WiFi board): %d checks, %d failures\n", checks, fails);
+    return fails ? 1 : 0;
+#else
     const char* PW = "S3cret;pass#word";      // would need quoting as a plain value
     char pw[64];
 
@@ -358,4 +422,5 @@ int main() {
 
     printf("wifi: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
+#endif
 }
