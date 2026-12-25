@@ -159,6 +159,8 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/ini_catalog.cpp
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_picker.cpp
+    ${SRC_ROOT}/setup_page_ramdisks.cpp
+    ${SRC_ROOT}/setup_page_ramdisks_env.cpp
     ${SRC_ROOT}/dev_ports.cpp
     ${SRC_ROOT}/dev_ports_check.cpp
     ${SRC_ROOT}/http_utils.c
@@ -230,6 +232,7 @@ set_source_files_properties(
 set_source_files_properties(
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_picker.cpp
+    ${SRC_ROOT}/setup_page_ramdisks.cpp
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 

@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         const unsigned n = form::pages(recs, 16);
         std::string l;
         for (unsigned i = 0; i < n; i++) l += std::string(reinterpret_cast<char*>(recs + i * form::PAGE_SIZE + 1)) + "/" + std::to_string(recs[i * form::PAGE_SIZE]) + " ";
-        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Clock/5 Config/3 Devices/6 Options/4 ";
+        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "RAMdisks/6 Clock/5 Config/3 Devices/6 Options/4 ";
         CHECK(l == want, "pages: '%s'", l.c_str());
     }
 

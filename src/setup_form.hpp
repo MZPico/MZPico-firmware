@@ -38,10 +38,12 @@
 // on/off, base port), "dev=<section>" (one device: its switch, its port -
 // checked against the other devices' ports, src/dev_ports.hpp - and a link
 // to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
-// page's advanced rows). Values are read from the loaded ini on
+// page's advanced rows), "RAMdisks" and "rdadv=<section>" (the RAM disks
+// page and its cow details: setup_page_ramdisks.hpp). Values are read from the loaded ini on
 // every call and written through the SETCONFIG path; nothing is cached.
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 namespace form {
 
@@ -126,6 +128,8 @@ struct Plan {
     char name[32] = {0};
     bool write = false;                 // then: section wsec, key wkey = wval
     std::string wsec, wkey, wval;
+    struct More { std::string sec, key, val; };
+    std::vector<More> more;             // further keys of the same change, written in order after it
     std::string find_page, find_key;    // after the write: row = this key's row there
 };
 // What OP_SET does; false = no such page / act
