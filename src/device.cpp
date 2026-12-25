@@ -41,6 +41,7 @@
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
 #include "heap_diag.h"
+#include "wifi_secret.hpp"
 #include "pico/cyw43_arch.h"
 #endif
 
@@ -534,6 +535,9 @@ void device_main1(void) {
     // Read WiFi credentials from cloud section
     const char *ssid = iniparser_getstring(ini, "cloud:wifi_ssid", "");
     const char *pass = iniparser_getstring(ini, "cloud:wifi_password", "");
+    // A scrambled password is only remembered here (a copy): core 0 decodes
+    // it before its first join (wifi_secret.hpp). The plain key wins.
+    wifi_secret::boot(pass, iniparser_getstring(ini, "cloud:wifi_password_enc", ""));
     if (ssid && ssid[0]) {            // no password = an open network
         if (!pass) pass = "";
         CloudWifiConfig wifi_cfg{ssid, pass, static_cast<uint32_t>(pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN), 5};

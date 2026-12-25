@@ -168,6 +168,8 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/mz_devices/qd.cpp
     ${SRC_ROOT}/mz_devices/unicard.cpp
     ${SRC_ROOT}/mz_devices/unicard_net.cpp
+    ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
+    ${SRC_ROOT}/wifi_secret.cpp
     ${SRC_ROOT}/mz_devices/fdc.cpp
     ${SRC_ROOT}/mz_devices/sramdisk.cpp
     ${SRC_ROOT}/mz_devices/ramdisk.cpp
@@ -218,6 +220,8 @@ if(USE_PICO_W)
     # Polling architecture (we will poll on core1)
     target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http pico_lwip_sntp)
     target_compile_definitions(mzpico PRIVATE USE_PICO_W PICO_CYW43_ARCH_POLL)
+    # the scrambled WiFi password (src/wifi_secret.cpp): board ID, nonce
+    target_link_libraries(mzpico pico_unique_id pico_rand)
 endif()
 
 set_source_files_properties(
@@ -230,6 +234,8 @@ set_source_files_properties(
 set_source_files_properties(
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_picker.cpp
+    ${SRC_ROOT}/wifi_secret.cpp
+    ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 
