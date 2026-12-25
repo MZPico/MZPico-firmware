@@ -21,6 +21,9 @@ keeps one generic renderer/editor.
 | end of the program (`__tail`) | 0xC650 | 0x7719 |
 | free below the stack | 2,480 B | 22,759 B |
 
+(The Devices page and the WiFi page's advanced form, issue #31, added 202
+bytes: link rows and `form_open`. `__tail` 0x77E3.)
+
 Where it came from: the Options editor (8.5 KB of code, 6.6 KB of tables:
 28 keys × 176 B, 24 sections, 12 types), the Sound page's loading and
 number parsing (1.7 KB + 0.7 KB), the Card page's formatting (2.4 KB), and
@@ -78,11 +81,52 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
 | `ini` | the sections with descriptions, "Add a section..." | Options, entered |
 | `types` | section types that can be added; SET adds one | Options → Add a section |
 | `=<section>` | the keys of a section: the catalog's (`src/ini_catalog.cpp`), then the file's own, "Add a key..." | Options → a section |
+| `Devices` | one link row per device: name, on/off, base port (issue #31) | Devices (a `K_FORM` page) |
+| `dev=<section>` | one device: its switch, its base port, a link to `=<section>` | Devices → a device |
+| `net` | `[cloud] net_relay`, `net_port` (Pico W) | WiFi → `A` |
 
 Hand-written on the Z80, on purpose: the WiFi scan and connect dialog, the
 Clock page and its dialogs, the Config actions and restart, and on the
 Sound page the slider drawing, the live preview (AUDIOSET), the test tone
 and save-on-leave.
+
+## Devices and the port check (issue #31)
+
+The first page that is only a form: `Devices` is in the page list with kind
+`K_FORM`, and the Z80 gained nothing for it but **link rows** — CR on a
+`W_LINK` row of any form opens the page its key names (`form_link` in
+setup.c) and comes back to the row it left. `Devices` → `dev=<section>` →
+`=<section>` is three forms deep.
+
+- **The ports of a device type** come from `src/dev_ports.cpp`, a table of
+  what the classes declare (`getReadPorts`, `getWritePorts`,
+  `applyBasePort`): no device is created to ask it. `dev_ports_check.cpp`
+  static_asserts the bases and counts against the device headers.
+  `dev_resolve_ports` follows `device_main1`: explicit `read_ports` /
+  `write_ports` lists, else `base_port`, else the defaults.
+- **A clash** (`clash()` in setup_form.cpp) is the changed device, taken as
+  switched on, against every other device the next boot starts (section
+  present, type usable on this board, not `enabled=false`): a read port
+  both listen on — unless both are strobes, the sramdisk/ramdisk reset on
+  0xF8 — or a write port both listen on, or a third listener on a strobe
+  port (`MAX_DEVICES_PER_PORT` is 2; `listenPorts` drops the third without
+  a word). Only the changed device is checked: a clash elsewhere in the file
+  does not block an unrelated change.
+- **Refused or said.** `dev=<section>` refuses (code 1, nothing written).
+  For a device that is switched off, a new port is written with "Saved, but
+  … uses …"; switching it on is then refused. `=<section>` (Options) writes
+  and says the same sentence: it stays the editor for everything the file
+  allows.
+- **Not in the file** is shown as off; switching on writes `enabled=true`,
+  which creates the section at the end of the file (registration order: it
+  is last on a shared port). Switching on a section that exists removes its
+  `enabled` key, as on Options.
+- The ini check (issue #32, `INICHECK` 0xB3) has the same port table as
+  `IniDevPorts`; `DevPortInfo` copies its layout so one of the two can go
+  once both are merged.
+
+The WiFi page's `A` opens the form `net` with `form_open` — the same few
+lines any hand-written page needs to show a form of its own.
 
 ## Adding a page (issues #27–#31)
 
@@ -116,11 +160,17 @@ for the pages to come:
   list). Not acted on yet.
 - **Actions**: a `W_ACTION` row returns from `form_browse` with CR like any
   other; a page with actions of its own needs a few lines in setup.c.
+- **Sub-pages**: a `W_LINK` row whose key is a page name; `form_run` opens
+  it (see Devices above). A hand-written page opens a form with
+  `form_open(name)`.
 
 ## Testing
 
 - `tests/unicard_sim/run.sh` — the protocol against the real `unicard.cpp`
-  and `setup_form.cpp` on the PC (section 12h).
+  and `setup_form.cpp` on the PC (section 12h), then `forms.cpp` once per
+  board class (Frugal, Deluxe, each with and without Pico W): the forms are
+  compiled for one board, so the Devices page of the default ini and the
+  port rules are checked in four builds.
 - Screens: mz800emu with the card bridge (`tools/mzpico-screens` in the
   mz800emu-mzpico tree) runs the real setup against the real `unicard.cpp`.
   The conversion was checked by walking the old and the new program through

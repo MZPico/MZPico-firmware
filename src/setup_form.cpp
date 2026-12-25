@@ -4,6 +4,7 @@
 // program composed itself up to v0.7.0 - the pages must look the same.
 #include "setup_form.hpp"
 #include "ini_catalog.hpp"
+#include "dev_ports.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -356,6 +357,238 @@ static void build_types(Header& h, Sink sink, void* user) {
     }
 }
 
+// -------------------- "Devices" / "dev=<section>": on/off and base port --------------------
+
+static const char DEVICES[] = "Devices";      // the page's name is its label in the page list
+static const char DEV_PAGE[] = "dev=";        // + the section: one device
+
+struct Dev {
+    std::string sec, type;        // the section (one not in the file: the type's name)
+    const IniSection* cat;
+    const DevPortInfo* info;
+    bool there;                   // the ini has the section
+    bool usable;                  // this board runs the type
+    bool on;                      // there, usable and not enabled=false: boot starts it
+};
+
+// Every device section of the ini, in its order (= registration order),
+// then the device types it does not have: for the user those are simply off
+static void devices(const char* ini, std::vector<Dev>& out) {
+    std::vector<Sec> secs;
+    scan(ini, &secs, nullptr, nullptr);       // all of them: one past the Options list's end still holds ports
+    for (const Sec& s : secs) {
+        const IniSection* cat = ini_section_find(s.type.c_str());
+        const DevPortInfo* info = dev_port_find(s.type.c_str());
+        if (!cat || !cat->device || !info) continue;
+        const bool usable = (s.flags & 2) != 0;
+        out.push_back({s.name, s.type, cat, info, true, usable, usable && !(s.flags & 4)});
+    }
+    const size_t in_file = out.size();
+    for (int i = 0; i < ini_section_count(); i++) {
+        const IniSection& cat = ini_section(i);
+        const DevPortInfo* info = cat.device ? dev_port_find(cat.name) : nullptr;
+        if (!info) continue;
+        bool have = false;
+        for (size_t k = 0; k < in_file && !have; k++) have = out[k].type == cat.name;
+        if (!have) out.push_back({cat.name, cat.name, &cat, info, false, ini_section_supported(cat), false});
+    }
+}
+
+static const Dev* device_find(const std::vector<Dev>& devs, const char* sec) {
+    for (const Dev& d : devs) if (!strcasecmp(d.sec.c_str(), sec)) return &d;
+    return nullptr;
+}
+
+// The ports boot gives the device; base: a base_port instead of the
+// file's ("" = none: the defaults), nullptr = as the file says
+static void ports_of(const char* ini, const Dev& d, const char* base, DevPorts& p, bool* en_set = nullptr) {
+    std::vector<KV> kv;
+    if (d.there) scan(ini, nullptr, d.sec.c_str(), &kv);
+    const char *r = "", *w = "", *b = "";
+    if (en_set) *en_set = false;
+    for (const KV& e : kv) {
+        if (!strcasecmp(e.k.c_str(), "read_ports")) r = e.v.c_str();
+        else if (!strcasecmp(e.k.c_str(), "write_ports")) w = e.v.c_str();
+        else if (!strcasecmp(e.k.c_str(), "base_port")) b = e.v.c_str();
+        else if (en_set && !strcasecmp(e.k.c_str(), "enabled")) *en_set = true;
+    }
+    dev_resolve_ports(*d.info, r, w, base ? base : b, p);
+}
+
+struct Clash { int port; std::string other; bool full; };
+
+// Would the device `sec`, switched on (with `base` as in ports_of), get a
+// port that another running device has? The firmware wires two listeners
+// to a port and silently drops a third; of two the first one answers
+// reads and both get writes. The one sharing that is meant: reset strobes
+// (sramdisk and ramdisk both listen for the read of 0xF8).
+static bool clash(const char* ini, const char* sec, const char* base, Clash& out) {
+    std::vector<Dev> devs;
+    devices(ini, devs);
+    const Dev* me = device_find(devs, sec);
+    if (!me || !me->usable) return false;
+    DevPorts mine, theirs;
+    ports_of(ini, *me, base, mine);
+    uint8_t shared[16] = {0};                 // other listeners on my read ports
+    for (const Dev& o : devs) {
+        if (&o == me || !o.on) continue;
+        ports_of(ini, o, nullptr, theirs);
+        const int port = dev_ports_collide(*me->info, mine, *o.info, theirs);
+        if (port >= 0) { out = {port, o.sec, false}; return true; }
+        for (uint8_t i = 0; i < mine.nr; i++)
+            for (uint8_t j = 0; j < theirs.nr; j++)
+                if (mine.rd[i] == theirs.rd[j] && ++shared[i] >= 2) { out = {mine.rd[i], "", true}; return true; }
+    }
+    return false;
+}
+
+static void clash_text(const Clash& k, bool saved, char* msg) {   // msg[29]
+    if (k.full) snprintf(msg, 29, saved ? "Saved, but %02X has 2 devices" : "Port %02X has two devices", (unsigned)k.port);
+    else if (saved) snprintf(msg, 29, "Saved, but %.9s uses %02X", k.other.c_str(), (unsigned)k.port);
+    else snprintf(msg, 29, "Port %02X is used by %.9s", (unsigned)k.port, k.other.c_str());
+}
+
+// "Ports D8-DF", "Port F2", "Ports E9-EB F8"
+static void ports_text(const DevPorts& p, char* o, size_t n) {
+    uint8_t set[32] = {0};
+    unsigned count = 0;
+    for (uint8_t i = 0; i < p.nr; i++) set[p.rd[i] >> 3] |= (uint8_t)(1u << (p.rd[i] & 7));
+    for (uint8_t i = 0; i < p.nw; i++) set[p.wr[i] >> 3] |= (uint8_t)(1u << (p.wr[i] & 7));
+    for (unsigned v = 0; v < 256; v++) if (set[v >> 3] & (1u << (v & 7))) count++;
+    size_t at = (size_t)snprintf(o, n, count == 1 ? "port" : "ports");
+    for (unsigned v = 0; v < 256; v++) {
+        if (!(set[v >> 3] & (1u << (v & 7)))) continue;
+        unsigned e = v;
+        while (e < 255 && (set[(e + 1) >> 3] & (1u << ((e + 1) & 7)))) e++;
+        char r[8];
+        if (e > v) snprintf(r, sizeof(r), " %02X-%02X", v, e); else snprintf(r, sizeof(r), " %02X", v);
+        if (at + strlen(r) >= n) break;
+        strcpy(o + at, r);
+        at += strlen(r);
+        v = e;
+    }
+}
+
+static const char* board_needed(const Dev&) { return "Needs the Deluxe board"; }   // the only filter a device has
+
+static void port_value(const DevPorts& p, char* o, size_t n) {
+    if (p.fixed) snprintf(o, n, "fixed");
+    else if (p.lists) snprintf(o, n, "list");
+    else snprintf(o, n, "0x%02X", p.base);
+}
+
+static void build_devices(const Ctx& c, Header& h, Sink sink, void* user) {
+    h.flags = PF_LIST;
+    strcpy(h.title, "Device             On  Port");    // the columns: 19, 4, 5
+    if (!sink) return;
+    std::vector<Dev> devs;
+    devices(c.ini, devs);
+    if (devs.size() > MAX_ROWS) devs.resize(MAX_ROWS);
+    for (const Dev& d : devs) {
+        // "Floppy drives", and "Floppy drives 2" for [fdc2]
+        std::string name = d.cat->desc;
+        if (d.sec.size() > d.type.size()) name += " " + d.sec.substr(d.type.size());
+        char val[16], port[8];
+        DevPorts p;
+        ports_of(c.ini, d, nullptr, p);
+        port_value(p, port, sizeof(port));
+        if (d.usable) snprintf(val, sizeof(val), "%-4s%s", d.on ? "on" : "off", port);
+        else strcpy(val, "(Deluxe)");
+        Field& f = blank(W_LINK);
+        two_col(f.text, name.c_str(), 19, val);
+        f.flags = (d.on ? 0 : F_DIM) | (d.usable ? 0 : F_LOCK) | (menu_section(d.type) ? F_PROT : 0);
+        put(f.sec, d.sec.c_str(), 31);
+        snprintf(f.key, sizeof(f.key), "%s%.27s", DEV_PAGE, d.sec.c_str());
+        if (d.usable) {
+            char pt[24];
+            ports_text(p, pt, sizeof(pt));
+            snprintf(f.line1, sizeof(f.line1), "%.9s: %s", d.sec.c_str(), pt);
+            strcpy(f.line2, "CR: on/off and its port");
+        } else {
+            strcpy(f.edit, board_needed(d));
+            strcpy(f.line1, board_needed(d));
+        }
+        sink(f, user);
+    }
+}
+
+static bool build_device(const Ctx& c, const char* sec, Header& h, Sink sink, void* user) {
+    std::vector<Dev> devs;
+    devices(c.ini, devs);
+    const Dev* d = device_find(devs, sec);
+    if (!d || !d->usable) return false;
+    h.flags = PF_LIST;
+    snprintf(h.title, sizeof(h.title), "[%.9s] %s", d->sec.c_str(), d->cat->desc);
+    if (!sink) return true;
+    DevPorts p;
+    bool en_set;
+    ports_of(c.ini, *d, nullptr, p, &en_set);
+    char val[8];
+
+    Field* f = &blank(W_TOGGLE);
+    two_col(f->text, "Switched on", 19, d->on ? "yes" : "no");
+    f->num = d->on;
+    f->flags = (en_set ? F_SET : 0) | (menu_section(d->type) ? F_PROT : 0);   // F_SET: DEL has something to remove
+    put(f->sec, d->sec.c_str(), 31);
+    strcpy(f->key, "enabled");
+    if (!d->there) strcpy(f->line1, "Not in the ini: CR adds it");
+    strcpy(f->line2, "Applies after a restart");
+    sink(*f, user);
+
+    f = &blank(W_PORT);
+    port_value(p, val, sizeof(val));
+    two_col(f->text, "Base port", 19, val);
+    f->flags = p.moved ? F_SET : 0;
+    put(f->sec, d->sec.c_str(), 31);
+    strcpy(f->key, "base_port");
+    strcpy(f->edit, val);
+    const char* lock = p.fixed ? "Fixed: MZ-800 system ports" : p.lists ? "Port lists set: see Options"
+                     : !d->there ? "Switch it on first" : nullptr;
+    if (lock) { f->flags |= F_LOCK; strcpy(f->edit, lock); }
+    ports_text(p, f->line1, sizeof(f->line1));
+    f->line1[0] = 'P';
+    strcpy(f->line2, lock ? lock : "Hex as 0xD8. After a restart");
+    sink(*f, user);
+
+    if (!d->there) return true;
+    f = &blank(W_LINK);
+    strcpy(f->text, "All its settings...");
+    put(f->sec, d->sec.c_str(), 31);
+    snprintf(f->key, sizeof(f->key), "=%.30s", d->sec.c_str());
+    strcpy(f->line2, "As on the Options page");
+    sink(*f, user);
+    return true;
+}
+
+#ifdef USE_PICO_W
+// -------------------- "net": the NET relay, the WiFi page's advanced rows --------------------
+
+static void build_net(const Ctx& c, Header& h, Sink sink, void* user) {
+    static const char* const keys[2] = { "net_relay", "net_port" };
+    static const char* const labels[2] = { "Relay host", "Relay port" };
+    h.flags = PF_LIST;
+    strcpy(h.title, "NET games relay (advanced):");
+    if (!sink) return;
+    std::vector<Ent> ents;
+    entries(c.ini, "cloud", ents);
+    for (int i = 0; i < 2; i++)
+        for (const Ent& e : ents) {
+            if (strcasecmp(e.key.c_str(), keys[i])) continue;
+            const std::string shown = e.set ? e.value : std::string(dflt_of(e));
+            Field& f = blank(widget_of(e));
+            two_col(f.text, labels[i], 12, shown.c_str());
+            f.flags = (e.set ? F_SET : F_DIM) | (e.cut ? F_LOCK : 0);
+            strcpy(f.sec, "cloud");
+            strcpy(f.key, keys[i]);
+            put(f.edit, e.cut ? "Too long: edit it on a PC" : shown.c_str(), 63);
+            snprintf(f.line1, sizeof(f.line1), "= %.26s", shown.c_str());
+            strcpy(f.line2, "Applies after a restart");
+            sink(f, user);
+            break;
+        }
+}
+#endif
+
 // -------------------- "sound": the psg/ctc levels as sliders --------------------
 
 struct SoundPage {
@@ -525,6 +758,11 @@ bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     if (!strcmp(page, "ini0")) { build_ini(c, false, h, sink, user); return true; }
     if (!strcmp(page, "types")) { build_types(h, sink, user); return true; }
     if (!strcmp(page, "sound")) { build_sound(c, h, sink, user); return true; }
+    if (!strcmp(page, DEVICES)) { build_devices(c, h, sink, user); return true; }
+    if (!strncmp(page, DEV_PAGE, 4) && page[4]) return build_device(c, page + 4, h, sink, user);
+#ifdef USE_PICO_W
+    if (!strcmp(page, "net")) { build_net(c, h, sink, user); return true; }
+#endif
     if (!strcmp(page, "card")) {
         if (!c.card) return false;
         build_card(c, h, sink, user);
@@ -540,6 +778,7 @@ unsigned pages(uint8_t* out, unsigned max) {
         { K_SOUND, "Sound", 1 },
         { K_CLOCK, "Clock", 0 },
         { K_CONFIG, "Config", 0 },      // holds "Restart the card"
+        { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports
         { K_OPTIONS, "Options", 0 },    // last: the every-key editor
     };
     unsigned n = 0;
@@ -611,10 +850,70 @@ static bool plan_type(const Ctx& c, const char* type, Plan& p) {
     return true;
 }
 
+// "dev=<section>": the device's switch and its base port. A change that
+// would put it on a port of another running device is refused here (the
+// Options page only warns: it is the editor for everything the file allows)
+static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char* key, const char* value, Plan& p) {
+    std::vector<Dev> devs;
+    devices(c.ini, devs);
+    const Dev* d = device_find(devs, page + 4);
+    if (!d || !d->usable) return false;
+    Clash k;
+    std::string v;
+    if (!strcasecmp(key, "enabled")) {
+        if (act != ACT_NEXT && act != ACT_DEFAULT) return false;
+        const bool on = act == ACT_DEFAULT || !d->on;
+        if (!on) {
+            if (menu_section(d->type)) { refuse(p, "Needed for the menu"); return true; }
+            v = "false";
+        } else {
+            if (clash(c.ini, d->sec.c_str(), nullptr, k)) { p.code = 1; clash_text(k, false, p.msg); return true; }
+            if (!d->there) v = "true";            // the section appears with its first key
+        }
+    } else if (!strcasecmp(key, "base_port")) {
+        if (act != ACT_SET && act != ACT_DEFAULT) return false;
+        DevPorts cur;
+        ports_of(c.ini, *d, nullptr, cur);
+        if (cur.fixed) { refuse(p, "Fixed: MZ-800 system ports"); return true; }
+        if (cur.lists) { refuse(p, "Port lists set: see Options"); return true; }
+        if (!d->there) { refuse(p, "Switch it on first"); return true; }
+        const DevPortInfo& t = *d->info;
+        const uint8_t dflt = t.nwrite ? t.wr[0] : t.rd[0];
+        uint32_t n = dflt;
+        if (act == ACT_SET && value[0]) {
+            const unsigned span = t.nread > t.nwrite ? t.nread : t.nwrite;
+            if (!parse_num(value, n) || n > 255) { refuse(p, "Range 0x00-0xFF"); return true; }
+            if (n + span > 256) { p.code = 1; snprintf(p.msg, sizeof(p.msg), "Too high: it has %u ports", span); return true; }
+        }
+        // the ROM looks for the SRAM card at 0xF8 only: elsewhere no menu at start
+        if (d->type == "sramdisk" && n != dflt) { refuse(p, "The ROM boots it only at F8"); return true; }
+        if (n != dflt) { char t4[8]; snprintf(t4, sizeof(t4), "0x%02X", (unsigned)n); v = t4; }
+        if (clash(c.ini, d->sec.c_str(), v.c_str(), k)) {
+            if (d->on) { p.code = 1; clash_text(k, false, p.msg); return true; }
+            clash_text(k, true, p.msg);           // switched off: it gets in nobody's way yet
+        }
+    } else return false;
+    p.write = true;
+    p.wsec = d->sec;
+    p.wkey = key;
+    p.wval = v;
+    if (!p.msg[0]) strcpy(p.msg, "Saved: restart on Config");
+    p.find_page = page;
+    p.find_key = key;
+    return true;
+}
+
 bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (!strcmp(page, "types")) return act == ACT_SET && plan_type(c, key, p);
-    if (page[0] != '=' || !page[1] || !key[0] || act > ACT_PROBE) return false;
-    const std::string section = sec[0] ? sec : page + 1;
+    if (!strncmp(page, DEV_PAGE, 4) && page[4]) return plan_device(c, page, act, key, value, p);
+#ifdef USE_PICO_W
+    const bool net = !strcmp(page, "net");    // two keys of [cloud]
+#else
+    const bool net = false;
+#endif
+    if ((!net && (page[0] != '=' || !page[1])) || !key[0] || act > ACT_PROBE) return false;
+    if (net && (act == ACT_PROBE || (strcasecmp(key, "net_relay") && strcasecmp(key, "net_port")))) return false;
+    const std::string section = net ? "cloud" : sec[0] ? sec : page + 1;
     const std::string type = section_type(section);
     std::vector<Ent> ents;
     entries(c.ini, section, ents);
@@ -659,6 +958,17 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
     p.wkey = key;
     p.wval = v;
     strcpy(p.msg, "Saved: restart on Config");
+    // a device switched on, or moved, onto a port of another running device:
+    // the Options page says so (the Devices page refuses it)
+    {
+        const bool en = !strcasecmp(key, "enabled"), port = !strcasecmp(key, "base_port");
+        std::vector<Dev> devs;
+        if (en || port) devices(c.ini, devs);
+        const Dev* d = device_find(devs, section.c_str());
+        Clash k;
+        if (d && d->usable && (en ? (v.empty() || bool_of(v.c_str()) != 0) : d->on)
+            && clash(c.ini, section.c_str(), port ? v.c_str() : nullptr, k)) clash_text(k, true, p.msg);
+    }
     p.find_page = page;
     p.find_key = key;
     return true;

@@ -12,7 +12,8 @@ the [boot menu](boot-menu.md).
 | Connect to WiFi | [WiFi](#wifi) → `CR` |
 | Set the volume or stereo position | [Sound](#sound) |
 | Set the date and time or the time zone | [Clock](#clock) |
-| Put a disk image into a drive, change a device's port, switch a device on or off | [Options](#options) |
+| Switch a device on or off, move it to other I/O ports | [Devices](#devices) |
+| Put a disk image into a drive, change any other setting | [Options](#options) |
 | Back up the configuration, go back to the backup or to the defaults | [Config](#config) |
 | Make a change take effect | [Config](#config) → *Restart the card* |
 | See the firmware version, free space, the SD card | [Card](#card) |
@@ -30,12 +31,13 @@ need:
 | [Sound](#sound) | Deluxe boards |
 | [Clock](#clock) | every board |
 | [Config](#config) | every board |
+| [Devices](#devices) | every board |
 | [Options](#options) | every board |
 
 | Key | Action |
 |-----|--------|
 | Cursor Up / Down | Pick a page |
-| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network; on the Card page `CR` does nothing, `R` refreshes) |
+| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network, and `A` opens its advanced settings; on the Card page `CR` does nothing, `R` refreshes) |
 | inside a page | Up / Down pick a row, `CR` edits or runs it, `ESC` back to the page list |
 | `ESC` (in the page list) | Back to the boot menu |
 
@@ -81,6 +83,12 @@ address and the REST API port.
    `Still connecting`. If the network was joined but the file could not be
    written, the page adds "Not saved to mzpico.ini" (the card then forgets
    the network at its next restart).
+
+`A` opens the **advanced** settings: the relay that
+[NET games](cloud.md) meet on — **Relay host** (`net_relay`, default
+`api.mzpico.com`) and **Relay port** (`net_port`, default 80). `CR` edits a
+row, `DEL` puts its default back, `ESC` returns to the WiFi page. They are
+stored in `[cloud]` and apply after *Restart the card*.
 
 ![Settings: the WiFi page](../resources/screenshots/settings-wifi.png)
 
@@ -164,6 +172,56 @@ If the screen freezes after *Restart the card*, press RESET: the card is up
 by then.
 
 ![Settings: the Config page](../resources/screenshots/settings-config.png)
+
+## Devices
+
+Which devices the card emulates and on which I/O ports — an advanced page:
+the defaults are what MZ-800 software expects.
+
+```
+Device             On  Port
+SRAM card (boot)   on  0xF8
+MZPico RAM disk    on  0x45
+Menu and explorer  on  0x50
+Floppy drives      on  0xD8
+Quick Disk         on  0xF4
+SN76489 sound      on  0xF2
+8253 beeper        on  fixed
+Paged RAM disk     off 0xE9
+```
+
+One row per device section of `mzpico.ini`, in the file's order (a second
+device of a type shows as "Floppy drives 2" for `[fdc2]`), then the device
+types the file does not have: those are simply **off**, and switching one on
+adds its section. Devices that are off are dimmed. A device this board
+cannot run shows `(Deluxe)` and cannot be changed. Below the list: the
+section name and all the ports of the selected device.
+
+`CR` on a device opens it:
+
+| Row | `CR` |
+|-----|------|
+| **Switched on** | Switches the device on or off (`enabled`). `[pico_mgr]` and `[sramdisk]` stay on: "Needed for the menu" |
+| **Base port** | Type the first I/O port (`0xB8`; `0x` = hex). `DEL` puts the default back. The beeper has fixed ports; a device with `read_ports`/`write_ports` lists is edited on Options |
+| **All its settings…** | The device's section as on the [Options](#options) page (images, write protection, …) |
+
+Every change is written to `mzpico.ini` at once and takes effect after
+**Config → Restart the card** ("Saved: restart on Config").
+
+**Port check.** Switching a device on, or moving it, is refused when it
+would land on a port another switched-on device uses — "Port 50 is used by
+pico_mgr" — because of two devices on one port only the first answers
+reads, both get every write, and a third is not connected at all. The one
+intended sharing is allowed: the SRAM card and the paged RAM disk both
+listen for the reset strobe (a read of `0xF8`). Also refused: a port so
+high that the device's ports would pass `0xFF`, and moving the SRAM card
+away from `0xF8` (the ROM only looks for it there — the menu would not
+start). A device that is switched off can be moved anywhere; the page then
+says "Saved, but fdc uses D8", and switching it on is refused until the
+ports are free.
+
+The [Options](#options) page writes the same keys without refusing: there a
+clash is only reported ("Saved, but fdc uses D8").
 
 ## Options
 
