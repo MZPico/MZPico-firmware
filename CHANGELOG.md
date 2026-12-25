@@ -6,6 +6,20 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
+- **Settings: the three new pages together** (Drives, RAM disks, Menu).
+  The page list is Card, WiFi, Sound, Drives, RAMdisks, Clock, Menu,
+  Config, Devices, Options: the everyday pages above Config, the expert
+  ones below. The setup program holds 12 pages (Deluxe W shows 10, the old
+  limit). One mechanism for a change of several keys (`form::Plan::more`;
+  the Menu page's `wkey2` is gone). Devices -> *Switched on* for a RAM disk
+  that is not in the ini creates it as the RAM disks page does (file on
+  `flash:/`, fit check). On a drive's *Disk* row the footer says `DEL
+  empty`; an empty drive whose ini names a disk says `Reset tries: <name>`
+  instead of `Until reset`. Core-1 stack: the Drives and Menu pages are
+  dispatched like the RAM disks page (not from under the built-in pages'
+  frames), `cmdForm` went from 336 to 88 bytes of stack, and the Drives
+  page's live mount starts 160 bytes deeper than FDDMOUNT (was 408): see
+  "Core-1 stack" in `docs/design/settings-forms.md`.
 - **Settings: Drives page** (issue #28). Floppy drives 1-4 and the Quick
   Disk, one row each with what is in the drive ("Floppy 2   games/  prot",
   "empty"). `CR` opens a drive: **Disk** (the file picker: a DSK/MZQ image

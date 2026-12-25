@@ -386,6 +386,58 @@ record in `cur` and `v[64]` holding the current value; 1 = `v` is the
 choice. The picker draws over rows 2-21 of the page, so the caller loads
 its page again (`form_set` does; `form_edit` does it after a cancel).
 
+## Core-1 stack (measured on the combined pages)
+
+Core 1's stack is 2 KB (`core1_stack`, 0x20040000-0x20040800), directly
+above the heap's end: what runs deeper writes into the top of the heap
+arena without any fault. The numbers below are worst-case sums over the
+call graph of the Deluxe 2M W image (frames from the disassembly, checked
+against `-fstack-usage`; error-only diagnostics left out: the SD driver's
+`error_message_printf`, 288 bytes, and the flash map's messages), counted
+from the unicard data-port handler. `device_main1` (616 bytes) and
+`listen_loop` (72) lie under every one of them and are not included.
+
+| Path | Bytes |
+|------|-------|
+| build: Drives / Menu / RAMdisks / built-in pages | 856 / 1008 / 1652 / 1120 |
+| SET, the plan: Drives / Menu / RAMdisks / built-in | 840 / 1088 / 1764 / 1448 |
+| SET, the ini rewrite (`cmdForm` -> `applyConfig`) | 1852 |
+| reference: SETCONFIG (`cmdSetConfig` -> `applyConfig`) | 1788 |
+| Drives live apply, at the entry of `setDriveContent` | 320 |
+| reference: FDDMOUNT, at the entry of `setDriveContent` | 160 |
+| Drives live apply: image or folder into a floppy drive | 2596 |
+| reference: FDDMOUNT, the same | 2436 |
+| Drives live apply: the old folder commits first (CP/M) | 3356 |
+| reference: FDDMOUNT, the same | 3196 |
+| Drives live apply: Quick Disk folder | 3012 |
+| reference: FDDMOUNT, the same | 2852 |
+
+What follows from them:
+
+- **The mount paths were over 2 KB before Settings existed**, by this
+  arithmetic: `QDDirSource::build_index` (1080-byte frame),
+  `FDCDirSource::uniqueFatName` (736), `buildBasic` (528),
+  `buildCpm` (464), `detectFs` (424), `FDCDevice::setDriveContent` (408:
+  a `FILINFO`), `QDDevice::open` (320), and under every flash:/ write
+  `flash_fs_verify_FAT_sector` (528: a 512-byte sector copy). They work on
+  hardware; the overflow lands in heap that is normally free. That is
+  device and storage code, not changed here - a follow-up of its own, with
+  a stack watermark on hardware first.
+- **Settings must not add to it.** A page in a file of its own is called
+  from the dispatchers `form::build()` / `form::plan()`, not from under
+  `build_here()` (208 bytes) / `plan_here()` (368). `cmdForm` keeps its
+  page name, header and `Plan` static and resets the plan in place
+  (`Plan::reset()`: `p = Plan()` cost ~200 bytes); it is 88 bytes (was
+  336). The Drives page keeps its `Drive` records static. Its live mount
+  therefore starts 160 bytes deeper than FDDMOUNT's (`cmdForm` 88 +
+  `applied` 64 + `apply` 72 against `cmdFddMount` 64), was 408; the ini
+  rewrite of a SET starts 64 bytes deeper than SETCONFIG's.
+- The tool: `arm-none-eabi-objdump -d` of the ELF, frames from the
+  prologues, edges from `bl`/tail `b`, the indirect calls that matter
+  (the row sink, `drives::live`, the byte sources' destructors, the SD
+  driver's block functions) added by hand; C++ exception paths and float
+  `printf` cut.
+
 ## Testing
 
 - `tests/unicard_sim/run.sh` — the protocol against the real `unicard.cpp`
