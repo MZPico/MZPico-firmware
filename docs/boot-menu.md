@@ -26,8 +26,8 @@ IPL screen.
 The easiest way is **[Settings](settings.md#menu) → Menu**: `S` in the boot
 menu, then the Menu page. It lists your entries; *Add an entry…* lets you
 pick a program or disk image from `sd:/` or `flash:/`, `CR` on an entry
-changes its key, name or target, `DEL` removes it. The boot menu shows the
-change as soon as you are back in it.
+changes its key, name or target or moves it up or down in the menu, `DEL`
+removes it. The boot menu shows the change as soon as you are back in it.
 
 From the explorer, `SHIFT`+`F5` on a program or disk image adds it too (see
 [below](#adding-an-entry-from-the-explorer)).
@@ -58,7 +58,8 @@ Each line is `key_<letter or digit>=<text>|<what to start>`:
 - Up to 13 `[menu]` entries fit in total (the default `B` and `E` count);
   Settings (`S`) is always added on top.
 - Name and path together hold at most 62 characters.
-- Entries appear in the order of the file.
+- Entries appear in the order of the file. Settings → Menu → an entry →
+  *Move up* / *Move down* changes it; a new entry goes to the end.
 - `F`, `Q`, `C`, `M` and `S` belong to the built-in entries; don't use them
   for your own. (A `key_s` line takes the `S` key: Settings is then not in
   the menu. Settings and the explorer never write one.)

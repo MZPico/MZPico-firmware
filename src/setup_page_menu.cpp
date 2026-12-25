@@ -261,11 +261,17 @@ static void build_list(const Menu& m, Header& h, Sink sink, void* user) {
     sink(*f, user);
 }
 
-// "2nd"
-static const char* ordinal(unsigned n, char* o, size_t size) {
+// "2nd" for 1-99 into o (5 bytes); returns its end. No printf: plan_move
+// calls it at the deep end of the stack
+static char* ordinal(unsigned n, char* o) {
     const char* suf = "th";
     if (n % 100 < 11 || n % 100 > 13) suf = n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
-    snprintf(o, size, "%u%s", n, suf);
+    n %= 100;
+    if (n >= 10) *o++ = (char)('0' + n / 10);
+    *o++ = (char)('0' + n % 10);
+    *o++ = suf[0];
+    *o++ = suf[1];
+    *o = 0;
     return o;
 }
 
@@ -294,9 +300,9 @@ static void build_entry(const Menu& m, const Item* it, size_t at, Header& h, Sin
     h.flags = PF_LIST;
     if (!it) return;                          // gone (its key changed): an empty page, back to the list
     // "Menu entry B        2nd of 5": its place among the entries, which the two order rows change
-    char ord[8], place[16];
+    char place[16];
     snprintf(h.title, sizeof(h.title), "Menu entry %c", shown_key(it->k));
-    snprintf(place, sizeof(place), "%s of %u", ordinal((unsigned)at + 1, ord, sizeof(ord)), (unsigned)m.items.size());
+    snprintf(ordinal((unsigned)at + 1, place), 8, " of %u", (unsigned)m.items.size());
     const size_t tl = strlen(h.title), pl = strlen(place);
     memset(h.title + tl, ' ', PAGE_W - tl);
     memcpy(h.title + PAGE_W - pl, place, pl + 1);
@@ -432,32 +438,41 @@ static bool plan_power(const Menu& m, uint8_t act, const char* value, Plan& p) {
 // the list shows it - so a move can change what the menu does with the two:
 // which of them is the 13th, which of two on one key is started. The answer
 // says so instead of the plain "Now 2nd of 5".
-static bool plan_move(const Menu& m, size_t at, bool up, Plan& p) {
+// m is changed to what it will be. Core 1 has ~2 KB of stack and this runs
+// under cmdForm, form::plan and plan(): no copy of the menu, no printf, and
+// a frame of its own, so that plan()'s does not grow under load().
+static bool __attribute__((noinline)) plan_move(Menu& m, size_t at, bool up, Plan& p) {
     const size_t n = m.items.size();
     if (up ? at == 0 : at + 1 >= n) {
         refuse(p, n < 2 ? "It is the only entry" : up ? "It is the first already" : "It is the last already");
         return true;
     }
     const size_t to = up ? at - 1 : at + 1;
-    Menu after = m;
-    std::swap(after.items[at], after.items[to]);
-    mark(after);
-    const Item& me0 = m.items[at];
-    const Item& he0 = m.items[to];
-    const Item& me1 = after.items[to];
-    const Item& he1 = after.items[at];
-    char ord[8];
-    ordinal((unsigned)to + 1, ord, sizeof(ord));
-    if (me0.shown && !me1.shown) snprintf(p.msg, sizeof(p.msg), "Now %s: not shown in menu", ord);
-    else if (he0.shown && !he1.shown) snprintf(p.msg, sizeof(p.msg), "Now %s: %c is not shown", ord, shown_key(he0.k));
-    else if (!key_taken(m, me0) && key_taken(after, me1)) snprintf(p.msg, sizeof(p.msg), "Now %s: its key is taken", ord);
-    else if (!key_taken(m, he0) && key_taken(after, he1)) snprintf(p.msg, sizeof(p.msg), "Now %s: it takes key %c", ord, shown_key(me0.k));
-    else snprintf(p.msg, sizeof(p.msg), "Now %s of %u", ord, (unsigned)n);
     p.wsec = "menu";
     p.move = MV_SWAP;
-    p.move_a = me0.key;
-    p.move_b = he0.key;
+    p.wkey = m.items[at].key;
+    p.wval = m.items[to].key;
     p.row = up ? 3 : 4;                       // the cursor stays on the row: CR again moves on
+    // what the menu does with the two, before and after
+    const uint8_t was = (m.items[at].shown ? 1 : 0) | (m.items[to].shown ? 2 : 0)
+                      | (key_taken(m, m.items[at]) ? 4 : 0) | (key_taken(m, m.items[to]) ? 8 : 0);
+    Item& he = m.items[at];
+    Item& me = m.items[to];
+    me.key.swap(he.key);                      // member by member: a whole Item on the stack is ~90 bytes
+    me.name.swap(he.name);
+    me.target.swap(he.target);
+    std::swap(me.k, he.k);
+    std::swap(me.valid, he.valid);
+    std::swap(me.counts, he.counts);
+    std::swap(me.cut, he.cut);
+    mark(m);
+    strcpy(p.msg, "Now ");
+    char* o = ordinal((unsigned)to + 1, p.msg + 4);
+    if ((was & 1) && !me.shown) strcpy(o, ": not shown in menu");
+    else if ((was & 2) && !he.shown) { strcpy(o, ": ? is not shown"); o[2] = shown_key(he.k); }
+    else if (!(was & 4) && key_taken(m, me)) strcpy(o, ": its key is taken");
+    else if (!(was & 8) && key_taken(m, he)) { strcpy(o, ": it takes key ?"); o[15] = shown_key(me.k); }
+    else { strcpy(o, " of "); ordinal((unsigned)n, o + 4)[-2] = 0; }   // the count: the ordinal without its suffix
     return true;
 }
 
@@ -479,8 +494,8 @@ static bool plan_entry(const Menu& m, const char* page, const Item& it, const ch
         // its line gets the new key where it stands: the entry keeps its place in the menu
         p.wsec = "menu";
         p.move = MV_RENAME;
-        p.move_a = it.key;
-        p.move_b = nk;
+        p.wkey = it.key;
+        p.wval = nk;
         snprintf(p.msg, sizeof(p.msg), "Saved: it is on key %c now", k);
         return true;                          // this page is gone: the Z80 returns to the list
     }

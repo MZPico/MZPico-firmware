@@ -1298,11 +1298,8 @@ void UnicardDevice::cmdForm() {
         if (r == FR_OK && !p.wkey2.empty()) r = applyConfig(p.wsec.c_str(), p.wkey2.c_str(), p.wval2.c_str());
         if (r != FR_OK) { ffDone(r); return; }
     }
-    if (p.move) {                                  // a key line moved or renamed in place (ini_move.hpp)
-        if (p.wsec.empty() || p.wsec.find(']') != std::string::npos) { setError(uc::errBAD_PARAM); return; }
-        const FRESULT r = moveConfig(p.wsec.c_str(), p.move, p.move_a.c_str(), p.move_b.c_str(), "");
-        if (r != FR_OK) { ffDone(r); return; }
-    }
+    // a key line moved or renamed in place (ini_move.hpp)
+    if (p.move && !formMove(p)) return;
     if (!p.find_page.empty()) {
         ini = iniText();
         if (!ini) return;
@@ -1312,6 +1309,15 @@ void UnicardDevice::cmdForm() {
     }
     form::pack_result(p, buf_);
     setOutput(buf_, form::RESULT_SIZE, false);
+}
+
+// OP_SET's Plan::move, out of cmdForm so that its frame - which lies under
+// every form write - does not grow. false: the error status is set
+bool __attribute__((noinline)) UnicardDevice::formMove(const form::Plan& p) {
+    if (p.wsec.empty() || p.wsec.find(']') != std::string::npos) { setError(uc::errBAD_PARAM); return false; }
+    const FRESULT r = moveConfig(p.wsec.c_str(), p.move, p.wkey.c_str(), p.wval.c_str(), "");
+    if (r != FR_OK) { ffDone(r); return false; }
+    return true;
 }
 
 // ---- FORM op 4: one window of a directory for the Settings file picker

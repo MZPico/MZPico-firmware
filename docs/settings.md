@@ -184,13 +184,34 @@ images (`.DSK`, `.MZQ`) and, in the list of volumes, the built-in programs
 named after the file, on a free key (the first letter of the name, else the
 first free digit), and its page opens so you can change both.
 
-`CR` on an entry opens it:
+`CR` on an entry opens it. The title shows its place among the entries:
+
+```
+Menu entry 1        3rd of 5
+Key     1
+Name    Flappy
+Starts  sd:/games/flappy.mzf
+Move up
+Move down
+```
 
 | Row | `CR` |
 |-----|------|
-| **Key** | Type the key: one letter or digit. `F`, `Q`, `C`, `M` and `S` belong to the built-in entries and a key used by another entry is refused ("B is taken: Basic"). The entry then moves to the end of the menu |
+| **Key** | Type the key: one letter or digit. `F`, `Q`, `C`, `M` and `S` belong to the built-in entries and a key used by another entry is refused ("B is taken: Basic"). The entry keeps its place in the menu |
 | **Name** | Type the text the menu shows: up to 24 characters, no `\|` |
 | **Starts** | Pick another program or disk image |
+| **Move up** | The entry goes one place up in the menu: it trades places with the entry above, which the line under the list names ("Goes above: Explorer"). The page answers "Now 2nd of 5" and the cursor stays on the row, so `CR` again moves it further. On the first entry the row is dimmed: "It is the first already" |
+| **Move down** | The same, one place down |
+
+Moving changes the order of the `key_` lines in `mzpico.ini` and nothing
+else: comments and blank lines stay where they are, and a line keeps its own
+spelling. Every listed entry takes part, also those the menu cannot use
+(see below) — the order is the order of the list. Two cases where a move
+changes what the menu shows, and the answer says so instead of the place:
+with more than 13 entries, moving across the 13th place ("Now 13th: S is not
+shown", "Now 14th: not shown in menu"), and with two entries on one key,
+where the upper one is started ("Now 1st: it takes key D", "Now 2nd: its
+key is taken"). Moving back undoes it.
 
 Limits, all shown on the page: the menu holds **13** entries of your own
 ("4 of 13"; with 13 the add row says "The menu is full"), a name is at most

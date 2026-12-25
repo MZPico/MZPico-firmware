@@ -263,9 +263,9 @@ int main(int argc, char** argv) {
         Res r = set(def, "Menu", form::ACT_SET, "+", "sd:/games/game.mzf");
         CHECK(written(r, "menu", "key_g", "game|sd:/games/game.mzf", "Added on key G") && !strcmp(r.p.name, "menu=key_g") && r.p.row == 2, "Menu add: '%s' %s=%s", r.p.msg, r.p.wkey.c_str(), r.p.wval.c_str());
         r = set(def, "menu=key_b", form::ACT_SET, "Key", "x");
-        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 2 && r.p.wsec == "menu" && r.p.move_a == "key_b" && r.p.move_b == "key_x" && !strcmp(r.p.msg, "Saved: it is on key X now"), "Menu key change: its line is renamed in place");
+        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 2 && r.p.wsec == "menu" && r.p.wkey == "key_b" && r.p.wval == "key_x" && !strcmp(r.p.msg, "Saved: it is on key X now"), "Menu key change: its line is renamed in place");
         r = set(def, "menu=key_e", form::ACT_NEXT, "Move up", "");
-        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 1 && r.p.wsec == "menu" && r.p.move_a == "key_e" && r.p.move_b == "key_b" && !strcmp(r.p.msg, "Now 1st of 2") && r.p.row == 3, "Menu move up: a swap with the entry above ('%s')", r.p.msg);
+        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 1 && r.p.wsec == "menu" && r.p.wkey == "key_e" && r.p.wval == "key_b" && !strcmp(r.p.msg, "Now 1st of 2") && r.p.row == 3, "Menu move up: a swap with the entry above ('%s')", r.p.msg);
         r = set(def, "menu=key_e", form::ACT_NEXT, "Move down", "");
         CHECK(r.ok && r.p.code == 1 && !r.p.move && !strcmp(r.p.msg, "It is the last already"), "Menu move down at the end: refused ('%s')", r.p.msg);
         CHECK(written(set(def, "Menu", form::ACT_SET, "power", "flash:/boot.mzf"), "sramdisk", "image", "flash:/boot.mzf", "No boot menu after restart!"), "Menu power-on: [sramdisk] image");
