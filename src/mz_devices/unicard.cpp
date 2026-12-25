@@ -1264,7 +1264,8 @@ void UnicardDevice::cmdForm() {
     }
     if (!p.find_page.empty()) {
         ini = iniText();
-        if (!ini) return;
+        // the edit is saved: a failed re-read must not report it as failed (the row stays where it is)
+        if (!ini) { if (p.write) { form::pack_result(p, buf_); setOutput(buf_, form::RESULT_SIZE, false); } return; }
         c.ini = ini;
         p.row = form::find_row(c, p.find_page.c_str(), p.find_key.c_str());
         free(ini);
