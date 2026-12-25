@@ -40,7 +40,7 @@ strings; the unused ones are sent empty).
 | 0 PAGES | The page list of this board | one 10-byte record per STSR poll: kind, label[9] |
 | 1 ROWS | The rows of `page` | 33-byte records: a header (version, page flags, row count, title), then one per row: widget, flags, y, num, text[29] |
 | 2 FIELD | Everything about row `n` of `page` | 194 bytes: widget, flags, num, aux[3], section[32], key[32], edit[64], line1[29], line2[29] |
-| 3 SET | Changes the row `key` of `section`; `n` = what to do (0 write `value`, 1 next/toggle, 2 back to the default, 3 "may this new key be added?") | 63 bytes: code (0 done, 1 refused), row to select, msg[29], name[32] |
+| 3 SET | Changes the row `key` of `section`; `n` = what to do (0 write `value` - an empty `value` removes the key, and key `*` with an empty `value` removes the whole section, as SETCONFIG does; 1 next/toggle; 2 back to the default; 3 "may this new key be added?") | 63 bytes: code (0 done, 1 refused), row to select, msg[29], name[32] |
 | 4 DIR | One window of the directory `page` for the file picker: `section` = what the row accepts, `n` = mode and anchor kind, `key` = the anchor name | 67-byte records: a header (version, flags, count, cursor, hint[29], msg[29]), then up to 14 entries: kind, size[6], name[60] |
 
 Design points:
