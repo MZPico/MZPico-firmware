@@ -48,3 +48,4 @@ FRESULT f_chdrive(const char*);
 FRESULT f_getcwd(char*, UINT);
 FRESULT f_getfree(const char*, DWORD*, FATFS**);
 void ffstub_init(const char* sd_root, const char* flash_root);
+extern int ffstub_fault;   // ff_posix.cpp: fault injection

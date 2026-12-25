@@ -14,6 +14,7 @@
 #include "cloud_fs.hpp"
 #include "card_info.hpp"
 #include "ini_catalog.hpp"
+#include "ini_move.hpp"
 #include <ctype.h>
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
@@ -1039,6 +1040,39 @@ static void ini_quote(char* out, const char* v) {
     *out = 0;
 }
 
+// A key line of the loaded ini moved without touching the rest of the file
+// (ini_move.hpp): op SWAP - the lines of keys a and b of sec trade places;
+// op RENAME - key a becomes key b where it stands, with its value (val
+// empty) or a new one. The file first, then the same change in the
+// in-memory copy GETCONFIG serves, which is in the file's order: a failed
+// write leaves both as they were.
+FRESULT UnicardDevice::moveConfig(const char* sec, uint8_t op, const char* a, const char* b, const char* val) {
+    if (picoConfigPath.empty()) return FR_NO_FILE;
+    char* q = nullptr;
+    if (*val) {
+        q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // core-1 stack is ~2 KB
+        if (!q) return FR_NOT_ENOUGH_CORE;
+        ini_quote(q, val);
+    }
+    const FRESULT r = ini_move::file(fil_, fno_, picoConfigPath.c_str(), sec, static_cast<ini_move::Op>(op), a, b, q);
+    free(q);
+    if (r != FR_OK) return r;
+    for (auto& s : picoConfig) {
+        if (s.first != sec) continue;
+        auto& kv = s.second;
+        size_t ia = kv.size(), ib = kv.size();
+        for (size_t k = 0; k < kv.size(); ++k) {
+            if (ia == kv.size() && !strcasecmp(kv[k].first.c_str(), a)) ia = k;
+            else if (ib == kv.size() && !strcasecmp(kv[k].first.c_str(), b)) ib = k;
+        }
+        if (ia == kv.size()) break;
+        if (op == ini_move::SWAP) { if (ib < kv.size()) std::swap(kv[ia], kv[ib]); }
+        else { kv[ia].first = b; if (*val) kv[ia].second = val; }
+        break;
+    }
+    return FR_OK;
+}
+
 // WIFISET ssid password (MZPico extension): connect to another network now
 // and keep it in [cloud] of the loaded ini. Empty password = open network
 // (its key is removed). The live change happens even when saving fails;
@@ -1264,6 +1298,8 @@ void UnicardDevice::cmdForm() {
         if (r == FR_OK && !p.wkey2.empty()) r = applyConfig(p.wsec.c_str(), p.wkey2.c_str(), p.wval2.c_str());
         if (r != FR_OK) { ffDone(r); return; }
     }
+    // a key line moved or renamed in place (ini_move.hpp)
+    if (p.move && !formMove(p)) return;
     if (!p.find_page.empty()) {
         ini = iniText();
         if (!ini) return;
@@ -1273,6 +1309,15 @@ void UnicardDevice::cmdForm() {
     }
     form::pack_result(p, buf_);
     setOutput(buf_, form::RESULT_SIZE, false);
+}
+
+// OP_SET's Plan::move, out of cmdForm so that its frame - which lies under
+// every form write - does not grow. false: the error status is set
+bool __attribute__((noinline)) UnicardDevice::formMove(const form::Plan& p) {
+    if (p.wsec.empty() || p.wsec.find(']') != std::string::npos) { setError(uc::errBAD_PARAM); return false; }
+    const FRESULT r = moveConfig(p.wsec.c_str(), p.move, p.wkey.c_str(), p.wval.c_str(), "");
+    if (r != FR_OK) { ffDone(r); return false; }
+    return true;
 }
 
 // ---- FORM op 4: one window of a directory for the Settings file picker
