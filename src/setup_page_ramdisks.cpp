@@ -223,6 +223,18 @@ NOINLINE static void disk_line(const Verdict& v, char* o) {    // o[29]
     else snprintf(o, 29, "%s needs %s, has %s", v.vol, kb_text(v.dneed).c_str(), kb_text(v.dhas).c_str());
 }
 
+void ram_refusal(uint32_t need, uint32_t has, char* o) {       // o[29]
+    snprintf(o, 29, "Needs %s of RAM, has %s", kb_text((need + 512) >> 10).c_str(), kb_text(has >> 10).c_str());
+}
+
+void ram_text(uint32_t need, uint32_t has, bool known, char* o) {   // o[29]
+    Verdict v;
+    v.need = need;
+    v.has = has;
+    v.ram = known ? FIT_YES : FIT_UNKNOWN;
+    ram_line(v, o);
+}
+
 static const char* backing_name(Backing b) {
     return b == B_RAM ? "RAM" : b == B_FILE ? "a file" : "image+RAM (cow)";
 }
@@ -282,6 +294,16 @@ static Work* work(const char* ini) {
     Work* w = new (std::nothrow) Work;
     if (w) load(ini, *w);
     return w;
+}
+
+// For a device that is not a RAM disk: what the RAM disks that are on leave
+bool ram_beside_disks(const char* ini, uint32_t& has) {
+    const std::unique_ptr<Work> w(work(ini));
+    if (!w || !w->ram) return false;
+    uint32_t need = 0;
+    for (int i = 0; i < 2; i++) if (w->d[i].on()) need += need_of(w->d[i]);
+    has = w->ram > need ? w->ram - need : 0;
+    return true;
 }
 
 static int find(const Disk d[2], const char* sec) {
@@ -499,7 +521,7 @@ NOINLINE static int check(const Disk& n, const Disk& o, uint32_t ram, char* msg)
     if (n.cow() && o.on() && o.cow()) { strcpy(msg, "Only one image+RAM disk"); return 2; }
     if (v.why) { put(msg, v.why, 28); return 2; }
     if (v.ram == FIT_NO) {
-        snprintf(msg, 29, "Needs %s of RAM, has %s", kb_text((v.need + 512) >> 10).c_str(), kb_text(v.has >> 10).c_str());
+        ram_refusal(v.need, v.has, msg);
         return 2;
     }
     if (v.disk == FIT_NO) { disk_line(v, msg); return 2; }

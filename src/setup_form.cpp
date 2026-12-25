@@ -7,6 +7,7 @@
 #include "setup_picker.hpp"
 #include "dev_ports.hpp"
 #include "setup_page_ramdisks.hpp"
+#include "setup_page_sram.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -991,11 +992,13 @@ __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, 
 
 bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     if (rdpage::is_page(page)) { memset(&h, 0, sizeof(h)); return rdpage::build(c, page, h, sink, user); }
+    if (srpage::is_page(page)) return srpage::build(c, page, h, sink, user, build_here);   // the SRAM card's own rows
     return build_here(c, page, h, sink, user);
 }
 
 bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (rdpage::is_page(page)) return rdpage::plan(c, page, act, sec, key, value, p);
+    if (srpage::is_page(page) && srpage::is_key(key)) return srpage::plan(c, page, act, key, value, p);
     return plan_here(c, page, act, sec, key, value, p);
 }
 

@@ -265,6 +265,48 @@ section name and all the ports of the selected device.
 Every change is written to `mzpico.ini` at once and takes effect after
 **Config → Restart the card** ("Saved: restart on Config").
 
+### The SRAM card's own rows
+
+The SRAM card — the device that starts the boot menu — has four more rows
+between **Base port** and **All its settings…**:
+
+```
+[sramdisk] SRAM card (boot)
+Switched on        yes
+Base port          0xF8
+Boots at start     yes
+Read only          yes
+Copy into RAM      no
+Size               11914 B
+All its settings...
+```
+
+| Row | `CR` | `DEL` |
+|-----|------|-------|
+| **Boots at start** (`allow_boot`) | Stays on while the card's image is `@menu` or `@explorer`: "Without it: no menu, no EB". Off, the card no longer answers the ROM when it looks for an SRAM card, so the menu would not start any more — not at power-on, not after reset, not with the monitor's `EB` — and Settings could not be reached to switch it back. With an image file of your own (no menu to lose) `CR` switches it. If `mzpico.ini` already has `allow_boot=false`, the row shows "no" with "OFF: no menu, no EB!" and `CR` or `DEL` switches it back on. The [Options](#options) page still writes the key without asking | back to yes |
+| **Copy into RAM** (`in_ram`) | The card serves `@menu` (or `@explorer`) from a copy in RAM instead of from the firmware. That is what makes it writable — for programs that write to an SRAM card, such as the monitor's `ES` command (it copies a program from tape to the card). It costs the image's length in RAM (12 KB for the menu, 22 KB for the explorer); the help line shows it against what the card has: "RAM: needs 12K, has 149K" | back to no |
+| **Read only** (`read_only`) | "no" lets the MZ-800 write to the RAM copy. It counts only with **Copy into RAM**: without the copy the card is read only whatever the file says, and the row is locked ("First: Copy into RAM = yes") | back to yes |
+| **Size** | Not a setting: the card is as long as its image, and the row shows how many bytes a program on it can have. The firmware does not use `size` while the card has an image; if the file has the key, `DEL` takes it out | removes an unused `size` |
+
+Making the card writable is therefore two steps — **Copy into RAM** yes
+("Saved. Next: Read only = no"), then **Read only** no — and a restart of
+the card. A program stored on it is what the MZ-800 boots at
+the next reset, instead of the menu; the menu is back when the card starts
+again (power-on, or Config → Restart the card), because the copy is made
+anew. The room is the image's: with `@menu` a program of up to 11.9 KB.
+
+**RAM check.** The copy is checked like a RAM disk on the
+[RAM disks](#ram-disks) page: the free RAM now, plus what the RAM disks and
+the card's own copy hold today, minus what the switched-on RAM disks take.
+What surely does not fit is refused with the numbers ("Needs 22K of RAM,
+has 12K"); within 8 KB of the limit it is saved with "Saved, but it may not
+fit" — then check that every device still starts after the restart.
+
+With an image **file** (`image=sd:/program.mzf`, set on Options) the card is
+read only and served from the file: **Read only** and **Copy into RAM** are
+locked and say why. A key the file has but the card does not use shows "In
+the ini, not used: DEL".
+
 **Port check.** Switching a device on, or moving it, is refused when it
 would land on a port another switched-on device uses — "Port 50 is used by
 pico_mgr" — because of two devices on one port only the first answers

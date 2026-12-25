@@ -92,10 +92,13 @@ key_p=CP/M|sd:/cpm.dsk
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `image` | path | `@menu` | Boot image: an `.MZF` file, `@menu` or `@explorer` |
-| `allow_boot` | on/off | `true` | Answer the ROM's boot probe |
-| `read_only` | on/off | `true` | Write protected |
-| `in_ram` | on/off | `false` | Copy the image into RAM (writable; costs its size) |
-| `size` | number | `0` | Size in bytes (`0` = the image's) |
+| `allow_boot` | on/off | `true` | Answer the ROM's SRAM card probe. Off: no boot at start and no monitor `EB`/`ES` — the menu and Settings are out of reach |
+| `read_only` | on/off | `true` | Write protected. Counts only with `in_ram=true`; otherwise the card is read only |
+| `in_ram` | on/off | `false` | Copy `@menu`/`@explorer` into RAM (costs its length: 12 KB / 22 KB); needed for a writable card. Ignored for an image file |
+| `size` | number | `0` | Not used while the card has an image: the card is as long as the image |
+
+See [Devices](devices.md#sram-boot-card); Settings has a row for each on
+the SRAM card's [Devices sub-page](settings.md#the-sram-cards-own-rows).
 
 ### `[fdc]` — floppy controller
 
