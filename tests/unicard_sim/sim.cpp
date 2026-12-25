@@ -329,14 +329,15 @@ int main() {
       auto rk = ini_stream(1, "ramdisk");
       { bool learn = false; for (auto& r : rk) if (str(r, 0, 20) == "learn") learn = str(r, 45, 24) == "auto|true|false|frozen" && r[20] == 3; CHECK(learn, "INI ramdisk catalog has the cow learn choice"); }
       { auto& v = rk[1]; uint32_t mx = v[25] | v[26] << 8 | v[27] << 16 | (uint32_t)v[28] << 24; (void)mx; CHECK(str(v, 0, 20) == "size" && v[20] == 0 && str(v, 29, 16) == "65536", "INI ramdisk size: text (K/M accepted), default"); }
-      writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[ fdc ]\r\nimage_disk1 = sd:/a.dsk ; note\r\nenabled=false\r\n[cloud]\r\nwifi_password=\"a;b\\\"c\"\r\n[fdc]\r\nimage_disk1=sd:/b.dsk\r\n[foo2]\r\nx=1");
+      writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[ fdc ]\r\nimage_disk1 = sd:/a.dsk ; note\r\nenabled=false\r\n[cloud]\r\nwifi_password=\"a;b\\\"c\"\r\nnet_relay=\"a;b\\\"c\"\r\n[fdc]\r\nimage_disk1=sd:/b.dsk\r\n[foo2]\r\nx=1");
       auto secs = ini_stream(2, "");
       std::string sl; for (auto& r : secs) sl += str(r, 0, 32) + "/" + str(r, 32, 12) + "/" + std::to_string(r[44]) + " ";
       CHECK(sl == "sramdisk/sramdisk/3 fdc/fdc/7 cloud/cloud/1 foo2/foo/0 ", "INI sections: '%s'", sl.c_str());
       auto fdcv = ini_stream(3, "FDC");
       CHECK(fdcv.size() == 2 && str(fdcv[0], 0, 32) == "image_disk1" && str(fdcv[0], 32, 80) == "sd:/b.dsk" && str(fdcv[1], 32, 80) == "false", "INI fdc keys: last definition, comment cut");
       auto cl = ini_stream(3, "cloud");
-      CHECK(cl.size() == 1 && str(cl[0], 32, 80) == "a;b\"c", "INI quoted value: '%s'", cl.empty() ? "" : str(cl[0], 32, 80).c_str());
+      CHECK(cl.size() == 2 && str(cl[0], 32, 80) == "********", "INI [cloud]: the password is masked on every board: '%s'", cl.empty() ? "" : str(cl[0], 32, 80).c_str());
+      CHECK(cl.size() == 2 && str(cl[1], 32, 80) == "a;b\"c", "INI quoted value: '%s'", cl.size() < 2 ? "" : str(cl[1], 32, 80).c_str());
       CHECK(ini_stream(3, "nosuch").empty(), "INI unknown section: no keys");
       // enabled= as iniparser_getboolean reads it at boot: the first character
       writefile(root + "/mzpico.ini", "[fdc]\r\nenabled=off\r\n[qd]\r\nenabled=f\r\n[menu]\r\nkey_x=" + std::string(90, 'v') + "\r\n");

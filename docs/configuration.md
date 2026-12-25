@@ -178,11 +178,15 @@ Only `enabled` of the common keys applies (fixed system addresses).
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `wifi_ssid` | text | — | Network name |
-| `wifi_password` | text | — | Password; none = open network |
+| `wifi_password` | text | — | Password in plain text; none = open network. Replaced by the next key when Settings is opened |
+| `wifi_password_enc` | `v1:…` | — | The password scrambled for this card, written by Settings ([details](cloud.md#the-password-in-mzpicoini)). Not to be typed by hand; a non-empty `wifi_password` wins over it |
 | `net_relay` | text | `api.mzpico.com` | NET multiplayer relay host |
 | `net_port` | 1–65535 | `80` | NET relay port |
 
-Settings → WiFi sets the first two for you.
+Settings → WiFi sets the network and its password for you. For an open
+network leave both password keys out. A `wifi_password_enc` value only works
+on the card that wrote it: after moving the SD card to another MZPico, enter
+the password again.
 
 ### `[clock]`
 

@@ -6,6 +6,7 @@
 #include "ini_catalog.hpp"
 #include "setup_picker.hpp"
 #include "dev_ports.hpp"
+#include "wifi_secret.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -243,6 +244,15 @@ static void entries(const char* ini, const std::string& sec, std::vector<Ent>& o
     std::vector<KV> kv;
     scan(ini, nullptr, sec.c_str(), &kv);
     for (const KV& e : kv) {
+        // [cloud] wifi_password and wifi_password_enc are one row, the
+        // wifi_password one, and what is stored is never shown
+        // (wifi_secret.hpp): set = "********", and a new one can be typed.
+        // Every board: an ini with a password may sit in a card without WiFi
+        if (wifi_secret::is_key(sec.c_str(), e.k.c_str())) {
+            if (e.v.empty()) continue;
+            for (Ent& o : out) if (!strcasecmp(o.key.c_str(), wifi_secret::KEY_PLAIN)) { o.value = wifi_secret::MASK; o.set = true; }
+            continue;
+        }
         const std::string name = e.k.substr(0, 31);
         size_t i = 0;
         for (; i < out.size(); i++) if (!strcasecmp(out[i].key.c_str(), name.c_str())) break;
@@ -294,6 +304,7 @@ static bool build_section(const Ctx& c, const std::string& sec, Header& h, Sink 
         put(f.sec, sec.c_str(), 31);
         put(f.key, e.key.c_str(), 31);
         put(f.edit, e.cut ? "Too long: edit it on a PC" : e.set ? e.value.c_str() : d, 63);
+        if (wifi_secret::is_key(sec.c_str(), e.key.c_str())) f.edit[0] = 0;   // typed anew, never edited
         snprintf(f.line1, sizeof(f.line1), "= %.26s", shown.c_str());
         put(f.line2, e.cat ? e.cat->desc : "Not in the catalog", 28);
         sink(f, user);
@@ -917,6 +928,16 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
     if (net && (act == ACT_PROBE || (strcasecmp(key, "net_relay") && strcasecmp(key, "net_port")))) return false;
     const std::string section = net ? "cloud" : sec[0] ? sec : page + 1;
     const std::string type = section_type(section);
+    // the scrambled key has no row of its own: it is the wifi_password row,
+    // and what is typed there is stored scrambled (unicard applyConfig)
+    const int secret = wifi_secret::is_key(section.c_str(), key);
+    if (secret) key = wifi_secret::KEY_PLAIN;
+#ifdef MZPICO_WIFI_SECRET
+    if (secret && act == ACT_SET && value[0] && (strlen(value) < 8 || strlen(value) > wifi_secret::PASS_MAX)) { refuse(p, "Password: 8-63 characters"); return true; }
+#else
+    // no WiFi on this board: the row only hides and removes (DEL) a password
+    if (secret && act == ACT_SET && value[0]) { refuse(p, "WiFi needs a Pico W"); return true; }
+#endif
     std::vector<Ent> ents;
     entries(c.ini, section, ents);
     size_t i = 0;

@@ -59,7 +59,7 @@ design and the exact contract MZPico follows are in
 | `0x90` | LISTVOL | List the volumes (`sd:`, `flash:`, `cloud:`) |
 | `0x91` | RESTART | Restart the card (after its status has been read) |
 | `0x92` | GETCONFIG | Read a section of the loaded configuration |
-| `0x93` | WIFISTATUS | WiFi state, IP address, configured network |
+| `0x93` | WIFISTATUS | WiFi state, IP address, configured network, flags (bit 0: the stored password is unreadable) |
 | `0x94` | INIDEFAULT | Write the default `mzpico.ini` on a volume (the old one kept as `.bak`) |
 | `0x95` | INFO | Capabilities |
 | `0x96` | SETSORT | Directory listing order and filter |

@@ -137,6 +137,9 @@ private:
     FRESULT pickScan(const char* dir, uint8_t accept, pick::Window& w);
     char* iniText();                   // the loaded ini (malloc), nullptr + status on failure
     FRESULT applyConfig(const char* sec, const char* key, const char* val);
+    // the scrambled WiFi password (unicard_wifi.cpp, wifi_secret.hpp)
+    FRESULT storeWifiPassword(const char* pass);
+    void convertWifiPassword();
     void cmdCopy();
     FRESULT writeBuffer(const char* path, const uint8_t* data, uint32_t len);
     void mountEmbedded(const std::string& path, bool& handled);
