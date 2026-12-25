@@ -385,7 +385,22 @@ void halt(void) {
 }
 
 
-void device_main1(void) {
+// iniparser_load's frames come to ~8.2 KB (five 1 KB line buffers in
+// iniparser_load_file, a FIL, sscanf): twice the 4 KB core stack. It runs
+// on a stack borrowed from the still unused top of the heap (core_stack.h)
+static void *ini_load(void *path) {
+    return iniparser_load(static_cast<const char *>(path));
+}
+static dictionary *ini_load_big_stack(const char *path) {
+    return static_cast<dictionary *>(
+        core_stack_call_borrowed(ini_load, const_cast<char *>(path)));
+}
+
+// Everything before the bus is served. A function of its own, never
+// inlined: its frame (strings, port vectors) is gone again when
+// device_main1 enters listen_loop, instead of lying under every bus
+// handler for good (it was 616 bytes of the core-1 stack).
+static void __attribute__((noinline)) boot_devices(void) {
     // Ensure this core can be safely locked out during flash operations
     multicore_lockout_victim_init();
     boot_after_restart = card_restart_marker_take();
@@ -393,13 +408,13 @@ void device_main1(void) {
     // Clean up temporary cloud files: purge flash:/tmp directory on startup
 
     dictionary *ini = nullptr;
-    FILINFO fno;
-    if (f_stat("sd:/mzpico.ini", &fno) == FR_OK) {
-        ini = iniparser_load("sd:/mzpico.ini");
+    // No FILINFO (~280 bytes with LFN): only the existence is asked
+    if (f_stat("sd:/mzpico.ini", nullptr) == FR_OK) {
+        ini = ini_load_big_stack("sd:/mzpico.ini");
         if (ini) picoConfigPath = "sd:/mzpico.ini";
     }
     if (!ini) {
-        ini = iniparser_load("flash:/mzpico.ini");
+        ini = ini_load_big_stack("flash:/mzpico.ini");
         if (ini) picoConfigPath = "flash:/mzpico.ini";
     }
     if (!ini) {
@@ -546,7 +561,10 @@ void device_main1(void) {
     #endif
 
     iniparser_freedict(ini);
+}
 
+void device_main1(void) {
+    boot_devices();
     // Boot's stack depth is noted and the stack painted afresh, so the
     // high-water mark reported from here on is the bus handlers' own
     // (core_stack.h; tens of microseconds, in /api/heap "boot_done_us")
