@@ -196,7 +196,7 @@ private:
     OpenFile      aux_{};                // commit-time copy source
 
     // Commit-time slot-move tracking (BASIC only); heap-side, the core
-    // stacks are ~2 KB and 64 strings do not fit there
+    // stacks are 4 KB and 64 strings do not belong there
     std::string*  bas_moved_ = nullptr;
 
     bool          dir_dirty_ = false;

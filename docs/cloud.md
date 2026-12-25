@@ -64,7 +64,7 @@ The card answers simple HTTP requests on port **8080** of its IP address
 |---------|--------|
 | `GET /api/ping` | `{"status":"ok"}` |
 | `GET /api/status` | Uptime, the last MZ-800 reset's timing, memory use |
-| `GET /api/heap` | Memory use in detail |
+| `GET /api/heap` | Memory use in detail; `"stack"`: how deep each core's 4 KB stack has been used, and whether one overflowed |
 | `GET /api/ramdisk` | The [COW RAM disk](ramdisk-cow.md)'s state: pool, learn, counters |
 | `GET /api/ramdisk/clear` | Empty the COW pool at the next MZ-800 reset |
 | `POST /api/ramdisk/relearn` | Blank the image and learn it again, at the next reset |

@@ -1,0 +1,112 @@
+# Core 1 (device_main1: boot, then listen_loop and the bus handlers): the
+# indirect-call model and the paths, for stack_depth.py. Sums include
+# device_main1's and listen_loop's own frames.
+LENIENT = True
+IGNORE_RE = [
+    r'^(_etoa|_ftoa)$',                       # float printf: no %f/%e on these paths
+    r'__cxa_|_Unwind|__throw_|terminate|^abort$|^raise$|__gnu_cxx::__verbose|logic_error|bad_alloc|__gxx_personality|bad_function_call',
+    r'^panic$|^__assert_func$|^_exit$|hard_assertion_failure|^panic_unsupported$|^halt\(',
+]
+DEVS = r'^(non-virtual thunk to )?(UnicardDevice|FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|SN76489Device|CTCDevice|MZDevice)::'
+BSFAM = r'^(ByteSource|FileSource|CachedSource|FDCDirSource|QDDirSource|RamSourceImpl<\w+>|Mzf2SramFileSource|Mzf2SramRamSource)$'
+DEVFAM = r'^(UnicardDevice|FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|SN76489Device|CTCDevice|MZDevice)$'
+# vtable calls: which class family a caller's virtual calls go to
+VFAM = [
+    (r'^(FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|CowDisk|CowImage|CowStore|CachedSource|FDCDirSource|QDDirSource|Mzf2Sram\w+|FileSource|UnicardDevice)::|^std::(unique_ptr|default_delete)|^cow_|ByteSourceFactory|^card_', BSFAM),
+    (r'^MZDeviceManager::|^device_main1|^boot_devices|^listen_loop|^card_|^UnicardDevice::', DEVFAM),
+]
+VQ = r'^(FDCDevice|QDDevice)::'
+IND = [
+    (r'^flash_fs_write_FAT_sector$', [r'^cow_remap_hook']),
+    (r'^flash_fs_trim_FAT_sectors$', [r'^cow_trim_hook']),
+    (r'^CowStore::', [r'^CowImage::io(Write|Sync|Now)\(']),
+    (r'^CowImage::|^CowDisk::', [r'^cow_now_us', r'^CowImage::io(Write|Sync|Now)\(']),
+    (r'^cow_resolve_file', [r'^flash_fs_map_entry$']),
+    (r'^UnicardDevice::onParamsComplete', [r'::setAudioLevel\(']),
+    (r'^listen_loop', [r'^(UnicardDevice::(readStatus|readData|writeCmd|writeData)|PicoRD::(read|write)\w+|RamDisk::(read|write|reset)\w+|QDDevice::(readByte|writeByte)|SRamDisk::\w+Port|CTCDevice::write\w*Port|SN76489Device::writeData|FDCDevice::(Read|Write)Thunk|multi(Read|Write)Thunk)\(MZDevice']),
+    (r'^MZDeviceManager::(handleRead|handleWrite)', [r'^(UnicardDevice::(readStatus|readData|writeCmd|writeData)|PicoRD::(read|write)\w+|RamDisk::(read|write|reset)\w+|QDDevice::(readByte|writeByte)|SRamDisk::\w+Port|CTCDevice::write\w*Port|SN76489Device::writeData|FDCDevice::(Read|Write)Thunk)\(MZDevice']),
+    # CachedSource fetch/store callbacks
+    (r'^CachedSource::', [r'^FileSource::(fetch|store)\w*\(', r'^FDCDirSource::(fetch|store)\(', r'^QDDirSource::(fetch|store)\(', r'^Mzf2SramFileSource::\w*(fetch|store)\w*\(']),
+    (r'^MZDeviceManager::createDevice|_M_invoke', [r'_M_invoke', r'^create_\w+Device\(|^create_(PicoRD|RamDisk|SRamDisk)\(']),
+    # SD card driver (SPI type) and its SPI layer
+    (r'^disk_initialize$', [r'^sd_card_spi_init$']),
+    (r'^disk_read$', [r'^sd_read_blocks$']),
+    (r'^disk_write$', [r'^sd_write_blocks$']),
+    (r'^disk_ioctl$', [r'^sd_spi_sectors$', r'^sd_sync$']),
+    # qsort comparator
+    (r'^qsort$', [r'sortrec_compare']),
+]
+LEAF_IND = [
+    # the borrowed stack is a root of its own ('boot: ini parse, on the borrowed
+    # stack'); core_stack_call_borrowed's direct call is the no-room fallback
+    r'^call_on_stack$|^core_stack_call_borrowed$|^create_\w+\(',
+    r'^flash_range_|^flash_enable_xip|^__wrap_(printf|puts|vprintf|snprintf|sprintf|putchar)$|^error_message_printf$|popcount|^__ssvf|^sscanf$|_mbrtowc_r|parse_quoted|_M_invoke|^MZDevice::applyBasePort',
+    r'^stdio_put_string$|^stdio_flush$|^__wrap_putchar$|^stdio_out_chars',   # device mode: no stdio driver registered
+    r'_vsnprintf|^_out_|^__sfvwrite_r$|^__sflush_r$|^_fflush_r$|^_vfprintf_r$|^_vfiprintf_r$|^__s\w*printf|^_fwalk',
+    r'^__aeabi_|^__wrap___aeabi|^mem(cpy|set)|^__wrap_mem|veneer$',
+    r'^mutex_|^recursive_mutex|^best_effort_wfe|^alarm_pool|^sleep_',
+    r'^(dictionary_|iniparser_)',
+]
+
+BOOT = 'device_main1>boot_devices' if any(f.startswith('boot_devices') for f in FUNCS) else 'device_main1'
+BOOTF = BOOT.split('>')[-1]
+B = 'device_main1>listen_loop'
+UW = B + '>UnicardDevice::writeData>UnicardDevice::onParamByte>UnicardDevice::onParamsComplete'
+UC = B + '>UnicardDevice::writeCmd>UnicardDevice::doCommand'
+NOERR = [r'^error_message_printf$']
+NF=[r'^FDCDirSource::']; NQ=[r'^QDDirSource::']; NS=[r'^Mzf2Sram']; LN=[r'^two_way_long_needle$']   # strstr with a needle of 32+ chars: none here (net_json.hpp keys are short)
+INI = [r'^iniparser_load$']
+def P(label, chain, **kw):
+    kw.setdefault('ignore', [])
+    return (label, chain, kw)
+FDCX = NQ + NS          # what an FDC path cannot reach
+QDX  = NF + NS
+RDX  = NF + NQ + NS     # ramdisk / pico_rd: files, RAM, cow
+SRX  = NF + NQ
+SETF = 'FDCDevice::setDriveContent(unsigned char, char const*)'
+PATHS = [
+    P('boot: ini parse (iniparser_load), on the core stack', BOOT + '>' + ('core_stack_call_borrowed' if BOOT != 'device_main1' else 'iniparser_load')),
+    P('boot: ini parse, on the borrowed 12 KB stack', 'ini_load' if BOOT != 'device_main1' else 'iniparser_load'),
+    P('boot: mount_devices', BOOT + '>mount_devices'),
+    P('boot: f_stat of the ini', BOOT + '>f_stat'),
+    P('boot: [menu] keys (iniparser_getseckeys)', BOOT + '>iniparser_getseckeys'),
+    P('boot: createDevice', BOOT + '>MZDeviceManager::createDevice'),
+    P('boot: fdc readConfig (image or folder mounts)', BOOT + '>FDCDevice::readConfig', ignore=FDCX),
+    P('boot: qd readConfig (image or folder mount)', BOOT + '>QDDevice::readConfig', ignore=QDX),
+    P('boot: ramdisk readConfig (file, cow)', BOOT + '>RamDisk::readConfig', ignore=RDX),
+    P('boot: pico_rd readConfig (creates image file)', BOOT + '>PicoRD::readConfig', ignore=RDX),
+    P('boot: sramdisk readConfig', BOOT + '>SRamDisk::readConfig', ignore=SRX),
+    P('boot: unicard readConfig', BOOT + '>UnicardDevice::readConfig'),
+    P('boot: ctc / psg readConfig', BOOT, cut=[(r'^' + BOOTF, r'^(?!CTCDevice::readConfig|SN76489Device::readConfig).*')]),
+    P('uc: status read', B + '>UnicardDevice::readStatus', ignore=LN),
+    P('uc: data read (stream, async cloud finish, COPY write)', B + '>UnicardDevice::readData', ignore=LN),
+    P('uc: command byte (immediate commands)', UC, ignore=LN),
+    P('uc: OPEN', UW + '>UnicardDevice::cmdOpen'),
+    P('uc: READDIR', UW + '>UnicardDevice::cmdReaddir'),
+    P('uc: FDDMOUNT floppy, old folder commits (worst)', UW + '>UnicardDevice::cmdFddMount>' + SETF, ignore=FDCX),
+    P('uc: FDDMOUNT floppy, mount only', UW + '>UnicardDevice::cmdFddMount>' + SETF, ignore=FDCX + [r'^FDCDirSource::commit\(']),
+    P('uc: FDDMOUNT quick disk', UW + '>UnicardDevice::cmdFddMount>QDDevice::setDriveContent', ignore=QDX),
+    P('uc: SETCONFIG (ini rewrite)', UW + '>UnicardDevice::cmdSetConfig'),
+    P('uc: INI', UW + '>UnicardDevice::cmdIni'),
+    P('uc: COPY', UW + '>UnicardDevice::cmdCopy'),
+    P('uc: WIFISET', UW + '>UnicardDevice::cmdWifiSet'),
+    P('uc: CHDIR', UW + '>UnicardDevice::cmdChdir'),
+    P('uc: MKDIR / UNLINK / RENAME', UW, cut=[(r'^UnicardDevice::onParamsComplete', r'^(?!f_mkdir|f_unlink|f_rename).*')]),
+    P('uc: all parameter commands', UW, ignore=LN),
+    P('fdc: read port (read sector, refill, commit)', B + '>FDCDevice::ReadThunk', ignore=FDCX),
+    P('fdc: write port (write sector/track, flush, commit)', B + '>FDCDevice::WriteThunk', ignore=FDCX),
+    P('fdc: write port, image file only', B + '>FDCDevice::WriteThunk', ignore=FDCX + NF),
+    P('qd: read', B + '>QDDevice::readByte', ignore=QDX),
+    P('qd: write (save engine)', B + '>QDDevice::writeByte', ignore=QDX),
+    P('ramdisk: handlers', B, cut=[(r'^listen_loop', r'^(?!RamDisk::).*')], ignore=RDX),
+    P('pico_rd: handlers', B, cut=[(r'^listen_loop', r'^(?!PicoRD::).*')], ignore=RDX),
+    P('sramdisk: handlers', B, cut=[(r'^listen_loop', r'^(?!SRamDisk::).*')], ignore=SRX),
+    P('psg/ctc: handlers', B, cut=[(r'^listen_loop', r'^(?!SN76489Device::|CTCDevice::).*')]),
+    P('reset: card_restart_now (Settings restart)', B + '>card_restart_now', ignore=LN),
+    P('reset: flushAll', B + '>MZDeviceManager::flushAll', ignore=LN),
+    P('reset: softResetAll', B + '>MZDeviceManager::softResetAll', ignore=LN),
+    P('core 1: deepest of everything after boot', B, ignore=LN),
+]
+import os
+if os.environ.get('STACK_NOERR'):   # without the SD driver's error report (a 288-byte frame + vsnprintf)
+    PATHS = [(l, c, {**k, 'ignore': k.get('ignore', []) + NOERR}) for (l, c, k) in PATHS]

@@ -2,6 +2,42 @@
 
 All notable changes to the MZPico firmware.
 
+## v0.7.1 — unreleased
+
+### Fixed
+
+- **Stack depth of the storage paths** (#46). The two core stacks are
+  4 KB each (the RP2040's two scratch RAM banks - not 2 KB, as the notes
+  said), and by call-graph arithmetic v0.7.0 used all of core 1's on the
+  deepest paths: mounting a folder as a floppy while the previous folder
+  still had changes to write (4136 bytes), a floppy read or a Z80 reset
+  that triggers such a write (4216 / 4064), a Quick Disk folder mount
+  (3728). Past the stack's low end lies the top of the heap, without any
+  fault: harmless while that memory is free, memory corruption on a nearly
+  full heap (Pico W, a large RAM disk). The same paths now take 2040-2384
+  bytes; the deepest path after boot is 2444 (was 4272). The large locals
+  on them - `FILINFO`, `FIL`, `DIR`, a 512-byte sector copy under every
+  flash:/ write, `device_main1`'s own 616 bytes under every handler - are
+  now statics, object members or short-lived frames of their own.
+  +0.8 KB of RAM, no change in behaviour.
+- **Boot**: reading `mzpico.ini` needs ~8.2 KB of stack (the ini parser
+  keeps five 1 KB line buffers), twice what a core has; every boot ran
+  ~4.7 KB into the top of the heap region, which is unused at that moment.
+  It now runs there on purpose, on a stack borrowed from the top of the
+  heap region after checking that the heap is nowhere near it, and leaves
+  the core stack alone.
+
+### Added
+
+- **Stack high-water marks.** Both core stacks are painted at start
+  (tens of microseconds) and the deepest use since is reported, with an
+  overflow flag: on Pico W in `GET /api/heap` (`"stack"`), on every board
+  in `CARDINFO` bytes 62/63 - `tests/make_stktest_mzf.py` builds
+  `stktest.mzf`, which prints them on the MZ-800 (four hex digits: core 1,
+  core 0, in units of 16 bytes; `FF` = overflow). Details, the per-path
+  budget and the rules for new code: `docs/design/core-stacks.md`;
+  `scripts/stack_depth/` is the tool the budget comes from.
+
 ## v0.7.0 — 2026-12-21
 
 ### Added

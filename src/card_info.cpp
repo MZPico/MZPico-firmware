@@ -30,7 +30,7 @@ static bool volume_kb(const char* vol, uint32_t* total, uint32_t* freek) {
     return true;
 }
 
-static FILINFO fno;   // shared, ~280 bytes with LFN: never on the ~2 KB core stack
+static FILINFO fno;   // shared, ~280 bytes with LFN: never on the 4 KB core stack
 
 // Watchdog scratch registers survive a watchdog reboot and are cleared at
 // power-on (the SDK and bootrom use 4-7)

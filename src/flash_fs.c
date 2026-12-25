@@ -241,7 +241,7 @@ void debug_print_in_use() {
 }
 
 // Scratch for map-sector images and the erase-with-copy path. A 4KB stack
-// local would overflow the ~2KB core stacks; access is single-context (see
+// local would take a whole 4 KB core stack; access is single-context (see
 // the header comment), so one static buffer is safe.
 static uint8_t sector_scratch[FLASH_SECTOR_SIZE];
 
@@ -759,8 +759,8 @@ void flash_write_sector(uint16_t sector, uint8_t offset, const void *buffer, uin
 void flash_erase_with_copy_sector(uint16_t sector, uint8_t preserve_bitmap)
 {
 //  printf("[FS] ERASE with COPY: %d\n", sector);
-    // sector_scratch, not a stack local: 4KB would overflow the ~2KB core
-    // stacks (this path triggers on a well-filled volume)
+    // sector_scratch, not a stack local: 4 KB is a whole core stack
+    // (this path triggers on a well-filled volume)
     // One shutdown-protected operation on core 1: the reset escape hatch
     // waits until the preserved pages are back (flash_fs_quiesce_core1)
     const bool c1 = get_core_num() == 1;

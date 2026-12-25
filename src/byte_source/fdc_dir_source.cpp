@@ -1316,7 +1316,7 @@ inline int cpm_id_blocks(const std::uint8_t* img, const CpmId& id,
 void FDCDirSource::commitCpm() {
     // Identities touched by this directory rewrite (from both images); a
     // format wipe touches every entry, so size for the full directory -
-    // and keep it off the ~2 KB core stack
+    // and keep it off the 4 KB core stack
     constexpr int kMaxAffected = 2 * kCpmMaxEnts;
     CpmId* affected = new (std::nothrow) CpmId[kMaxAffected];
     if (!affected) {
