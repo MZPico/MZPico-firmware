@@ -195,6 +195,20 @@ private:
     OpenFile      cur_{};
     OpenFile      aux_{};                // commit-time copy source
 
+    // Directory-scan scratch of the model build and of the commit's name
+    // search (buildBasic, buildCpm, uniqueFatName - never one inside
+    // another). A member, not a local: a FILINFO is ~290 bytes with LFN
+    // and these run deep under the bus handlers on a 4 KB core stack. And
+    // not a static shared by all mounts: the reset escape hatch commits on
+    // core 0 while core 1 may still be scanning for ANOTHER drive's mount
+    // (core 1 only parks at flash operations) - one DIR for both would let
+    // the name search miss a taken name and FA_CREATE_ALWAYS truncate it.
+    struct DirScan {
+        DIR     dir;
+        FILINFO fno;
+    };
+    DirScan       scan_{};
+
     // Commit-time slot-move tracking (BASIC only); heap-side, the core
     // stacks are 4 KB and 64 strings do not belong there
     std::string*  bas_moved_ = nullptr;

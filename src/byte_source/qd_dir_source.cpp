@@ -116,8 +116,10 @@ namespace {
 // (mount, count-block rescan, save) on a 4 KB core stack - build_index()
 // alone had a 1080-byte frame with two of each and a FIL. One scan at a
 // time: build_index() and finalizeSave() never call each other, and both
-// run in the one storage context (core 1; the reset escape hatch's flush
-// on core 0 never gets here - QDDevice::flush only flushes the cache).
+// run on core 1 only (mount, SIO events): the reset escape hatch's flush on
+// core 0 never gets here - QDDevice::flush only flushes the cache, and a
+// QDDirSource has no flush of its own. (The FDC folder source commits from
+// flush() and therefore keeps its scratch per object.)
 namespace {
 struct DirScan {
     DIR     dir;

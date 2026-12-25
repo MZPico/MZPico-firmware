@@ -89,20 +89,6 @@ bool next_dir_entry(DIR* dir, FILINFO* fno, int& scanned) {
     return f_readdir(dir, fno) == FR_OK && fno->fname[0] != 0;
 }
 
-// The one directory-scan scratch of this file. Static, not a local: a
-// FILINFO is ~280 bytes with LFN and a DIR ~50, and the scans run deep
-// under the bus handlers (mount, commit) on a 4 KB core stack. One scan at
-// a time: its users (detectFs, buildBasic, buildCpm, uniqueFatName) never
-// call each other while a scan is open, and all of them run in the one
-// storage context (core 1; the reset escape hatch's flush on core 0 only
-// once core 1 is parked or about to be rebooted - it shares every member
-// of the mounted object just the same).
-struct DirScan {
-    DIR     dir;
-    FILINFO fno;
-};
-DirScan g_scan;
-
 // Free bytes on the volume backing a mounted directory; UINT32_MAX when it
 // cannot be determined (no capping then)
 std::uint32_t backing_free_bytes(const std::string& dir) {
@@ -188,8 +174,10 @@ const char* FDCDirSource::fullPath(const std::string& filename) {
 FDCDirSource::Fs FDCDirSource::detectFs(const std::string& path) {
     std::string d(path);
     while (!d.empty() && d.back() == '/') d.pop_back();
-    DIR& dir = g_scan.dir;
-    FILINFO& fno = g_scan.fno;
+    // Locals: this runs once per mount, before the source exists, on a
+    // shallow path (not under the model build or a commit)
+    DIR dir{};
+    FILINFO fno{};
     bool mzf = false;
     if (f_opendir(&dir, d.c_str()) == FR_OK) {
         int scanned = 0;
@@ -216,8 +204,8 @@ void FDCDirSource::buildBasic() {
     std::uint16_t next_block = kBasFarea;
     std::uint8_t  slot = 1;
 
-    DIR& dir = g_scan.dir;
-    FILINFO& fno = g_scan.fno;
+    DIR& dir = scan_.dir;
+    FILINFO& fno = scan_.fno;
     if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
         int scanned = 0;
         while (next_dir_entry(&dir, &fno, scanned)) {
@@ -316,8 +304,8 @@ void FDCDirSource::buildCpm() {
     std::uint8_t  ent = 0;          // next free directory slot
     cpm_file_count_ = 0;
 
-    DIR& dir = g_scan.dir;
-    FILINFO& fno = g_scan.fno;
+    DIR& dir = scan_.dir;
+    FILINFO& fno = scan_.fno;
     if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
         int scanned = 0;
         while (next_dir_entry(&dir, &fno, scanned)) {
@@ -1043,12 +1031,12 @@ void FDCDirSource::commit() {
 // A FAT container name that does not collide (case-insensitively) with any
 // existing directory entry: "base.ext", then "base~k.ext"
 std::string FDCDirSource::uniqueFatName(const std::string& base, const std::string& ext) {
-    // Built by appending, with the scan scratch static: this runs at the
+    // Built by appending, with the scan scratch a member: this runs at the
     // bottom of the commit path (was a 736-byte frame)
     std::string cand;
     cand.reserve(base.size() + ext.size() + 4);
-    DIR& dir = g_scan.dir;
-    FILINFO& fno = g_scan.fno;
+    DIR& dir = scan_.dir;
+    FILINFO& fno = scan_.fno;
     for (int round = 0; round < 100; ++round) {
         cand = base;
         if (round > 0) {
