@@ -52,6 +52,10 @@ public:
     // Contents persist, like real RAM (mode=cow: the pool survives every
     // Z80 reset); the position returns to 0
     void softReset() override;
+    // Heap this disk holds (the Settings RAM disks page: what a new
+    // configuration can have): the disk in RAM, or about a file source.
+    // The cow pool is counted with the card's cow disk.
+    uint32_t heapHeld() const { return data ? size + 8 : bs ? 1024 : 0; }
 
 private:
     uint8_t* data;

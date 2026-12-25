@@ -85,6 +85,8 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider,
 | `Devices` | one link row per device: name, on/off, base port (issue #31) | Devices (a `K_FORM` page) |
 | `dev=<section>` | one device: its switch, its base port, a link to `=<section>` | Devices → a device |
 | `net` | `[cloud] net_relay`, `net_port` (Pico W) | WiFi → `A` |
+| `RAMdisks` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
+| `rdadv=<section>` | the `mode=cow` details: pool, learning, a link to `=<section>` | RAM disks → Advanced... |
 
 Hand-written on the Z80, on purpose: the WiFi scan and connect dialog, the
 Clock page and its dialogs, the Config actions and restart, and on the
@@ -128,6 +130,49 @@ setup.c) and comes back to the row it left. `Devices` → `dev=<section>` →
 
 The WiFi page's `A` opens the form `net` with `form_open` — the same few
 lines any hand-written page needs to show a form of its own.
+
+## RAM disks and the fit estimate (issue #30)
+
+The first page in a file of its own: `src/setup_page_ramdisks.cpp`, called
+from `form::build()` / `form::plan()` (two small dispatchers, so the page is
+not under the frames of the built-in pages - core 1 has ~2 KB of stack and
+this page calls FatFS). No Z80 change.
+
+- **One row, several keys.** A disk is read into its section's keys, a
+  change edits a copy, and the difference is written: `Plan::more` carries
+  the keys after the first, `cmdForm` writes them in order (one ini rewrite
+  each; a failure in between leaves the earlier ones written). "Storage"
+  is a row without a key of its own: RAM = no `image`, a file = `image`,
+  image+RAM = `mode=cow` and a `flash:/` image.
+- **Rows have no unique key** (both disks have `size`): the page sets
+  `Plan::row` itself instead of `find_page`/`find_key`.
+- **What the card is asked** goes through three functions
+  (`rd_ram_free`, `rd_stat`, `rd_vol_free_kb`;
+  `setup_page_ramdisks_env.cpp`, FatFS and the heap), so the tests bring a
+  card of their own.
+- **RAM: measured, not modelled.** `rd_ram_free()` = the free heap now
+  (`heap_diag_free`) + what the running RAM disks hold (`heapHeld()` of
+  `RamDisk`/`PicoRD`, `CowStore::ramBytes()`) + the ini text the caller
+  holds. Everything else took its share at this boot and takes it again.
+  A disk needs: in RAM its size; a file ~1 KB (file object + 128-byte
+  cache); cow `pool x 1030 + size/256 + size/1024 + 1 KB`
+  (`CowStore::ramBytes`). Both disks that are on must fit together, so the
+  verdict does not depend on the order of the sections. Within
+  `RAM_MARGIN` (8 KB, as the ini check) of the limit it is "maybe"; beyond
+  it "no" and the change is refused - a disk that takes the last RAM makes
+  boot skip whatever allocates next, `[pico_mgr]` (the menu) included: in
+  the default ini it comes after `[pico_rd]`.
+- **Limits of the measurement**: it is this boot's - other devices changed
+  since (not restarted yet), a device that was itself skipped for RAM at
+  this boot, or heap held for a moment (a cloud transfer) shift it. The
+  ini check's model (issue #32, `ini_check.cpp`: heap from the linker
+  symbols minus every device's cost, in the file's order) predicts from the
+  ini alone; once both are merged `judge()` can take its RAM verdict from
+  an `INICHK_RAM` record for the section (will -> no, may -> maybe)
+  instead of `rd_ram_free()`.
+- **Disk**: the image's missing bytes against `f_getfree` of its volume
+  (16 KB margin). FatFS keeps the free count after the first call; on a
+  large FAT32 card without FSInfo that first call scans the FAT.
 
 ## Adding a page (issues #27–#31)
 

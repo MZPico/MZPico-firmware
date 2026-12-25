@@ -22,13 +22,18 @@ Persia needs `pico_rd`, its MZ-1R18 build needs `ramdisk` (Deluxe only).
 1. If the program comes with a RAM-disk image, copy it onto the card's
    internal flash over USB (the `MZ800PICO` drive, MZ-800 off) — for example
    `POP800RD.IMG`. Without one, skip this: the card creates a blank image.
-2. On the MZ-800, open **Settings → Options**, pick `pico_rd` (or add a
-   `ramdisk` section on a Deluxe board) and set:
-   - `image` → `flash:/POP800RD.IMG` (it must be on `flash:/`);
-   - `mode` → `cow`;
-   - `size` → the disk's size, for example `512K` (with a prepared image
-     you can leave it out: the image's size is used).
+2. On the MZ-800, open **[Settings → RAM disks](settings.md#ram-disks)**
+   and, under the MZPico RAM disk (or the paged RAM disk on a Deluxe
+   board):
+   - **Storage** → `image+RAM (cow)` (`mode=cow`);
+   - **Image** → pick `POP800RD.IMG` on `flash:/` (it must be on `flash:/`);
+     the size becomes the image's. Without a prepared image keep the image
+     the page filled in and set **Size**, for example 512K;
+   - check that **Fits?** says yes: the pool (72 KB by default) and the
+     disk's tables must fit in RAM, a new image on `flash:/`.
 3. **Config → Restart the card.**
+
+The pool size and learning are under **Advanced...** on that page.
 
 Or in `mzpico.ini`:
 

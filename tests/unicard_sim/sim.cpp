@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <sys/stat.h>
 
+namespace rdpage { extern uint32_t rd_sim_ram_free; }   // setup_page_ramdisks_env.cpp: the heap the RAM disks page sees
+
 FDCDevice* fdc = nullptr; QDDevice* qd = nullptr;
 DEV_ENTRY devices[MAX_DEVICES]; uint8_t device_count = 0;
 std::vector<std::pair<std::string, SectionConfig>> picoConfig;
@@ -363,7 +365,7 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
       auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
       auto pg = rows("", 10);
-      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Clock/5 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
+      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 RAMdisks/6 Clock/5 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
       writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[fdc]\r\nimage_disk1 = sd:/a.dsk ; note\r\nFS_DISK1=cpm\r\nmy_key=7\r\n[qd]\r\nenabled=false\r\n[pico_mgr]\r\n[foo2]\r\nx=1\r\n");
       auto il = rows("ini");
       CHECK(il.size() == 7 && il[0][0] == form::VERSION && (il[0][1] & form::PF_LIST) && il[0][2] == 6 && str(il[0], 4) == "Sections of mzpico.ini:", "FORM ini: header, 5 sections + add (%zu)", il.size());
@@ -554,6 +556,77 @@ int main() {
       writefile(root + "/mzpico.ini", "[sramdisk]\r\n[fdc]\r\n[qd]\r\n[pico_rd]\r\n");
       auto aux = [&](const char* page, uint8_t row) { cmd(uc::cmdX_FORM); wr(2); wr(row); wstr(page); wstr(""); wstr(""); wstr(""); uint8_t s4[4]; st4(s4); if (s4[0] & 0x80) return -1; std::vector<uint8_t> f(194); for (auto& b : f) b = rd(); return f[0] == form::W_FILE ? (int)f[3] : -2; };
       CHECK(aux("=sramdisk", 0) == A_MZF && aux("=fdc", 3) == A_DSK_DIR && aux("=qd", 0) == A_MZQ_DIR && aux("=pico_rd", 0) == A_ANY && aux("=fdc", 4) == -2, "FIELD aux: accept classes (%d %d %d %d)", aux("=sramdisk", 0), aux("=fdc", 3), aux("=qd", 0), aux("=pico_rd", 0));
+      cmd(uc::cmdCLOSE);
+    }
+
+    // --- 12j. FORM: the RAM disks page (setup_page_ramdisks.hpp, issue #30). The rules
+    // per board class: forms_ramdisks.cpp; here the writes of several keys through
+    // SET, and the page's view of the card's files (f_stat, f_getfree: 2000 KB free)
+    {
+      auto form = [&](uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
+        cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
+      };
+      auto rows = [&](const char* page) {
+        std::vector<std::string> recs;
+        form(1, 0, page);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(33); for (int i = 0; i < 33; i++) r[i] = rd();
+          recs.push_back(std::string((const char*)r.data() + 4));
+        }
+        return recs;
+      };
+      auto out = [&](int n) { std::vector<uint8_t> r(n); uint8_t s[4]; st4(s); if (s[0] & 0x80) { r.clear(); return r; } for (int i = 0; i < n; i++) r[i] = rd(); return r; };
+      auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
+      auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+      rdpage::rd_sim_ram_free = 150 * 1024;
+      writefile(fl + "/pico_rd.img", std::string(65536, '\0'));
+      writefile(fl + "/POP800RD.IMG", std::string(524288, '\0'));
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=65536\r\n[pico_mgr]\r\n");
+      auto pg = rows("RAMdisks");
+      CHECK(pg.size() == 8 && pg[0] == "RAM disks (after a restart)" && pg[1] == "MZPico RAM disk    on" && pg[2] == "  Size      64K" && pg[3] == "  Storage   a file"
+            && pg[4] == "  Image     flash:/pico_rd.i" && pg[5] == "  Read only no" && pg[6] == "  Fits?     yes" && pg[7] == "Paged RAM disk     (Deluxe)", "FORM RAMdisks rows (%zu)", pg.size());
+      form(2, 5, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_INFO && str(f, 8) == "pico_rd" && str(f, 136) == "RAM: needs 1K, has 150K" && str(f, 165) == "flash:/ the image is there", "FORM field: the fit row ('%s')", f.size() ? str(f, 136).c_str() : ""); }
+      form(2, 3, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_FILE && f[3] == 0 && str(f, 40) == "image" && str(f, 72) == "flash:/pico_rd.img", "FORM field: the image row, any file"); }
+      // the picker's answer: an image that is there brings its size - two keys in one SET
+      form(3, form::ACT_SET, "RAMdisks", "pico_rd", "image", "flash:/POP800RD.IMG");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 3 && str(r, 2) == "Saved: size is the image's"
+            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nimage=flash:/POP800RD.IMG\r\nsize=512K\r\n[pico_mgr]\r\n", "FORM RAMdisks: image + size ('%s')", slurp().c_str()); }
+      // a file -> image+RAM: mode=cow; the Advanced link appears
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: restart on Config" && slurp().find("size=512K\r\nmode=cow\r\n[pico_mgr]") != std::string::npos, "FORM RAMdisks: to cow ('%s')", slurp().c_str()); }
+      { auto l = rows("RAMdisks"); CHECK(l.size() == 9 && l[3] == "  Storage   image+RAM (cow)" && l[7] == "  Advanced...", "FORM RAMdisks: the cow rows (%zu)", l.size()); }
+      form(2, 6, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_LINK && str(f, 40) == "rdadv=pico_rd", "FORM field: the Advanced link"); }
+      { auto a = rows("rdadv=pico_rd"); CHECK(a.size() == 7 && a[0] == "[pico_rd] image+RAM (cow)" && a[1] == "Pool, KB       72" && a[5] == "Fits in RAM?   yes", "FORM rdadv rows (%zu)", a.size()); }
+      form(3, form::ACT_SET, "rdadv=pico_rd", "pico_rd", "cow_pool", "100"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && slurp().find("cow_pool=100\r\n") != std::string::npos, "FORM rdadv: the pool"); }
+      form(3, form::ACT_SET, "rdadv=pico_rd", "pico_rd", "cow_pool", "250"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needs 255K of RAM, has 150K" && slurp().find("cow_pool=100\r\n") != std::string::npos, "FORM rdadv: a pool the RAM cannot hold ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+      form(3, form::ACT_NEXT, "rdadv=pico_rd", "pico_rd", "learn"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("learn=true\r\n") != std::string::npos, "FORM rdadv: learn"); }
+      // image+RAM -> RAM: image, mode and the size only flash could hold - three keys
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: 64K is what RAM holds"
+            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nsize=64K\r\ncow_pool=100\r\nlearn=true\r\n[pico_mgr]\r\n", "FORM RAMdisks: to RAM ('%s')", slurp().c_str()); }
+      // RAM -> a file: the default image, which is there
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("image=flash:/pico_rd.img\r\n") != std::string::npos, "FORM RAMdisks: to a file"); }
+      // sizes: 1M is 960K more than the 64K file, the stub's volume has 2000K
+      form(3, form::ACT_SET, "RAMdisks", "pico_rd", "size", "1M"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("size=1M\r\n") != std::string::npos, "FORM RAMdisks: 1M"); }
+      form(2, 5, "RAMdisks"); { auto f = out(194); CHECK(f.size() && str(f, 165) == "flash:/ needs 960K, has 1.9M", "FORM field: the volume line ('%s')", f.size() ? str(f, 165).c_str() : ""); }
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "size"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("size=64K\r\n") != std::string::npos, "FORM RAMdisks: the round of sizes"); }
+      // off and on; a disk that is not in the file comes with the default ini's keys
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && slurp().find("enabled=false\r\n") != std::string::npos, "FORM RAMdisks: off"); }
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("enabled") == std::string::npos, "FORM RAMdisks: on, the key goes"); }
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_mgr]\r\n");
+      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp() == "[sramdisk]\r\n[pico_mgr]\r\n[pico_rd]\r\nenabled=true\r\nimage=flash:/pico_rd.img\r\n", "FORM RAMdisks: added ('%s')", slurp().c_str()); }
+      // refusals write nothing
+      { rdpage::rd_sim_ram_free = 40 * 1024;
+        const std::string before = slurp();
+        form(3, form::ACT_DEFAULT, "RAMdisks", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needs 64K of RAM, has 40K" && slurp() == before, "FORM RAMdisks: RAM that is not there ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+        form(3, form::ACT_SET, "RAMdisks", "pico_rd", "image", "cloud:/x.img"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && slurp() == before, "FORM RAMdisks: no such volume ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+        form(3, form::ACT_NEXT, "RAMdisks", "ramdisk", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM && slurp() == before, "FORM RAMdisks: no paged disk on Frugal"); }
+        form(3, form::ACT_NEXT, "RAMdisks", "fdc", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM RAMdisks: another device's section"); } }
+      form(1, 0, "rdadv=fdc"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM rdadv= of another device"); }
+      rdpage::rd_sim_ram_free = 0;
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
       cmd(uc::cmdCLOSE);
     }
 

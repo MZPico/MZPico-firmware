@@ -46,6 +46,10 @@ public:
     // skipped entirely. NB: the frugal bus-validation instruments
     // (rdtest/rdrtest/rdstress) target these ports; a frugal bus
     // campaign needs a diagnostic build with this returning true.
+    // Heap this disk holds (the Settings RAM disks page: what a new
+    // configuration can have): the disk in RAM, or about a file source.
+    // The cow pool is counted with the card's cow disk.
+    uint32_t heapHeld() const { return data ? size + 8 : bs ? 1024 : 0; }
     bool supportedOnBoard() const override {
         #ifdef BOARD_DELUXE
         return true;

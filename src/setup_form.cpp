@@ -6,6 +6,7 @@
 #include "ini_catalog.hpp"
 #include "setup_picker.hpp"
 #include "dev_ports.hpp"
+#include "setup_page_ramdisks.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -471,6 +472,14 @@ static void ports_text(const DevPorts& p, char* o, size_t n) {
     }
 }
 
+// The switch-on rule for the pages in files of their own (setup_page_*.cpp)
+bool dev_on_clash(const char* ini, const char* sec, char* msg) {
+    Clash k;
+    if (!clash(ini, sec, nullptr, k)) return false;
+    clash_text(k, false, msg);
+    return true;
+}
+
 static const char* board_needed(const Dev&) { return "Needs the Deluxe board"; }   // the only filter a device has
 
 static void port_value(const DevPorts& p, char* o, size_t n) {
@@ -753,7 +762,10 @@ bool needs_card(const char* page) {
     return !strcmp(page, "card");
 }
 
-bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
+// The pages in files of their own are called from the small build() and
+// plan() below, not from under the frames of these two: core 1 has ~2 KB
+// of stack, and such a page may call FatFS (setup_page_ramdisks.cpp)
+__attribute__((noinline)) static bool build_here(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     memset(&h, 0, sizeof(h));
     if (page[0] == '=' && page[1]) return build_section(c, page + 1, h, sink, user);
     if (!strcmp(page, "ini")) { build_ini(c, true, h, sink, user); return true; }
@@ -778,6 +790,7 @@ unsigned pages(uint8_t* out, unsigned max) {
         { K_CARD, "Card", 0 },
         { K_WIFI, "WiFi", 2 },
         { K_SOUND, "Sound", 1 },
+        { K_FORM, rdpage::PAGE, 0 },    // the RAM disks, in plain words (setup_page_ramdisks.cpp)
         { K_CLOCK, "Clock", 0 },
         { K_CONFIG, "Config", 0 },      // holds "Restart the card"
         { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports
@@ -905,7 +918,7 @@ static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char*
     return true;
 }
 
-bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
+__attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
     if (!strcmp(page, "types")) return act == ACT_SET && plan_type(c, key, p);
     if (!strncmp(page, DEV_PAGE, 4) && page[4]) return plan_device(c, page, act, key, value, p);
 #ifdef USE_PICO_W
@@ -974,6 +987,16 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
     p.find_page = page;
     p.find_key = key;
     return true;
+}
+
+bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
+    if (rdpage::is_page(page)) { memset(&h, 0, sizeof(h)); return rdpage::build(c, page, h, sink, user); }
+    return build_here(c, page, h, sink, user);
+}
+
+bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {
+    if (rdpage::is_page(page)) return rdpage::plan(c, page, act, sec, key, value, p);
+    return plan_here(c, page, act, sec, key, value, p);
 }
 
 // -------------------- records --------------------

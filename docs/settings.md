@@ -11,6 +11,7 @@ the [boot menu](boot-menu.md).
 |------------|-------|
 | Connect to WiFi | [WiFi](#wifi) → `CR` |
 | Set the volume or stereo position | [Sound](#sound) |
+| Set up a RAM disk: size, kept in RAM or in a file, a large game disk | [RAM disks](#ram-disks) |
 | Set the date and time or the time zone | [Clock](#clock) |
 | Switch a device on or off, move it to other I/O ports | [Devices](#devices) |
 | Put a disk image into a drive, change any other setting | [Options](#options) |
@@ -29,6 +30,7 @@ need:
 | [Card](#card) | every board |
 | [WiFi](#wifi) | Pico W boards |
 | [Sound](#sound) | Deluxe boards |
+| [RAM disks](#ram-disks) (`RAMdisks`) | every board |
 | [Clock](#clock) | every board |
 | [Config](#config) | every board |
 | [Devices](#devices) | every board |
@@ -172,6 +174,61 @@ If the screen freezes after *Restart the card*, press RESET: the card is up
 by then.
 
 ![Settings: the Config page](../resources/screenshots/settings-config.png)
+
+## RAM disks
+
+The card's two RAM disks in plain words: the **MZPico RAM disk** (`pico_rd`,
+every board; BASIC and the PicoRD builds of programs use it) and the **paged
+RAM disk** (`ramdisk`, MZ-1R18 style, Deluxe boards). In the page list it is
+`RAMdisks`.
+
+```
+RAM disks (after a restart)
+MZPico RAM disk    on
+  Size      64K
+  Storage   a file
+  Image     flash:/pico_rd.i
+  Read only no
+  Fits?     yes
+Paged RAM disk     off
+```
+
+`CR` enters the page; `CR` on a row changes it, `DEL` puts it back to the
+default. Everything here applies after **Config → Restart the card**.
+
+| Row | What it does |
+|-----|--------------|
+| **MZPico RAM disk** / **Paged RAM disk** | Switches the disk on or off. A disk that is not in `mzpico.ini` yet is added: the MZPico RAM disk as a 64K file on `flash:/` (as the default configuration has it), the paged disk as 64K in RAM — or in a file when RAM is short. A disk that is off keeps its rows (dimmed), so you can set it up before switching it on |
+| **Size** | `CR` steps through 64K, 128K, 256K, 512K, 1M — a disk in RAM has 64K and 128K only, and sizes that cannot fit are skipped. The paged disk works in 64K pages: 64K is the classic MZ-1R18, software that switches pages needs 128K or more |
+| **Storage** | Where the content lives: **RAM** (fast, empty after power-off), **a file** (kept; slower), or **image+RAM (cow)** — an image in the internal flash read at full speed, with the changes kept in RAM: the way to a large, fast disk ([COW RAM disk](ramdisk-cow.md)). `CR` takes the next one and fills in what it needs (the image `flash:/pico_rd.img` or `flash:/ramdisk.img`, a size), so nothing has to be typed |
+| **Image** | The file behind the disk: `CR` opens the [file picker](#the-file-picker) (`F2` types the name of a file that does not exist yet; the card creates it). Picking an image that exists sets the size to the image's. `DEL` = no image: the disk goes back to RAM. For image+RAM the file must be on `flash:/` |
+| **Read only** | Write protect: the MZ-800 cannot change the disk |
+| **Fits?** | Whether the card can hold this at the next start: **yes**, **maybe not**, or **no** with the reason. The two lines under the list give the numbers: `RAM: needs 74K, has 168K` and `flash:/ needs 448K, has 1.0M` |
+| **Advanced...** | *(image+RAM only)* The pool size in KB (RAM for changed blocks), learning (`auto`, `true`, `false`, `frozen`), "Learned after" and "Stop after" (starts), and **All its settings...** for the fine tuning, as on Options |
+
+**Fits?** matters because a device whose buffers do not fit in the Pico's
+RAM is **skipped** when the card starts — and a disk that only just fits can
+take the RAM a later device needs. So:
+
+- A change that surely does not fit is **refused**, with the numbers
+  ("Needs 128K of RAM, has 100K", "flash:/ needs 960K, has 600K").
+- Near the limit (within 8 KB of RAM, 16 KB of disk space) the change is
+  saved and you are told: "Saved, but it may not fit".
+- "RAM … has" is measured now: the free memory plus what the RAM disks hold
+  at the moment. It is right as long as the rest of the configuration stays
+  as it is — after switching other devices on, or mounting folders as
+  floppies, restart and look again.
+- On a Pico W a disk in RAM also leaves less room for programs started from
+  `cloud:/`. A file or image+RAM costs far less RAM than its size.
+- Only one disk can use image+RAM, and a new 1M image nearly fills the
+  1.1 MB of a 2 MB Pico's `flash:/`.
+
+Creating a large image file takes the card a while at the next start (once);
+an image+RAM image is created at once.
+
+The page shows the first `[pico_rd]` and the first `[ramdisk]` section; more
+of them, the I/O ports and every other key are on [Devices](#devices) and
+[Options](#options). Those two pages do not check the fit.
 
 ## Devices
 

@@ -119,12 +119,16 @@ MZPico's own RAM disk. It works on **every board**, and the bundled BASIC
 (`@basic`, with Quick Disk and PicoRD support) has a driver for it, so it is
 ready to use from BASIC. The PicoRD build of Prince of Persia uses it.
 
-- By default it is backed by the file `flash:/pico_rd.img`: it keeps its
-  content when switched off and costs almost no RAM.
-- With an empty `image`, it lives in the Pico's RAM and is empty after
-  power-up.
-- `mode` = `cow` gives a large, fast disk from an image in the internal
-  flash — see [COW RAM disk](ramdisk-cow.md).
+Set it up in **[Settings → RAM disks](settings.md#ram-disks)**: size, where
+the content is kept, write protect — the page also says whether the choice
+fits the card's memory.
+
+- By default it is kept in the file `flash:/pico_rd.img` (**Storage: a
+  file**): it keeps its content when switched off and costs almost no RAM.
+- **Storage: RAM** (an empty `image`): it lives in the Pico's RAM and is
+  empty after power-up.
+- **Storage: image+RAM** (`mode` = `cow`) gives a large, fast disk from an
+  image in the internal flash — see [COW RAM disk](ramdisk-cow.md).
 
 Programmers: its port interface is described in
 [design/picord-ports.md](design/picord-ports.md).
@@ -132,13 +136,15 @@ Programmers: its port interface is described in
 ## Paged RAM disk
 
 *(Deluxe board)* An MZ-1R18-style RAM disk with 64 KB pages, as MZ-1R18
-software expects. Add it with **Settings → Options → Add a section… →
-ramdisk**.
+software expects. Switch it on in **[Settings → RAM disks](settings.md#ram-disks)**
+(`CR` on *Paged RAM disk*).
 
-- Set `size` to `131072` or more for software that switches pages — with
-  one page (the default 65536) every page select lands on page 0.
-- Backed by RAM (lost at power-off), or by a file through `image`.
-- `mode` = `cow` gives a large, fast disk from a flash image — see
+- Set **Size** to 128K or more (`size` = `131072`) for software that
+  switches pages — with one page (the default 64K) every page select lands
+  on page 0. The page says whether the size fits in RAM; in a file or as
+  image+RAM it costs little RAM.
+- **Storage**: RAM (lost at power-off), or a file (`image`).
+- **Storage: image+RAM** (`mode` = `cow`) gives a large, fast disk from a flash image — see
   [COW RAM disk](ramdisk-cow.md). The MZ-1R18 build of Prince of Persia
   runs this way (its PicoRD build uses the PicoRD disk, on any board).
 - The card has one COW disk: if both `ramdisk` and `pico_rd` use
