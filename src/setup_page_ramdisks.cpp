@@ -6,6 +6,7 @@
 // size, "image+RAM" = mode=cow and a flash:/ image) is one step for the
 // user, and the fit check sees the configuration the change would leave.
 #include "setup_page_ramdisks.hpp"
+#include "setup_form_int.hpp"
 #include "ini_catalog.hpp"
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,10 +21,13 @@ namespace rdpage {
 
 using form::Field;
 using form::Plan;
+using form::PAGE_W;
+using form::put;
+using form::two_col;
+using form::refuse;
 
 const char PAGE[] = "RAMdisks";
 static const char ADV[] = "rdadv=";           // + the section: the cow details
-static constexpr unsigned PAGE_W = 28;
 static constexpr unsigned COL = 12;           // "  Read only " - the value column of a disk's rows
 static constexpr uint32_t K64 = 65536;
 static constexpr uint32_t COW_POOL_KB = 72;   // cow_disk.cpp COW_DEFAULT_POOL_KB
@@ -179,20 +183,6 @@ NOINLINE static void judge(const Disk& d, const Disk& o, uint32_t ram, Verdict& 
 
 // -------------------- texts --------------------
 
-static void put(char* d, const char* s, size_t n) {   // d holds n + 1
-    strncpy(d, s, n);
-    d[n] = 0;
-}
-
-// "name" padded to w (cut to w - 1), then t: as setup_form.cpp lays out a row
-static void two_col(char* o, const char* a, unsigned w, const char* t) {
-    unsigned i = 0;
-    while (*a && i + 1 < w) o[i++] = *a++;
-    while (i < w) o[i++] = ' ';
-    strncpy(o + w, t, PAGE_W - w);
-    o[PAGE_W] = 0;
-}
-
 // A disk's size: "64K", "1M", "100000" - also what goes into the ini
 static std::string size_text(uint32_t bytes) {
     char t[16];
@@ -304,11 +294,8 @@ static unsigned rows_of(const Disk& d, RowKind* out) {
     return n;
 }
 
-static Field g_row;       // the row being composed (one context: core 1)
-
 NOINLINE static void emit(const Disk& d, const Disk& o, uint32_t ram, RowKind kind, form::Sink sink, void* user) {
-    Field& f = g_row;
-    memset(&f, 0, sizeof(f));
+    Field& f = form::blank(0);
     put(f.sec, d.sec.c_str(), 31);
     const bool on = d.on();
     const uint8_t dim = on ? 0 : form::F_DIM;
@@ -440,7 +427,7 @@ NOINLINE static bool build_adv(const form::Ctx& c, const char* sec, form::Header
     h.flags = form::PF_LIST;
     snprintf(h.title, sizeof(h.title), "[%.9s] image+RAM (cow)", d[i].sec.c_str());
     if (!sink) return true;
-    Field& f = g_row;
+    Field& f = form::blank(0);
     for (const auto& r : ADV_ROWS) {
         const IniKey* k = cat_key(d[i].type, r.key);
         if (!k) continue;
@@ -538,11 +525,6 @@ NOINLINE static void diff(const Disk& d, const Disk& n, std::vector<Change>& out
     static const char* const keys[] = { "enabled", "image", "mode", "size", "read_only" };
     for (const char* k : keys)
         if (strcmp(d.get(k), n.get(k))) out.push_back({k, n.get(k)});
-}
-
-static void refuse(Plan& p, const char* msg) {
-    p.code = 1;
-    put(p.msg, msg, 28);
 }
 
 NOINLINE static bool plan_main(const form::Ctx& c, uint8_t act, const char* sec, const char* key, const char* value, Plan& p) {

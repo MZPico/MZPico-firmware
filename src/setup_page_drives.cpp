@@ -2,6 +2,7 @@
 // it works on the ini text, so the host harnesses run it unchanged; the
 // running devices are behind `live`.
 #include "setup_page_drives.hpp"
+#include "setup_form_int.hpp"
 #include "setup_picker.hpp"
 #include <stdio.h>
 #include <string.h>
@@ -14,7 +15,6 @@ using namespace form;
 
 const Live* live = nullptr;
 
-static constexpr unsigned PAGE_W = 28;        // the page panel, in characters
 static constexpr unsigned LABEL_W = 11;       // "Quick Disk" and a gap
 static constexpr unsigned NAME_W = 12;        // an 8.3 name
 static constexpr unsigned SUB_W = 14;         // "Write protect" and a gap
@@ -56,8 +56,7 @@ static void scan(const char* ini, std::vector<Sec>& out) {
             Sec& s = out[at];
             if (!strcasecmp(a.c_str(), "enabled")) {
                 // as iniparser_getboolean(..., true) reads it at boot
-                const char c0 = v.empty() ? 0 : v[0];
-                s.off = c0 == 'n' || c0 == 'N' || c0 == '0' || c0 == 'f' || c0 == 'F';
+                s.off = bool_of(v.c_str()) == 0;
             }
             size_t i = 0;
             for (; i < s.kv.size(); i++) if (!strcasecmp(s.kv[i].k.c_str(), a.c_str())) break;
@@ -69,11 +68,9 @@ static void scan(const char* ini, std::vector<Sec>& out) {
 }
 
 // iniparser_getboolean: only the first character counts
-static bool bool_of(const std::string* v, bool dflt) {
-    const char c = v && !v->empty() ? (*v)[0] : 0;
-    if (c == 'y' || c == 'Y' || c == '1' || c == 't' || c == 'T') return true;
-    if (c == 'n' || c == 'N' || c == '0' || c == 'f' || c == 'F') return false;
-    return dflt;
+static bool bool_or(const std::string* v, bool dflt) {
+    const int b = v ? bool_of(v->c_str()) : 2;
+    return b == 2 ? dflt : b == 1;
 }
 
 // -------------------- one drive --------------------
@@ -143,11 +140,11 @@ static void describe(const Sec& s, unsigned n, Drive& d) {
             d.fs_cfg = (c0 == 'b' || c0 == 'B') ? 1 : (c0 == 'c' || c0 == 'C') ? 2 : 0;
             d.fs_set = true;
         }
-        d.wp_all = bool_of(s.get("write_protected"), false);
+        d.wp_all = bool_or(s.get("write_protected"), false);
     }
     const std::string* w = s.get(d.k_wp);
     d.wp_set = w != nullptr;
-    d.wp = bool_of(w, d.wp_all);
+    d.wp = bool_or(w, d.wp_all);
     d.running = !s.off && live && live->state(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, d.st);
     if (d.running) {
         d.shown = d.st.mounted ? d.st.image : "";
@@ -166,19 +163,6 @@ static std::string name_of(const std::string& path, bool dir) {
     std::string n = (s == std::string::npos || s + 1 == p.size()) ? p : p.substr(s + 1);
     if (dir && !n.empty() && n.back() != '/') n += '/';
     return n;
-}
-
-static void put(char* d, const char* s, size_t n) {   // d holds n + 1
-    strncpy(d, s, n);
-    d[n] = 0;
-}
-
-static void two_col(char* o, const char* a, unsigned w, const char* t) {
-    unsigned i = 0;
-    while (*a && i + 1 < w) o[i++] = *a++;
-    while (i < w) o[i++] = ' ';
-    strncpy(o + w, t, PAGE_W - w);
-    o[PAGE_W] = 0;
 }
 
 // The whole path for the line under the list; a long one keeps its end
@@ -201,14 +185,6 @@ static bool note_line(const Drive& d, char* o) {      // o[29]
         return true;
     }
     return false;
-}
-
-static Field g_field;       // the row being composed (one context: core 1)
-
-static Field& blank(uint8_t widget) {
-    memset(&g_field, 0, sizeof(g_field));
-    g_field.widget = widget;
-    return g_field;
 }
 
 // -------------------- "Drives": a row per drive --------------------
@@ -346,11 +322,6 @@ bool is_page(const char* page) {
 bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     if (!strcmp(page, PAGE)) { build_drives(c, h, sink, user); return true; }
     return build_drive(c, page, h, sink, user);
-}
-
-static void refuse(Plan& p, const char* msg) {
-    p.code = 1;
-    put(p.msg, msg, 28);
 }
 
 // One image or folder in one drive: a folder in two drives would commit two

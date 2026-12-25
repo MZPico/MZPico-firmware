@@ -3,6 +3,7 @@
 // runs it unchanged. The texts and layouts are the ones the Z80 setup
 // program composed itself up to v0.7.0 - the pages must look the same.
 #include "setup_form.hpp"
+#include "setup_form_int.hpp"
 #include "ini_catalog.hpp"
 #include "setup_picker.hpp"
 #include "dev_ports.hpp"
@@ -18,7 +19,6 @@
 
 namespace form {
 
-static constexpr unsigned PAGE_W = 28;     // the page panel, in characters
 static constexpr unsigned L_ROWS = 14;     // rows of a list page
 static constexpr unsigned MAX_SECS = 24;   // sections a list shows
 static constexpr unsigned MAX_KEYS = 28;   // keys of one section
@@ -137,13 +137,13 @@ static void sections(const char* ini, std::vector<Sec>& out) {
 
 // -------------------- small text helpers --------------------
 
-static void put(char* d, const char* s, size_t n) {   // d holds n + 1
+void put(char* d, const char* s, size_t n) {   // d holds n + 1
     strncpy(d, s, n);
     d[n] = 0;
 }
 
 // "name" padded to w (cut to w - 1: a gap always separates it), then t
-static void two_col(char* o, const char* a, unsigned w, const char* t) {
+void two_col(char* o, const char* a, unsigned w, const char* t) {
     unsigned i = 0;
     while (*a && i + 1 < w) o[i++] = *a++;
     while (i < w) o[i++] = ' ';
@@ -151,9 +151,9 @@ static void two_col(char* o, const char* a, unsigned w, const char* t) {
     o[PAGE_W] = 0;
 }
 
-static Field g_field;     // the row being composed (one context: core 1)
+static Field g_field;     // the row being composed, of every page (one context: core 1)
 
-static Field& blank(uint8_t widget) {
+Field& blank(uint8_t widget) {
     memset(&g_field, 0, sizeof(g_field));
     g_field.widget = widget;
     return g_field;
@@ -193,7 +193,7 @@ static bool parse_num(const char* s, uint32_t& out) {
 }
 
 // iniparser_getboolean: only the first character counts; 2 = neither
-static int bool_of(const char* v) {
+int bool_of(const char* v) {
     const char c = v[0];
     if (c == 'y' || c == 'Y' || c == '1' || c == 't' || c == 'T') return 1;
     if (c == 'n' || c == 'N' || c == '0' || c == 'f' || c == 'F') return 0;
@@ -835,7 +835,7 @@ uint8_t find_row(const Ctx& c, const char* page, const char* key) {
     return (uint8_t)w.at;
 }
 
-static void refuse(Plan& p, const char* msg) {
+void refuse(Plan& p, const char* msg) {
     p.code = 1;
     put(p.msg, msg, 28);
 }

@@ -137,7 +137,7 @@ lines any hand-written page needs to show a form of its own.
 
 ## Drives: a page that changes running devices (issue #28)
 
-`src/setup_page_drives.{hpp,cpp}` — the first page in a file of its own
+`src/setup_page_drives.{hpp,cpp}` — a page in a file of its own
 (`form::build`, `form::plan` and the page table call into it with one line
 each) and the first whose SET does more than write the ini. The Z80 program
 did not change for it: link rows, a `W_FILE` row, a choice and a toggle.
@@ -185,7 +185,7 @@ what the page set and reverting what F3 mounted), `forms.cpp` (default ini
 per board class).
 ## RAM disks and the fit estimate (issue #30)
 
-The first page in a file of its own: `src/setup_page_ramdisks.cpp`, called
+A page in a file of its own: `src/setup_page_ramdisks.cpp`, called
 from `form::build()` / `form::plan()` (two small dispatchers, so the page is
 not under the frames of the built-in pages - core 1 has ~2 KB of stack and
 this page calls FatFS). No Z80 change.
@@ -286,12 +286,21 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
 1. Add it to `form::pages()` with kind `K_FORM` and its label (8
    characters; the label is also the page name) and, if it is not for every
    board, the board filter.
-2. Write a builder in `setup_form.cpp` and call it from `form::build()`. A
-   list page sets `PF_LIST` and a title; each row gets its text (use
-   `two_col`), widget, flags, section and key, the editor's start text and
-   the help lines.
-3. Handle its rows in `form::plan()` if they are not plain catalog keys of
-   one section (the `=<section>` code is the model).
+2. Write its builder in a file of its own (`src/setup_page_<name>.{hpp,cpp}`:
+   `is_page`, `build`, `plan`) and call it from the dispatchers
+   `form::build()` / `form::plan()` at the end of `setup_form.cpp` - not
+   from `build_here()` / `plan_here()`, whose frames (208 / 368 bytes) the
+   built-in pages need: core 1 has ~2 KB of stack, and a page that calls
+   FatFS or is followed by a mount must not start under them. A list page
+   sets `PF_LIST` and a title; each row gets its text (`two_col`), widget,
+   flags, section and key, the editor's start text and the help lines.
+   `setup_form_int.hpp` has the shared helpers (`put`, `two_col`, `blank` -
+   the one `Field` every page composes its rows in -, `refuse`, `bool_of`).
+   Keep big records (a `Plan`, a page's model of its section) static or on
+   the heap, and reset them in place: `x = X()` builds a second one on the
+   stack.
+3. Handle its rows in its `plan()`; several keys in one change go into
+   `Plan::more` (written in order after the first, one ini rewrite each).
 4. Add checks to `tests/unicard_sim/sim.cpp` (section 12h).
 
 The Z80 already shows such a page in the page list, draws it, and runs

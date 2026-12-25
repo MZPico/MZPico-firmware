@@ -2,6 +2,7 @@
 // this works on the ini text the caller read, so the host harness runs it
 // unchanged.
 #include "setup_page_menu.hpp"
+#include "setup_form_int.hpp"
 #include "setup_picker.hpp"
 #include <ctype.h>
 #include <stdio.h>
@@ -18,7 +19,6 @@ static const char K_ADD[] = "+";
 static const char K_POWER[] = "power";
 static const char RESERVED[] = "FQCMS";       // the menu program's own keys
 
-static constexpr unsigned PAGE_W = 28;        // the page panel, in characters
 static constexpr unsigned MAX_LISTED = MAX_ROWS - 2;   // entries the list holds (+ add, power-on)
 
 struct Item {
@@ -95,27 +95,6 @@ static const Item* on_key(const Menu& m, char k, const Item* but) {
 static bool reserved(char k) { return k && strchr(RESERVED, k) != nullptr; }
 
 // -------------------- text --------------------
-
-static Field g_field;     // the row being composed (one context: core 1)
-
-static Field& blank(uint8_t widget) {
-    memset(&g_field, 0, sizeof(g_field));
-    g_field.widget = widget;
-    return g_field;
-}
-
-static void put(char* d, const char* s, size_t n) {   // d holds n + 1
-    strncpy(d, s, n);
-    d[n] = 0;
-}
-
-static void two_col(char* o, const char* a, unsigned w, const char* t) {
-    unsigned i = 0;
-    while (*a && i + 1 < w) o[i++] = *a++;
-    while (i < w) o[i++] = ' ';
-    strncpy(o + w, t, PAGE_W - w);
-    o[PAGE_W] = 0;
-}
 
 // The end of a long text: "..ames/flappy.mzf"
 static std::string tail(const std::string& s, size_t w) {
@@ -297,11 +276,6 @@ bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
 }
 
 // -------------------- OP_SET --------------------
-
-static void refuse(Plan& p, const char* msg) {
-    p.code = 1;
-    put(p.msg, msg, 28);
-}
 
 static bool target_ok(const std::string& t, Plan& p) {
     if (t.empty()) { refuse(p, "An entry needs a target"); return false; }
