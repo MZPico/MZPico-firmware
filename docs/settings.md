@@ -171,9 +171,11 @@ The message under the list says what happened: `Saved. It is in the drive`,
   empty; pick an image, or free memory (a smaller RAM disk) and restart.
   `Saved, but it did not open`: the file is not there or cannot be opened.
 - **`Until reset. ini: …`** under the list: the drive holds something else
-  than the configuration says — a disk mounted with the explorer's `F3`, or
-  a configured disk that did not mount. Picking a disk here makes it
-  permanent.
+  than the configuration says — a disk mounted with the explorer's `F3`.
+  Picking a disk here makes it permanent.
+- **`Reset tries: …`**: the configured disk is not in the drive — it did
+  not mount (the file is missing, no memory for a folder) or was taken out
+  with the explorer's `F3`. A reset or restart tries it again.
 - **`Floppy drives: off`** / **`Quick Disk: off`**: the device is switched
   off or not in `mzpico.ini`. `CR` leads to its switch on the
   [Devices](#devices) page; a device switched on there starts with the next

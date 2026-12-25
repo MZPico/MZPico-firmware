@@ -148,8 +148,9 @@ did not change for it: link rows, a `W_FILE` row, a choice and a toggle.
   them (the per-board forms test) every drive is "not running" and a change
   is the usual "Saved: restart on Config".
 - **A row shows what is in the drive**, not what the ini says, when the
-  device runs; if the two differ (an explorer F3 mount, a configured disk
-  that did not mount) the help line says `Until reset. ini: <name>` and the
+  device runs; if the two differ the help line says `Until reset. ini:
+  <name>` (an explorer F3 mount) or `Reset tries: <name>` (the drive is
+  empty: the configured disk did not mount or was taken out) and the
   picker row's edit text is empty, so that any pick is sent (the Z80 skips a
   SET whose value equals the edit text).
 - **SET**: `drives::plan` decides (the key, the "one image or folder in one

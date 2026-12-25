@@ -193,6 +193,10 @@ static bool note_line(const Drive& d, char* o) {      // o[29]
     if (!d.running) { strcpy(o, "Not running: after a restart"); return true; }
     if (d.differs) {
         if (d.image.empty()) strcpy(o, "Until reset. ini: empty");
+        // the configured disk is not in the drive: it did not mount (no
+        // file, no RAM for a folder) or the explorer took it out - a reset
+        // does not end that state, it tries the disk again
+        else if (d.shown.empty()) snprintf(o, 29, "Reset tries: %.15s", name_of(d.image, false).c_str());
         else snprintf(o, 29, "Until reset. ini: %.10s", name_of(d.image, false).c_str());
         return true;
     }

@@ -936,7 +936,7 @@ int main() {
         auto r = set("drv=3fdc", form::ACT_SET, "fdc", "image_disk3", "sd:/big");
         CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, no RAM to mount it" && has("image_disk3=sd:/big\r\n") && fdcdev.mounted[2].empty() && fdcdev.cfg[2] == "sd:/big", "Drives: a folder that does not fit the RAM ('%s')", str(r, 2).c_str());
         auto l = rows("Drives"); auto f = field("Drives", 2);
-        CHECK(l.size() == 6 && str(l[3], 4) == "Floppy 3   empty" && str(f, 165) == "Until reset. ini: big", "Drives: the row shows the empty drive ('%s')", str(f, 165).c_str());
+        CHECK(l.size() == 6 && str(l[3], 4) == "Floppy 3   empty" && str(f, 165) == "Reset tries: big", "Drives: the row shows the empty drive ('%s')", str(f, 165).c_str());
         fdcdev.fail = "sd:/nofile.dsk";
         r = set("drv=3fdc", form::ACT_SET, "fdc", "image_disk3", "sd:/nofile.dsk");
         CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, but it did not open" && fdcdev.mounted[2].empty(), "Drives: an image that does not open ('%s')", str(r, 2).c_str());
@@ -960,7 +960,7 @@ int main() {
         qddev.fail = "sd:/games/b.dsk";
         r = set("drv=0qd", form::ACT_SET, "qd", "image", "sd:/games/b.dsk");
         CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved, but it did not open" && !qddev.hasDisk(), "Drives QD: a disk that does not open");
-        { auto l = rows("Drives"); auto f = field("Drives", 4); CHECK(l.size() == 6 && str(l[5], 4) == "Quick Disk empty" && str(f, 165) == "Until reset. ini: b.dsk", "Drives QD: shown empty"); }
+        { auto l = rows("Drives"); auto f = field("Drives", 4); CHECK(l.size() == 6 && str(l[5], 4) == "Quick Disk empty" && str(f, 165) == "Reset tries: b.dsk", "Drives QD: shown empty"); }
         qddev.fail.clear();
         r = set("drv=0qd", form::ACT_DEFAULT, "qd", "image");
         CHECK(r.size() && r[0] == 0 && str(r, 2) == "Saved. The drive is empty" && qddev.path.empty() && qddev.cfg.empty() && !has("[qd]\r\nimage"), "Drives QD: DEL"); }
