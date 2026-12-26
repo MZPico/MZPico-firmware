@@ -31,4 +31,7 @@ def run(j):
     return r.returncode, r.stderr[-300:]
 with concurrent.futures.ThreadPoolExecutor(8) as ex:
     res=list(ex.map(run,jobs))
-print(len(jobs),'compiled,',sum(1 for r in res if r[0]),'failed'); print([r[1] for r in res if r[0]][:1])
+failed=[r for r in res if r[0]]
+print(len(jobs),'compiled,',len(failed),'failed')
+for r in failed[:3]: print(r[1].strip())
+sys.exit(1 if failed or not jobs else 0)
