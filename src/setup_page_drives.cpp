@@ -394,35 +394,53 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* key, const ch
 }
 
 // The drives applied() changed while the change was not saved: page (names
-// the drive) and which parts (What bits)
-struct Touched { std::string page; uint8_t what; };
+// the drive) and what it gave them. The ini may say something else by the
+// time it is saved (settings loaded as a whole)
+struct Touched {
+    std::string page;
+    bool disk = false;          // image counts; else the drive's disk was left alone
+    std::string image;          // as asked for, also when it did not open
+    uint8_t fs = 0;
+    bool wp = false;
+    bool qd() const { return page[4] == '0'; }
+    unsigned unit() const { return qd() ? 0 : (unsigned)(page[4] - '1'); }
+    const char* sec() const { return page.c_str() + 5; }
+};
 static std::vector<Touched> g_touched;
 
-static void touch(const char* page, uint8_t what) {
-    for (Touched& t : g_touched) if (t.page == page) { t.what |= what; return; }
-    g_touched.push_back({page, what});
-}
-
-static uint8_t touched_parts(const char* sec, unsigned n) {
-    for (const Touched& t : g_touched) if (t.page[4] == (char)('0' + n) && !strcasecmp(t.page.c_str() + 5, sec)) return t.what;
-    return 0;
+// now: the drive before its first change
+static Touched& touch(const char* page, const State& now) {
+    for (Touched& t : g_touched) if (t.page == page) return t;
+    g_touched.emplace_back();
+    Touched& t = g_touched.back();
+    t.page = page;
+    t.fs = now.config_fs;
+    t.wp = now.config_wp;
+    return t;
 }
 
 void saved(const char* ini, bool restart) {
     if (!live) { forget(); return; }
+    static State now;
+    if (restart) {
+        for (const Touched& t : g_touched) {
+            if (!live->state(t.sec(), t.qd(), t.unit(), now)) continue;
+            const Want w{t.disk ? t.image.c_str() : now.config.c_str(), t.fs, t.wp, CH_IMAGE, false};
+            live->keep(t.sec(), t.qd(), t.unit(), w);
+        }
+        forget();
+        return;
+    }
     std::vector<Sec> secs;
     scan(ini, secs);
     for (const Sec& s : secs) {
         for (unsigned n = s.qd ? 0 : 1; n <= (s.qd ? 0u : 4u); n++) {
             Drive& d = g_drive;
             describe(s, n, d);
-            const uint8_t what = restart ? touched_parts(s.name.c_str(), n) : CH_IMAGE;
-            if (!what) continue;
             // (d.running is false for a device the saved ini switches off: it
             // runs until the card restarts)
-            static State now;
             if (!live->state(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, now)) continue;
-            const Want w{what & CH_IMAGE ? d.image.c_str() : now.config.c_str(), d.fs_cfg, d.wp, CH_IMAGE, false};
+            const Want w{d.image.c_str(), d.fs_cfg, d.wp, CH_IMAGE, false};
             live->keep(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, w);
         }
     }
@@ -434,10 +452,8 @@ void discarded() {
     // and an image or a folder is in one drive only
     for (int mount = 0; live && mount < 2; mount++) {
         for (const Touched& t : g_touched) {
-            const bool qd = t.page[4] == '0';
-            const unsigned unit = qd ? 0 : (unsigned)(t.page[4] - '1');
-            if (mount) live->revert(t.page.c_str() + 5, qd, unit, t.what & CH_IMAGE);
-            else if (t.what & CH_IMAGE) live->eject(t.page.c_str() + 5, qd, unit);
+            if (mount) live->revert(t.sec(), t.qd(), t.unit(), t.disk);
+            else if (t.disk) live->eject(t.sec(), t.qd(), t.unit());
         }
     }
     forget();
@@ -445,7 +461,7 @@ void discarded() {
 
 void forget() { std::vector<Touched>().swap(g_touched); }
 
-void applied(const Ctx& c, const char* page, Plan& p, bool draft) {
+void applied(const Ctx& c, const char* page, Plan& p, bool draft, bool waits) {
     if (!live || p.code || !p.write) return;
     std::vector<Sec> secs;
     scan(c.ini, secs);
@@ -456,11 +472,19 @@ void applied(const Ctx& c, const char* page, Plan& p, bool draft) {
     describe(*s, n, d);
     if (!d.running) return;                   // the device starts with the next restart: RESTART stands
     const What what = !strcasecmp(p.wkey.c_str(), d.k_image) ? CH_IMAGE : !strcasecmp(p.wkey.c_str(), d.k_wp) ? CH_WP : CH_FS;
-    const Want w{d.image.c_str(), d.fs_cfg, d.wp, what, draft};
-    if (draft) touch(page, what);
     const unsigned unit = s->qd ? 0 : n - 1;
-    const int r = live->apply(s->name.c_str(), s->qd, unit, w);
     static State now;
+    Want w{d.image.c_str(), d.fs_cfg, d.wp, what, draft};
+    if (draft) {
+        live->state(s->name.c_str(), s->qd, unit, now);
+        Touched& t = touch(page, now);
+        if (what == CH_IMAGE) { t.disk = true; t.image = d.image; }
+        if (!waits || what == CH_FS) t.fs = d.fs_cfg;
+        if (!waits || what == CH_WP) t.wp = d.wp;
+        w.fs_cfg = t.fs;
+        w.wp = t.wp;
+    }
+    const int r = live->apply(s->name.c_str(), s->qd, unit, w);
     live->state(s->name.c_str(), s->qd, unit, now);
     if (what == CH_IMAGE) {
         strcpy(p.msg, r == R_NO_RAM ? "Set, no RAM to mount it" : r != R_OK ? "Set, but it did not open"

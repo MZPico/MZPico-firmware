@@ -584,7 +584,28 @@ int main() {
         save(); CHECK(f.cfg[1] == "sd:/b.dsk" && f.cfg[0] == "sd:/a.dsk" && f.mounted[0] == "sd:/a.dsk", "saved: a reset keeps the drive that was picked, and gives the loaded disk to nobody yet");
         dev->softReset(); f.softReset(); CHECK(running("sd:/a.dsk", 60, "UTC0") && f.mounted[1] == "sd:/b.dsk", "a reset: the same");
         with(true, rdf(SDI), N, N, N); setconfig("qd", "enabled", "false"); save(); CHECK(f.cfg[0] == "sd:/a.dsk", "nor at a later Save before the restart");
+        // ... in a drive that is changed then, only the changed field: B has no protection key for drive 1
+        with(true, rdf(SDI) + "[fdc]\r\nwrite_protected1=true\r\nfs_disk1=cpm\r\n", N, N, N); set("drv=1fdc", form::ACT_SET, "", "image_disk1", "sd:/dir2"); CHECK(f.mounted[0] == "sd:/dir2" && !f.wp[0] && f.fs_now[0] == 1, "a disk picked before the restart: not with the protection and format that wait");
+        save(); CHECK(f.cfg[0] == "sd:/dir2" && !f.cfg_wp[0] && f.cfg_fs[0] == 0, "nor after its save");
+        // WiFi: the card is on Home, the file says Cafe. The way back is Home
+        CHECK(g_sim_wifi_ssid == "Home" && rdf(SDI).find("wifi_ssid=Cafe") != std::string::npos, "loaded, saved: still on the network from before");
+        g_sim_wifi_pass = "homepassword"; wifiset("Third", "thirdpassword"); discard();
+        CHECK(g_sim_wifi_ssid == "Home" && g_sim_wifi_pass == "homepassword" && rdf(SDI).find("wifi_ssid=Cafe") != std::string::npos, "discarded: the network from before the try, not the one that waits ('%s')", g_sim_wifi_ssid.c_str());
+        wifiset("Third", "thirdpassword"); dev->softReset(); CHECK(g_sim_wifi_ssid == "Home" && g_sim_wifi_pass == "homepassword", "reset: the same ('%s')", g_sim_wifi_ssid.c_str());
+        { const std::string t = rdf(SDI); wifiset("Cafe", ""); CHECK(!star() && rdf(SDI) == t, "the network that waits, joined by hand: nothing unsaved"); discard(true); CHECK(g_sim_wifi_ssid == "Cafe", "and it stays ('%s')", g_sim_wifi_ssid.c_str()); }
+        with(true, rdf(SDI), N, N, N); wifiset("Fourth", "fourthpassword"); save(); wifiset("Fifth", "fifthpassword"); discard();
+        CHECK(g_sim_wifi_ssid == "Fourth" && g_sim_wifi_pass == "fourthpassword", "saved in between: that one ('%s')", g_sim_wifi_ssid.c_str());
         delete dev; dev = new UnicardDevice(); dev->init(); dev->readConfig(nullptr); boot_drives();   // the restart
+
+        // the network was joined, then settings with another one loaded over it and saved; a password this card cannot read
+        with(true, A, B, N, N); wifiset("Mine", "minepassword"); act("previous"); save(); wifiset("Third", "thirdpassword"); discard();
+        CHECK(g_sim_wifi_ssid == "Mine" && g_sim_wifi_pass == "minepassword", "the one that was joined ('%s')", g_sim_wifi_ssid.c_str());
+        wifiset("Mine", "minepassword"); wifiset("Cafe", "withpassword"); CHECK(stars() == "WiFi", "a password typed again is a change ('%s')", stars().c_str()); save(); wifiset("Cafe", "withpassword"); CHECK(stars() == "WiFi", "also the same one ('%s')", stars().c_str());
+        delete dev; dev = new UnicardDevice(); dev->init(); dev->readConfig(nullptr);
+        with(true, A, B, N, N); g_sim_wifi_ssid = "Home"; g_sim_wifi_pass = ""; wifi_secret::set_unreadable(true); act("previous"); save();
+        CHECK(wifi_secret::unreadable(), "the card's own password is still not readable"); wifiset("Third", "thirdpassword"); CHECK(!wifi_secret::unreadable(), "tried another");
+        discard(); CHECK(wifi_secret::unreadable() && g_sim_wifi_ssid == "Home", "and back"); wifi_secret::set_unreadable(false);
+        delete dev; dev = new UnicardDevice(); dev->init(); dev->readConfig(nullptr);
 
         // INICHECK judges what the save will leave
         const std::string bad = "[menu]\r\n[sramdisk]\r\n[pico_mgr]\r\n[fdc]\r\nread_ports=1\r\n", good = "[menu]\r\n[sramdisk]\r\n[pico_mgr]\r\n";
@@ -592,7 +613,6 @@ int main() {
         setconfig("fdc", "read_ports", "1"); { auto r = inicheck(); CHECK(r.size() == 1 && str(r[0], 18) == "read_ports", "a problem of the unsaved text, not of the file on sd:/ (%zu)", r.size()); }
         with(false, "not an ini\r\n", N, good, N); { auto r = inicheck(); CHECK(r.size() == 1 && r[0][1] == 1, "sd:/ is refused"); } act("place"); CHECK(inicheck().empty(), "to sd:/: it will be replaced");
         CHECK(rdf(SDI) == "not an ini\r\n", "nothing written by a check");
-
         CHECK(set("Config", form::ACT_SET, "", "check")[0] == '#', "the check is the Z80's");
         dev->softReset(); rm(SDB); rm(FLB); rm(FLI); picoConfigPath = "sd:/mzpico.ini";
         cmd(0x94); CHECK(st4().b[2] == uc::errNOT_IMPLEMENTED, "INIDEFAULT is gone");

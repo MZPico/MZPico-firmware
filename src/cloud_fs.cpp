@@ -135,6 +135,9 @@ static volatile uint32_t g_old_req = 0, g_old_ack = 0;
 
 bool cloud_wifi_remember(const char *ssid, const char *pass) {
     if (g_new_req != g_new_ack || g_old_req != g_old_ack) return false;
+    // the network in use: core 0 changes it only for a request, and none is
+    // open (a scrambled boot password was decoded before the first join)
+    if (!ssid) { ssid = g_wifi_ssid; pass = g_wifi_pass; }
     strncpy(g_old_ssid, ssid, sizeof(g_old_ssid) - 1);
     strncpy(g_old_pass, pass, sizeof(g_old_pass) - 1);
     return true;

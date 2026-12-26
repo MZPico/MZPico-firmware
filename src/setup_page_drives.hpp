@@ -34,11 +34,13 @@ bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* key, co
 
 // After the plan's write: c.ini is the ini as it is now. Makes the change
 // in the running device and puts what happened into p.msg. draft: the change
-// is not in the file yet
-void applied(const form::Ctx& c, const char* page, form::Plan& p, bool draft);
+// is not in the file yet. waits: the ini holds settings that were loaded as a
+// whole and wait for the card's restart - only the changed field is the user's,
+// the drive's others stay what they are
+void applied(const form::Ctx& c, const char* page, form::Plan& p, bool draft, bool waits);
 // The draft was saved, `ini` is the file now: what the running drives are
 // reverted to by a Z80 reset. restart: settings loaded as a whole wait for the
-// card's restart, so only what applied() changed counts
+// card's restart, so only what applied() did counts, as it did it
 void saved(const char* ini, bool restart);
 // The draft was dropped: the drives applied() changed go back to their
 // configuration, the others (an explorer F3 mount) are left alone
@@ -53,7 +55,9 @@ struct State {
     bool read_only = false;     // the image file cannot be written
     uint8_t fs = 0;             // a floppy folder: 1 BASIC, 2 CP/M
     std::string image;          // its path ("" = empty)
-    std::string config;         // what a Z80 reset puts into it
+    std::string config;         // what a Z80 reset puts into it, ...
+    uint8_t config_fs = 0;      // ... and sets: as Want::fs_cfg
+    bool config_wp = false;
 };
 
 enum What : uint8_t { CH_IMAGE = 1, CH_FS = 2, CH_WP = 4 };

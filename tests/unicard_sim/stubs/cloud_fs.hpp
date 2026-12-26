@@ -10,7 +10,7 @@ inline std::string g_sim_wifi_ssid, g_sim_wifi_pass;
 inline std::string g_sim_wifi_old_ssid, g_sim_wifi_old_pass;
 inline int g_sim_wifi_joins = 0, g_sim_wifi_busy = 0;   // busy: core 0 still has the change before this one
 inline bool cloud_wifi_change(const char *s, const char *p) { if (g_sim_wifi_busy) return false; g_sim_wifi_ssid = s; g_sim_wifi_pass = p; g_sim_wifi_joins++; return true; }
-inline bool cloud_wifi_remember(const char *s, const char *p) { g_sim_wifi_old_ssid = s; g_sim_wifi_old_pass = p; return true; }
+inline bool cloud_wifi_remember(const char *s, const char *p) { g_sim_wifi_old_ssid = s ? s : g_sim_wifi_ssid; g_sim_wifi_old_pass = s ? p : g_sim_wifi_pass; return true; }
 inline void cloud_wifi_revert(void) { if (g_sim_wifi_ssid == g_sim_wifi_old_ssid && g_sim_wifi_pass == g_sim_wifi_old_pass) return; g_sim_wifi_ssid = g_sim_wifi_old_ssid; g_sim_wifi_pass = g_sim_wifi_old_pass; g_sim_wifi_joins++; }
 #else
 inline bool cloud_wifi_change(const char *, const char *) { return false; }

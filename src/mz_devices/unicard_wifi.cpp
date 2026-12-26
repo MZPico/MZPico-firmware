@@ -70,9 +70,13 @@ static char g_pass[wifi_secret::PASS_MAX + 1];
 // WIFISET with a draft open: the change goes into the draft - refused as a
 // whole when it cannot - and the card joins the network at once. The saved
 // network is remembered first, in RAM: a Z80 reset goes back to it and must
-// not read a file.
+// not read a file. While saved settings wait for the restart (restart_due_)
+// the file names a network the card is not on: then it is the one in use.
 void UnicardDevice::draftWifiSet(const char* ssid, const char* pass) {
-    if (!wifi_tried_) {
+    if (!wifi_tried_ && restart_due_) {
+        wifi_old_unreadable_ = wifi_secret::unreadable();
+        if (!cloud_wifi_remember(nullptr, nullptr)) { setError(uc::errBUSY); return; }
+    } else if (!wifi_tried_) {
         char* f = nullptr;
         const FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &f, nullptr);
         if (r != FR_OK) { ffDone(r); return; }
@@ -100,14 +104,18 @@ void UnicardDevice::draftWifiSet(const char* ssid, const char* pass) {
     }
     wifi_tried_ = true;
     ffDone(draftEnd(FR_OK));
+    // the network that waits for the restart was joined by hand: the file has
+    // it, there is nothing to drop
+    if (restart_due_ && !draft_) wifi_tried_ = false;
     sts_note_ = draftPages();
 }
 
 // `ini` is the file now: the network in use is no longer a try, and a
-// password typed in All settings may have replaced an unreadable one
+// password typed in All settings may have replaced an unreadable one - which
+// the card goes on having if the file waits for the restart
 void UnicardDevice::draftWifiSaved(const char* ini) {
     wifi_tried_ = false;
-    if (!wifi_secret::unreadable()) return;
+    if (restart_due_ || !wifi_secret::unreadable()) return;
     if (wifi_of(ini, g_ssid, g_pass)) wifi_secret::set_unreadable(false);
     memset(g_pass, 0, sizeof(g_pass));
 }

@@ -1233,7 +1233,7 @@ void UnicardDevice::cmdForm() {
         if (!ini) { if (p.write || p.move) { form::pack_result(p, buf_); setOutput(buf_, form::RESULT_SIZE, false); } return; }
         c.ini = ini;
         // the Drives page: the running drive follows the file at once
-        if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p, draft_open_);
+        if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p, draft_open_, loaded_ || restart_due_);
         p.row = form::find_row(c, p.find_page.c_str(), p.find_key.c_str());
         iniFree(ini);
     }

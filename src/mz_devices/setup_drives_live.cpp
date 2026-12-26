@@ -42,6 +42,8 @@ bool state(const char* sec, bool is_qd, unsigned drive, drives::State& st) {
         st.read_only = q->imageReadOnly();
         if (st.mounted) st.image = q->currentImage();
         st.config = q->configImage();
+        st.config_fs = 0;
+        st.config_wp = q->configWriteProtected();
         return true;
     }
     const FDCDevice* f = fdc_of(sec);
@@ -53,6 +55,8 @@ bool state(const char* sec, bool is_qd, unsigned drive, drives::State& st) {
     st.fs = ds.fs;
     if (ds.mounted) st.image = f->currentImage(static_cast<uint8_t>(drive));
     st.config = f->configImage(static_cast<uint8_t>(drive));
+    st.config_fs = f->configFs(static_cast<uint8_t>(drive));
+    st.config_wp = f->configWp(static_cast<uint8_t>(drive));
     return true;
 }
 
