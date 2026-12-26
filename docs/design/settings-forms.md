@@ -309,6 +309,9 @@ the card's, the list with a yes/no below it is the program's.
   time are "no" on the page for both, and both are listed ("not with the
   other RAM disk"). `forms_ramdisks.cpp` compares page and check over a
   matrix of disks and heaps.
+- **Core-1 stack**: the deepest path (the image's `f_stat` under
+  `ram_verdicts`) is 168 bytes shallower than SETCONFIG's ini rewrite
+  (Deluxe 2M W, `-fstack-usage` checked).
 - **An answer other than a list restarts** as before: older firmware
   (error 1) or a failed command must not keep anyone from restarting.
 
