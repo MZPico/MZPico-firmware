@@ -22,7 +22,7 @@ All notable changes to the MZPico firmware.
   what is wrong with it, without creating a device or disturbing a running
   one. Errors: a line that makes the whole file unreadable, port lists of
   the wrong length (both stop the card from starting), no `[pico_mgr]` (no
-  menu), an `[sramdisk]` without an image. Warnings: unknown section types
+  menu). Warnings: an `[sramdisk]` with an empty `image=`, unknown section types
   and keys, devices the board cannot run, more than two devices on a port
   or two devices sharing one, port numbers and values that are not what
   they look like, images that are not there, `mode=cow` disks that cannot
@@ -259,6 +259,13 @@ All notable changes to the MZPico firmware.
   the heap ends below that stack, so even a very large ini cannot run into
   it. An ini that does not fit into memory now counts as unreadable (the
   one in flash is used) instead of being cut off without a word.
+- **`[sramdisk]` with an empty `image=`** (#35) left the SRAM card without
+  anything behind its ports: the ROM's first look at it stopped the card.
+  An empty `image=` is now the default, `@menu`, like a missing key; the
+  port handlers survive a card without a source, and an image file that is
+  not there reads as 0xFF. The configuration check says "image= is empty /
+  @menu is used" (a warning now, code 5), and the SRAM card's page treats
+  it as the boot menu.
 
 ## v0.7.0 — 2026-12-21
 

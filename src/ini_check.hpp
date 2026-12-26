@@ -23,7 +23,7 @@ enum IniCheckCode : uint8_t {
     INICHK_NO_INI       = 2,   // E no usable mzpico.ini on sd:/ or flash:/: boot halts
     INICHK_PORT_COUNT   = 3,   // E read_ports/write_ports with the wrong count: boot halts
     INICHK_NO_MGR       = 4,   // E no running [pico_mgr]: no menu, no Settings
-    INICHK_NO_IMAGE     = 5,   // E [sramdisk] image= empty: no byte source behind its ports
+    INICHK_NO_IMAGE     = 5,   // W [sramdisk] image= empty: @menu is used
     INICHK_UNKNOWN_TYPE = 10,  // W section of no known type: skipped
     INICHK_BOARD        = 11,  // W device type this board cannot run: skipped
     INICHK_PORT_VALUE   = 12,  // W a port number that is not what it looks like

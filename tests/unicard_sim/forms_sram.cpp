@@ -332,11 +332,13 @@ int main(int argc, char** argv) {
         // a file that is not there, a card that is not there
         ROW(page("[sramdisk]\r\nimage=sd:/none.mzf\r\n"), "size", "Size               -|L|The image is not there|Set by the image: fixed");
         ROW(page("[sramdisk]\r\nimage=cloud:/x.mzf\r\n"), "size", "Size               -|L|The image is not there|Set by the image: fixed");
-        // image= with nothing after it: no image at all
-        p = page("[sramdisk]\r\nimage=\r\n");
-        ROW(p, "in_ram", "Copy into RAM      no|L|The image stays where it is|The card has no image");
-        ROW(p, "read_only", "Read only          yes|L|The MZ-800 cannot change it|The card has no image");
-        ROW(p, "size", "Size               -|L|The card has no image|Set by the image: fixed");
+        // image= with nothing after it: the boot menu, as without the key (#35)
+        const std::string none = "[sramdisk]\r\nimage=\r\n";
+        CHECK(all(page(none)) == all(page(def)), "an empty image is the default one:\n%s", all(page(none)).c_str());
+        ROW(page(none), "allow_boot", R(page(def), "allow_boot"));
+        ROW(page(none), "size", "Size               11914 B|L|The image's body, in bytes|Set by the image: fixed");
+        WROTE(set(none, NEXT, "allow_boot"), "REFUSED Without it: no menu, no EB");
+        WROTE(set(none, NEXT, "in_ram"), S + "in_ram=true / Saved. Next: Read only = no");
     }
 
     // ---- Size: the firmware takes it from the image; a key in the file can only go

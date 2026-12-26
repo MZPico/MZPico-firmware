@@ -43,7 +43,7 @@ static const char SAVED[] = "Saved: restart on Config";
 // apart, the card on the heap
 #define NOINLINE __attribute__((noinline))
 
-enum Kind : uint8_t { IMG_NONE, IMG_BUILTIN, IMG_FILE };
+enum Kind : uint8_t { IMG_BUILTIN, IMG_FILE };
 enum RowKind : uint8_t { R_BOOT, R_RO, R_RAM, R_SIZE, R_COUNT };
 static const char* const KEYS[R_COUNT] = { "allow_boot", "read_only", "in_ram", "size" };
 
@@ -89,7 +89,6 @@ struct Card {
 static const char* idle(const Card& k, RowKind r) {
     if (r == R_BOOT) return nullptr;
     if (r == R_SIZE) return "The image sets the size";
-    if (k.kind == IMG_NONE) return "The card has no image";
     if (r == R_RAM) return k.kind == IMG_FILE ? "Only for @menu and @explorer" : nullptr;
     if (k.kind == IMG_FILE) return "A file image is read only";
     return k.ram_key() ? nullptr : "First: Copy into RAM = yes";
@@ -114,8 +113,9 @@ NOINLINE static void load(const char* ini, const char* sec, Card& k) {
         if (!nl) break;
         p = nl + 1;
     }
+    if (k.image.empty()) k.image = "@menu";   // "image=": the default too
     k.bytes = sr_image_bytes(k.image.c_str());
-    k.kind = k.image.empty() ? IMG_NONE : k.bytes ? IMG_BUILTIN : IMG_FILE;
+    k.kind = k.bytes ? IMG_BUILTIN : IMG_FILE;
 }
 
 // The card's side: the image file, the heap for a RAM copy
@@ -227,7 +227,7 @@ NOINLINE static void emit(Card& k, RowKind r, form::Sink sink, void* user) {
             snprintf(f.line1, sizeof(f.line1), "size=%.10s: not used", k.val[r].c_str());
             strcpy(f.line2, "Not used. DEL takes it out");
         } else {
-            strcpy(f.line1, k.kind == IMG_NONE ? "The card has no image" : room ? "The image's body, in bytes" : "The image is not there");
+            strcpy(f.line1, room ? "The image's body, in bytes" : "The image is not there");
             strcpy(f.line2, "Set by the image: fixed");
         }
         break;

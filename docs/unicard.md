@@ -105,7 +105,7 @@ problems are not shown.
 | 2 | error | No usable `mzpico.ini` at all |
 | 3 | error | `read_ports` / `write_ports` with the wrong number of ports |
 | 4 | error | No running `[pico_mgr]`: no menu, no Settings |
-| 5 | error | `[sramdisk]` with an empty `image=` |
+| 5 | warning | `[sramdisk]` with an empty `image=`: the default, `@menu`, is used |
 | 10 | warning | Section of an unknown device type |
 | 11 | warning | Device this board cannot run |
 | 12 | warning | A port number that is not a number, above `0xFF`, wrapping past `0xFF`, or ignored |

@@ -522,13 +522,13 @@ void check_sramdisk(Ctx& c, int si, bool& boots) {
     const bool in_ram = get_bool(c, si, "in_ram", false);
     uint32_t buffers = 0;
     if (!*image) {
-        // SRamDisk::readConfig creates no byte source, and its port
-        // handlers use it unchecked: the ROM's first probe of 0xF8 ends
-        // the card's bus service
+        // SRamDisk::readConfig takes the default, as for a missing key (#35)
         line(c.a, "image= is empty");
-        line(c.b, "the card will not work");
-        add(c, INICHK_ERROR, INICHK_NO_IMAGE, s.name, "image");
-    } else if (!strcmp(image, "@menu") || !strcmp(image, "@explorer")) {
+        line(c.b, "@menu is used");
+        add(c, INICHK_WARNING, INICHK_NO_IMAGE, s.name, "image");
+        image = "@menu";
+    }
+    if (!strcmp(image, "@menu") || !strcmp(image, "@explorer")) {
         if (in_ram) buffers = (image[1] == 'm' ? c.env->menu_size : c.env->explorer_size) + MALLOC_OVERHEAD;
     } else if (image[0] == '@') {
         line(c.a, "Only @menu or @explorer");

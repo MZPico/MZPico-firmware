@@ -217,7 +217,7 @@ int main(int argc, char**) {
     }
     CHECK(run(BASE + "[fdc]\nread_ports=0x10,0x11,0x12,0x13\nwrite_ports=0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17\n", deluxe).n == 0, "correct explicit lists");
     CHECK(run(BASE + "[psg]\nwrite_ports=0xF3\n[ctc]\n", deluxe).n == 0, "a write-only device needs no read_ports");
-    expect_one("sramdisk without an image", run("[sramdisk]\nimage=\n[pico_mgr]\n", deluxe), INICHK_NO_IMAGE, INICHK_ERROR, "sramdisk", "image");
+    expect_one("sramdisk without an image", run("[sramdisk]\nimage=\n[pico_mgr]\n", deluxe), INICHK_NO_IMAGE, INICHK_WARNING, "sramdisk", "image");   // boots the menu: no "no boot" record (#35)
     {   // the menu's own ports: an error, whoever takes them
         Result r = run(BASE + "[pico_mgr2]\nenabled=false\n[qd]\nenabled=0\nbase_port=0x50\n", deluxe);
         CHECK(r.n == 0, "a switched-off twin listens nowhere (%d)", r.n);

@@ -134,6 +134,21 @@ int main() {
       for (size_t i = 0; i < 9; i++) wraps = wraps && b.rd() == lap[i];
       CHECK(wraps, "size=32768: the card wraps after 9 + the image's body"); }
 
+    // image= with nothing behind it (issue #35): the default image, whatever else is set
+    { Bus b({{"image", ""}});
+      CHECK(b.ok && b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "image= empty: the menu boots"); }
+    { Bus b({{"image", ""}, {"in_ram", "true"}, {"read_only", "false"}, {"size", "4096"}});
+      CHECK(b.ok && b.d.heapHeld() == sizeof(mzf_menu) + 8 && b.probe() && b.load(got) == 0 && got.size() == body, "image= empty, in RAM: the menu boots"); }
+    // the handlers without a byte source at all (a card that was never configured)
+    { SRamDisk d; uint8_t v = 0;
+      SRamDisk::resetPort(&d, 0xF8, &v, 0); SRamDisk::writePort(&d, 0xFA, 0xA5, 0); SRamDisk::resetPort(&d, 0xF8, &v, 0); SRamDisk::readPort(&d, 0xF9, &v, 0);
+      CHECK(v == 0xFF, "no byte source: no card for the probe, no crash");
+      d.softReset(); CHECK(d.flush() == -1, "no byte source: reset and flush"); }
+    // an image file that is not there: reads are 0xFF, the header check refuses it
+    { Bus b({{"image", "sd:/none.mzf"}});
+      bool ff = b.ok; b.reset(); for (int i = 0; i < 20; i++) ff = ff && b.rd() == 0xFF;
+      CHECK(ff && b.load(got) == 1, "image file missing: nothing is loaded"); }
+
     // @explorer is the other built-in image
     { Bus b({{"image", "@explorer"}, {"in_ram", "true"}});
       CHECK(b.ok && b.d.heapHeld() == sizeof(mzf_explorer) + 8, "@explorer in RAM (%u)", (unsigned)b.d.heapHeld()); }

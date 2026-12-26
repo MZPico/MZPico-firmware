@@ -48,17 +48,14 @@ int SRamDisk::readConfig(dictionary *ini) {
     allowBoot = iniparser_getboolean(ini, (getDevID() + ":allow_boot").c_str(), true);
     readOnly = iniparser_getboolean(ini, (getDevID() + ":read_only").c_str(), true);
     bool in_ram = iniparser_getboolean(ini, (getDevID() + ":in_ram").c_str(), false);
-    std::string image = iniparser_getstring(ini, (getDevID() + ":image").c_str(), "@menu");
+    // "image=" with nothing behind it is the default too: a card without a
+    // byte source starts nothing, and with it goes the way to the menu and
+    // to Settings (issue #35)
+    std::string image = iniparser_getstring(ini, (getDevID() + ":image").c_str(), "");
+    if (image.empty()) image = "@menu";
     uint16_t sz = iniparser_getint(ini, (getDevID() + ":size").c_str(), 0);
     if (sz) size = sz;
-    if (!size && image.empty())
-        size = SRAM_DEFAULT_SIZE;
-    if (!image.empty()) {
-        int ret = setDriveContent(image, in_ram);
-        if (ret)
-            return ret;
-    }
-    return 0;
+    return setDriveContent(image, in_ram);
 }
 
 int SRamDisk::loadMzf(const uint8_t* src, size_t src_size, bool in_ram) {
@@ -103,8 +100,13 @@ int SRamDisk::flush() {
     return bs->flush();
 }
 
+// The handlers do not count on a byte source (issue #35): without one the
+// ROM's probe finds no card, and reads give 0xFF - as they do for an image
+// file that is not there, whose header check then fails
+
 RAM_FUNC int SRamDisk::writePort(MZDevice* self, uint8_t port, uint8_t dt, uint8_t high_addr) {
     auto* disk = static_cast<SRamDisk*>(self);
+    if (!disk->bs) return 0;
 
     if (disk->readOnly) {
         if (disk->allowBoot && disk->bs->tell() == 0) disk->firstByte = dt;
@@ -124,12 +126,13 @@ RAM_FUNC int SRamDisk::writePort(MZDevice* self, uint8_t port, uint8_t dt, uint8
 
 RAM_FUNC int SRamDisk::resetPort(MZDevice* self, uint8_t port, uint8_t* dt, uint8_t high_addr) {
     auto* disk = static_cast<SRamDisk*>(self);
-    disk->bs->seek(0);
+    if (disk->bs) disk->bs->seek(0);
     return 0;
 }
 
 RAM_FUNC int SRamDisk::readPort(MZDevice* self, uint8_t port, uint8_t* dt, uint8_t high_addr) {
     auto* disk = static_cast<SRamDisk*>(self);
+    if (!disk->bs) { *dt = 0xff; return 0; }
 
     if (disk->readOnly && disk->allowBoot && disk->bs->tell() == 0 && disk->firstByte != -1) {
         *dt = (uint8_t)disk->firstByte;
@@ -137,7 +140,6 @@ RAM_FUNC int SRamDisk::readPort(MZDevice* self, uint8_t port, uint8_t* dt, uint8
         return 0;
     }
 
-    disk->bs->getByte(*dt);
+    if (disk->bs->getByte(*dt) != 0) *dt = 0xff;
     return 0;
 }
-
