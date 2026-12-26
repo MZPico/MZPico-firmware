@@ -90,7 +90,7 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider (on a 
 | `RAMdisks` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
 | `rdadv=<section>` | the `mode=cow` details: pool, learning, a link to `=<section>` | RAM disks → Advanced... |
 | `Menu` | one link row per `[menu]` entry, "Add an entry...", "At power-on" (issue #29, `src/setup_page_menu.cpp`) | Menu (a `K_FORM` page) |
-| `menu=<ini key>` | one entry: Key, Name, Starts | Menu → an entry |
+| `menu=<ini key>` | one entry: Key, Name, Starts, Move up, Move down | Menu → an entry |
 
 Hand-written on the Z80, on purpose: the WiFi scan and connect dialog, the
 Clock page and its dialogs, the Config actions and restart, and on the
@@ -237,7 +237,8 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
   `menu=key_b`; `F_SET`; edit[] = the question DEL asks), a `W_FILE` row
   "Add an entry..." (key `+`, class `A_RUN`) and a `W_FILE` row "At
   power-on" (key `power`, class `A_MZF`, section = the first sramdisk
-  section). `menu=<ini key>`: `W_TEXT` Key, `W_TEXT` Name, `W_FILE` Starts.
+  section). `menu=<ini key>`: `W_TEXT` Key, `W_TEXT` Name, `W_FILE` Starts,
+  two `W_CHOICE` rows Move up / Move down (issue #44, below).
   The row keys are the prompts the Z80 shows, not ini keys; SET ignores the
   section the Z80 sends and takes the entry from the page name.
 - **Two engine additions on the Z80** (58 bytes, `__tail` 0x8653 -> 0x868D):
@@ -245,16 +246,16 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
   (remove); after the SET of a `W_FILE` row, an answer with name[] set opens
   that page (the entry just added). Both are generic.
 - **A second write.** `Plan::more` (one mechanism for every page: the
-  RAM disks page uses it too): further keys, written in order after the
-  first. A new key for an entry is "write the
-  new line, then delete the old one" - the new one first, so a failure in
-  between leaves the entry twice rather than not at all. The page
-  `menu=<old key>` is then an empty page (no error): the Z80's `form_run`
-  falls back to the list.
+  RAM disks page uses it): further keys, written in order after the
+  first. The Menu page used it for a key change until issue #44; that is a
+  rename in place now (`Plan::move`, below). After a key change the page
+  `menu=<old key>` is an empty page (no error): the Z80's `form_run` falls
+  back to the list.
 - **The menu's copy.** The firmware keeps `[menu]` parsed in RAM
   (`picoConfig`, what GETCONFIG serves to the menu program);
   `applyConfig` -> `setConfigKey` updates it with every write, in the
-  file's order (a replaced key in place, a new one at the end). So the page
+  file's order (a replaced key in place, a new one at the end), and
+  `moveConfig` does the same for a move or a key change. So the page
   needs nothing of its own for "the menu shows it at once"; the sim checks
   GETCONFIG after every kind of change. Keys are written lower case, as
   iniparser keeps them in RAM.
@@ -264,14 +265,7 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
   one is listed with what it does and can be moved); 13 entries
   (`MAX_MENU_ITEMS` 18 = F Q C M + 13 + Settings); 24 characters of name;
   name|target at most 63 (GETCONFIG's value field).
-- **Not done: reordering.** The menu shows entries in file order and
-  `rewrite_ini` can replace or append one key, not move a line. A changed
-  key therefore puts the entry at the end. Moving an entry (and renaming a
-  key in place) needs one more primitive beside `rewrite_ini`: swap two
-  `key_` lines of a section / replace a line's key, plus the same swap in
-  `picoConfig` - about 60 lines in `unicard.cpp` and two "Move up / Move
-  down" choice rows on the entry page (no Z80 change: `CR` on a choice row
-  is `ACT_NEXT`).
+- **The order** (issue #44): see [Moving a line](#moving-a-line-issue-44).
 - Known, not touched here: `rewrite_ini` appends a new key after a comment
   block that follows the section's last key, even when that block belongs
   to the next section header (the default ini: a new `[menu]` entry lands
@@ -314,6 +308,68 @@ the card's, the list with a yes/no below it is the program's.
   (Deluxe 2M W, `-fstack-usage` checked).
 - **An answer other than a list restarts** as before: older firmware
   (error 1) or a failed command must not keep anyone from restarting.
+## Moving a line (issue #44)
+
+The boot menu shows the `[menu]` entries in file order, and `rewrite_ini`
+can replace, drop or append a key but not move one. `src/ini_move.{hpp,cpp}`
+adds the two operations that keep a line's place:
+
+- **SWAP** `a`, `b`: the lines of two keys of a section trade places.
+- **RENAME** `a` -> `b`: the line of key `a` gets the name `b` where it
+  stands; its value stays (or, with a value given, is replaced - then the
+  line's trailing comment goes, as with `rewrite_ini`).
+
+What moves is a line's text without its line end: indentation, spacing
+around `=`, quoting and trailing comment travel with it, the line ends
+(CRLF, LF, none on a last line) stay in place, and every other byte of the
+file is copied as it is - comments between entries do not move with them. A
+key written twice is treated as iniparser reads it and as `rewrite_ini`
+leaves it: the first line's place, the last line's text, the others go.
+Section headers and key lines are recognised by `rewrite_ini`'s rules. The
+file is written the same way too (the whole text to `mzpico.ini.tmp`, the
+old file removed, the new one renamed - the same short window between
+remove and rename), with heap buffers and the device's `fno_`; a file above
+16 KB is refused; a text that would not change is not written.
+
+`UnicardDevice::moveConfig` calls it and then makes the same change in
+`picoConfig` - after the file, so a failed write leaves both as they were
+(`setConfigKey` changes the copy first). `Plan::move` (1 swap, 2 rename)
+asks for it instead of a write: `wsec` is the section and `wkey`/`wval`
+are the two keys (no new strings in `Plan`: `cmdForm` builds a `Plan`
+temporary on its frame, which lies under every form write).
+
+On the page:
+
+- **Move up / Move down** are `W_CHOICE` rows of `menu=<ini key>`, so `CR`
+  is the engine's `ACT_NEXT` and the Z80 needed no change. The answer's row
+  is the row itself (the cursor stays: `CR` again moves on) and its message
+  the new place ("Now 2nd of 5"); the page title carries the place
+  ("Menu entry B        2nd of 5") and is drawn again with the rows. At an
+  end the row is `F_LOCK | F_DIM` with the reason in edit[], and SET
+  refuses with the same text.
+- **Every listed entry takes part**, usable or not: the order is the
+  file's, which is what the list shows, and a move is one row of that list.
+  Skipping the unusable ones would make a "one place" move jump rows and
+  would leave no way to choose which 13 of 15 hand-written entries the menu
+  shows. A swap can change what the menu does with the two entries only in
+  two ways - which side of the 13th place they are on, and which of two
+  entries on one key comes first - so `plan_move` compares both before and
+  after and says it in the answer ("Now 13th: S is not shown", "Now 14th:
+  not shown in menu", "Now 1st: it takes key D", "Now 2nd: its key is
+  taken"). Nothing becomes unusable without the page saying so, and the
+  opposite move undoes it.
+- **A key change** is a RENAME: the entry keeps its place, and its line its
+  quoting and comment. (Before, it was "write the new key, delete the old
+  one" and the entry went to the end.)
+- Stack (Deluxe 2M W, `-fstack-usage`): `cmdForm` 376 and
+  `menu_page::plan` 248 are as they were; `plan_move` has a frame of its
+  own (56 bytes, no copy of the menu, no printf) that is never on the stack
+  together with `load` (216). The write is `cmdForm` -> `formMove` 24 ->
+  `moveConfig` 72 -> `ini_move::file` 136 -> FatFS, 56 bytes less under
+  FatFS than `applyConfig` -> `setConfigKey` -> `rewrite_ini`.
+- Not done: after a move, back in the list the cursor is on the row the
+  entry had when it was opened, not on the entry (`form_link` restores the
+  row number). Following it needs the Z80 to look the row up again.
 
 ## Adding a page (issues #27–#31)
 

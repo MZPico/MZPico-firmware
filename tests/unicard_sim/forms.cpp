@@ -282,11 +282,17 @@ int main(int argc, char** argv) {
         }
         const Page e = page(def, "menu=key_e");
         if (verbose) show(e, "menu=key_e");
-        CHECK(e.ok && e.rows.size() == 3 && !strcmp(e.rows[0].text, "Key     E") && !strcmp(e.rows[1].text, "Name    Explorer") && !strcmp(e.rows[2].text, "Starts  @explorer"), "menu=key_e rows");
+        CHECK(e.ok && e.rows.size() == 5 && !strcmp(e.rows[0].text, "Key     E") && !strcmp(e.rows[1].text, "Name    Explorer") && !strcmp(e.rows[2].text, "Starts  @explorer"), "menu=key_e rows");
+        CHECK(e.ok && e.rows.size() == 5 && !strcmp(e.h.title, "Menu entry E        2nd of 2") && e.rows[3].widget == form::W_CHOICE && !strcmp(e.rows[3].key, "Move up") && !(e.rows[3].flags & form::F_LOCK) && !strcmp(e.rows[3].line1, "Goes above: Basic")
+              && !strcmp(e.rows[4].key, "Move down") && (e.rows[4].flags & form::F_LOCK) && !strcmp(e.rows[4].edit, "It is the last already"), "menu=key_e: the order rows '%s'", e.h.title);
         Res r = set(def, "Menu", form::ACT_SET, "+", "sd:/games/game.mzf");
         CHECK(written(r, "menu", "key_g", "game|sd:/games/game.mzf", "Added on key G") && !strcmp(r.p.name, "menu=key_g") && r.p.row == 2, "Menu add: '%s' %s=%s", r.p.msg, r.p.wkey.c_str(), r.p.wval.c_str());
         r = set(def, "menu=key_b", form::ACT_SET, "Key", "x");
-        CHECK(written(r, "menu", "key_x", "Basic|@basic", "Saved: it is on key X now") && r.p.more.size() == 1 && r.p.more[0].sec == "menu" && r.p.more[0].key == "key_b" && r.p.more[0].val.empty(), "Menu key change: the new key, then the old one goes");
+        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 2 && r.p.wsec == "menu" && r.p.wkey == "key_b" && r.p.wval == "key_x" && !strcmp(r.p.msg, "Saved: it is on key X now"), "Menu key change: its line is renamed in place");
+        r = set(def, "menu=key_e", form::ACT_NEXT, "Move up", "");
+        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 1 && r.p.wsec == "menu" && r.p.wkey == "key_e" && r.p.wval == "key_b" && !strcmp(r.p.msg, "Now 1st of 2") && r.p.row == 3, "Menu move up: a swap with the entry above ('%s')", r.p.msg);
+        r = set(def, "menu=key_e", form::ACT_NEXT, "Move down", "");
+        CHECK(r.ok && r.p.code == 1 && !r.p.move && !strcmp(r.p.msg, "It is the last already"), "Menu move down at the end: refused ('%s')", r.p.msg);
         CHECK(written(set(def, "Menu", form::ACT_SET, "power", "flash:/boot.mzf"), "sramdisk", "image", "flash:/boot.mzf", "No boot menu after restart!"), "Menu power-on: [sramdisk] image");
     }
 

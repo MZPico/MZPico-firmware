@@ -92,8 +92,20 @@ All notable changes to the MZPico firmware.
   shows a change at once** - `ESC` back to it, no restart. **At power-on**
   sets `[sramdisk] image`: the boot menu, the explorer or a program (after
   a restart; a program there means no menu and no Settings, and the page
-  says so). Not possible yet: moving an entry up or down - a changed key
-  puts it at the end. Setup grew by 58 bytes.
+  says so). Setup grew by 58 bytes.
+- **Settings: the order of the boot menu** (issue #44). An entry's page has
+  **Move up** and **Move down**: `CR` moves the entry one place in the menu,
+  the page says where it is now ("Now 2nd of 5", also in its title) and the
+  cursor stays on the row, so pressing `CR` again moves it further; at the
+  first or last place the row says so. A **changed key keeps the entry's
+  place** (it used to go to the end). In `mzpico.ini` only the `key_` lines
+  trade places or get their new name: comments, blank lines, the lines' own
+  quoting and trailing comments and the line ends are kept byte for byte
+  (`src/ini_move.cpp`, written through a temporary file like every other
+  change). The boot menu shows the new order at once. With hand-written
+  files a move can change what the menu shows - more than 13 entries, two
+  entries on one key - and the page then says it ("Now 13th: S is not
+  shown"). No change to the Z80 programs.
 
 - **Settings: a file picker** (issue #27). `CR` on a path key of the Options
   page (`image_disk1`..., `image`) opens a browser of `sd:/` and `flash:/`

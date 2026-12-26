@@ -14,9 +14,13 @@
 //                  SET key "menu=<ini key>", ACT_DEFAULT: removes the entry
 //                  SET key "power": [sramdisk] image ("" / ACT_DEFAULT /
 //                               "@menu" = the key goes: the boot menu)
-//   "menu=<ini key>"  one entry: rows "Key", "Name", "Starts". An entry
-//                  that is gone (its key was changed) is an empty page: the
-//                  Z80 falls back to the list.
+//   "menu=<ini key>"  one entry: rows "Key", "Name", "Starts", then "Move
+//                  up" and "Move down" (W_CHOICE: CR = ACT_NEXT), which swap
+//                  its line with the neighbour's (issue #44, ini_move.hpp);
+//                  the title shows its place ("2nd of 5"). A new key renames
+//                  the line where it stands. An entry that is gone (its key
+//                  was changed) is an empty page: the Z80 falls back to the
+//                  list.
 //
 // The rules are the menu program's (manager menu.c): the key is the
 // character after "key_", upper case; F Q C M are its built-in entries and
@@ -25,9 +29,10 @@
 // items: F Q C M, 13, Settings), a name holds 24 characters, and
 // name|target must fit GETCONFIG's 63.
 //
-// Writes go through the SETCONFIG path (UnicardDevice::applyConfig), which
-// also updates the in-memory [menu] GETCONFIG serves: the boot menu shows a
-// change the next time it starts - ESC from Settings is enough.
+// Writes go through the SETCONFIG path (UnicardDevice::applyConfig) or, for
+// a move and a key change, UnicardDevice::moveConfig; both also update the
+// in-memory [menu] GETCONFIG serves: the boot menu shows a change the next
+// time it starts - ESC from Settings is enough.
 #include "setup_form.hpp"
 
 namespace form {

@@ -131,11 +131,13 @@ struct Plan {
     std::string wsec, wkey, wval;
     struct More { std::string sec, key, val; };
     std::vector<More> more;             // further keys of the same change, written in order after it
+    uint8_t move = 0;                   // instead of write - ini_move::Op: 1 the lines of keys wkey and wval of
+                                        // wsec trade places, 2 key wkey becomes key wval where it stands
     std::string find_page, find_key;    // after the write: row = this key's row there
     // Back to the empty plan, in place: `p = Plan()` builds a second Plan
-    // (~200 bytes) on the caller's stack, and core 1 has ~2 KB
+    // (~200 bytes) on the caller's stack (4 KB for all of core 1)
     void reset() {
-        code = 0; row = 0xFF; msg[0] = 0; name[0] = 0; write = false;
+        code = 0; row = 0xFF; msg[0] = 0; name[0] = 0; write = false; move = 0;
         wsec.clear(); wkey.clear(); wval.clear(); more.clear(); find_page.clear(); find_key.clear();
     }
 };
