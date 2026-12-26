@@ -38,7 +38,7 @@
 // on/off, base port), "dev=<section>" (one device: its switch, its port -
 // checked against the other devices' ports, src/dev_ports.hpp - and a link
 // to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
-// page's advanced rows), "RAMdisks" and "rdadv=<section>" (the RAM disks
+// page's advanced rows), "RAMdisk" and "rdadv=<section>" (the RAM disks
 // page and its cow details: setup_page_ramdisks.hpp). Values are read from the loaded ini on
 // every call and written through the SETCONFIG path; nothing is cached.
 #include <stdint.h>

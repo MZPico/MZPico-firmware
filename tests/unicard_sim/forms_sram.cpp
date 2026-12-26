@@ -438,7 +438,7 @@ int main(int argc, char** argv) {
                     if (says >= 0) seen[says]++;
                 } else CHECK(word(rec, n, "sramdisk") == 0 || strstr(a, "sd:"), "%s: no copy, no word about its RAM", ini.c_str());
                 // and the RAM disks page's on the disks beside it
-                const Page r = page(ini, "RAMdisks");
+                const Page r = page(ini, "RAMdisk");
                 const char* sec = nullptr;
                 for (const auto& f : r.rows) if (!strncmp(f.text, "  Fits?", 7)) {
                     sec = f.sec;
@@ -461,10 +461,10 @@ int main(int argc, char** argv) {
         card(80 * 1024);
         const std::string full = "[sramdisk]\r\nin_ram=true\r\nimage=@explorer\r\n[pico_rd]\r\nenabled=false\r\n";
         Res r; form::Ctx c{full.c_str(), nullptr, "test"};
-        r.ok = form::plan(c, "RAMdisks", NEXT, "pico_rd", "enabled", "", r.p);
+        r.ok = form::plan(c, "RAMdisk", NEXT, "pico_rd", "enabled", "", r.p);
         CHECK(wr(r) == "pico_rd:enabled= / Saved, but it may not fit", "a disk beside the copy: '%s'", wr(r).c_str());
         card(60 * 1024);
-        r = Res(); r.ok = form::plan(c, "RAMdisks", NEXT, "pico_rd", "enabled", "", r.p);
+        r = Res(); r.ok = form::plan(c, "RAMdisk", NEXT, "pico_rd", "enabled", "", r.p);
         CHECK(wr(r) == "REFUSED Needs 64K of RAM, has 37K", "no disk that pushes the copy out: '%s'", wr(r).c_str());
     }
 

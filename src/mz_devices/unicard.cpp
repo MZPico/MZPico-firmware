@@ -17,6 +17,7 @@
 #include "setup_page_drives.hpp"
 #include "ini_check.hpp"
 #include "ini_move.hpp"
+#include "ff_full.hpp"
 #include "wifi_secret.hpp"
 #include <ctype.h>
 #ifdef USE_PICO_W
@@ -992,7 +993,7 @@ static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char
     r = f_write(&f, out, o, &bw);
     FRESULT rc = f_close(&f);
     free(out);
-    if (r != FR_OK || bw != o) { f_unlink(tmp); return r != FR_OK ? r : FR_DISK_ERR; }
+    if (r != FR_OK || bw != o) { f_unlink(tmp); return r != FR_OK ? r : ff_full(path); }
     if (rc != FR_OK) { f_unlink(tmp); return rc; }
     r = f_unlink(path);
     if (r != FR_OK && r != FR_NO_FILE) { f_unlink(tmp); return r; }
@@ -1748,7 +1749,7 @@ FRESULT UnicardDevice::writeCloudBuf(const char* path, uint32_t len) {
         const uint32_t n = len - off < CLOUD_SEG_SIZE ? len - off : CLOUD_SEG_SIZE;
         UINT bw = 0;
         r = f_write(&fil_, loan_seg_[off >> CLOUD_SEG_SHIFT], n, &bw);
-        if (r == FR_OK && bw != n) r = FR_DISK_ERR;
+        if (r == FR_OK && bw != n) r = ff_full(path);
     }
     FRESULT rc = f_close(&fil_);
     return r != FR_OK ? r : rc;
@@ -1858,7 +1859,7 @@ FRESULT UnicardDevice::writeBuffer(const char* path, const uint8_t* data, uint32
     r = f_write(&fil_, data, len, &bw);
     FRESULT rc = f_close(&fil_);
     if (r != FR_OK) return r;
-    if (bw != len) return FR_DISK_ERR;
+    if (bw != len) return ff_full(path);
     return rc;
 }
 
@@ -1891,7 +1892,7 @@ void UnicardDevice::cmdCopy() {
                 if (r != FR_OK || br == 0) break;
                 r = f_write(&fil_, chunk, br, &bw);
                 if (r != FR_OK) break;
-                if (bw != br) { r = FR_DISK_ERR; break; }
+                if (bw != br) { r = ff_full(dst); break; }
             }
             FRESULT rc = f_close(&fil_);
             if (r == FR_OK) r = rc;

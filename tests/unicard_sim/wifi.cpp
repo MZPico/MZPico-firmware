@@ -474,14 +474,14 @@ int main() {
         CHECK(!enc.empty() && in_file("wifi_password").empty(), "combined: converted at the opening");
         struct { uint8_t act; const char *page, *sec, *key, *val; } const sets[] = {
             { form::ACT_NEXT, "menu=key_e", "", "Move up", "" }, { form::ACT_SET, "menu=key_b", "", "Key", "x" },
-            { form::ACT_NEXT, "RAMdisks", "pico_rd", "storage", "" }, { form::ACT_NEXT, "dev=sramdisk", "", "in_ram", "" },
-            { form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled", "" }, { form::ACT_SET, "=cloud", "cloud", "net_port", "8080" } };
+            { form::ACT_NEXT, "RAMdisk", "pico_rd", "storage", "" }, { form::ACT_NEXT, "dev=sramdisk", "", "in_ram", "" },
+            { form::ACT_NEXT, "RAMdisk", "pico_rd", "enabled", "" }, { form::ACT_SET, "=cloud", "cloud", "net_port", "8080" } };
         for (const auto& s : sets) {
             fcmd(form::OP_SET, s.act, s.page, s.sec, s.key, s.val);
             const auto r = out(form::RESULT_SIZE);
             CHECK(r.size() && r[0] == 0, "combined: %s %s: '%s'", s.page, s.key, r.size() ? str(r, 2).c_str() : "(error)");
             CHECK(in_file("wifi_password_enc") == enc && in_file("wifi_password").empty(), "combined: %s %s keeps the password", s.page, s.key);
-            for (const char* pg : {"Drives", "RAMdisks", "Menu", "dev=sramdisk", "Devices"}) { fcmd(form::OP_ROWS, 0, pg); CHECK(stream(form::ROW_SIZE).size() > 1, "combined: page %s", pg); }
+            for (const char* pg : {"Drives", "RAMdisk", "Menu", "dev=sramdisk", "Devices"}) { fcmd(form::OP_ROWS, 0, pg); CHECK(stream(form::ROW_SIZE).size() > 1, "combined: page %s", pg); }
         }
         CHECK(slurp().find("[menu]\r\nkey_e=Explorer|@explorer\r\nkey_x=Basic|@basic\r\n") == 0, "combined: the menu's order: '%.80s'", slurp().c_str());
         CHECK(wifi_secret::decode(enc.c_str(), pw) == 0 && !strcmp(pw, "PlainSecretPass") && seen.find("SecretPass") == std::string::npos && seen.find(enc.substr(3, 12)) == std::string::npos, "combined: the password survives and was never sent");

@@ -20,7 +20,7 @@ FileSource::FileSource(const std::string& path,
         fr = f_open(&file_, path.c_str(), FA_CREATE_ALWAYS | FA_READ | FA_WRITE);
         if (fr != FR_OK) return;
         valid_ = true;
-        if (storage_size_ > 0) resize_file(storage_size_);
+        if (storage_size_ > 0) grow_or_cut(path, storage_size_);
     } else if (fr == FR_OK) {
         fr = f_open(&file_, path.c_str(), FA_READ | FA_WRITE);
         if (fr == FR_DENIED || fr == FR_WRITE_PROTECTED) {
@@ -41,7 +41,7 @@ FileSource::FileSource(const std::string& path,
         } else if (storage_size_ == 0) {
             storage_size_ = fileSize;
         } else if (storage_size_ != fileSize) {
-            resize_file(storage_size_);
+            grow_or_cut(path, storage_size_);
         }
     }
 
@@ -90,6 +90,36 @@ int FileSource::resize(std::uint32_t new_size) {
     return 0;
 }
 
+// Kept free on flash:/ when an image is created or grown: saving a setting
+// writes a second copy of the ini there first (setup_page_ramdisks.cpp
+// keeps the same reserve)
+static constexpr std::uint32_t FLASH_RESERVE = 16 * 1024;
+
+// Is there room to grow an image by `bytes`? Asked before anything is
+// written: filling the volume up to find out would leave it full - or, with
+// the piece removed again, wear the flash at every start of the card.
+static bool __attribute__((noinline)) has_room(const std::string& path, std::uint32_t bytes) {
+    char vol[8] = "";
+    const std::size_t colon = path.find(':');
+    if (colon == std::string::npos || colon + 2 > sizeof(vol)) return true;
+    path.copy(vol, colon + 1);
+    vol[colon + 1] = 0;
+    DWORD clusters = 0;
+    FATFS* fs = nullptr;
+    if (f_getfree(vol, &clusters, &fs) != FR_OK || !fs) return true;   // the write itself will tell
+    const std::uint64_t room = static_cast<std::uint64_t>(clusters) * fs->csize * 512u;
+    return room >= static_cast<std::uint64_t>(bytes) + (path.compare(0, 5, "flash") ? 0u : FLASH_RESERVE);
+}
+
+// The constructor's resize: a file that cannot get its size keeps the one
+// it had, and the source serves that much (0 = nothing: the device that
+// asked is skipped or its accesses fail, as with an empty image)
+void FileSource::grow_or_cut(const std::string& path, std::uint32_t new_size) {
+    const std::uint32_t old_size = f_size(&file_);
+    if (new_size <= old_size || has_room(path, new_size - old_size)) resize_file(new_size);
+    if (f_size(&file_) != new_size) storage_size_ = f_size(&file_);
+}
+
 void FileSource::resize_file(std::uint32_t new_size) {
     FRESULT fr;
 
@@ -114,7 +144,14 @@ void FileSource::resize_file(std::uint32_t new_size) {
             UINT bw = 0;
             std::uint32_t chunk = (remaining > zeros.size()) ? zeros.size() : remaining;
             f_write(&file_, zeros.data(), chunk, &bw);
-            if (bw != chunk) return; // medium full/error; caller sees the short size
+            if (bw != chunk) {
+                // Medium full/error: the caller sees the short size. What was
+                // written goes again - a partial image is no use and would
+                // leave the volume full, with no room to save a setting
+                if (f_lseek(&file_, current_size) == FR_OK) f_truncate(&file_);
+                f_sync(&file_);
+                return;
+            }
             remaining -= bw;
         }
         f_sync(&file_);

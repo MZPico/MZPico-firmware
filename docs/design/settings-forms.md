@@ -87,7 +87,7 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider (on a 
 | `net` | `[cloud] net_relay`, `net_port` (Pico W) | WiFi → `A` |
 | `Drives` | one link row per floppy drive and Quick Disk: what is in it (issue #28) | Drives (a `K_FORM` page) |
 | `drv=<n><section>` | one drive (`drv=1fdc`, `drv=0qd`): the disk (a picker row), the folder format, the write protection | Drives → a drive |
-| `RAMdisks` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
+| `RAMdisk` | `[pico_rd]` and `[ramdisk]`: switch, size, storage, image, read only, "Fits?" (issue #30) | RAM disks (a `K_FORM` page) |
 | `rdadv=<section>` | the `mode=cow` details: pool, learning, a link to `=<section>` | RAM disks → Advanced... |
 | `Menu` | one link row per `[menu]` entry, "Add an entry...", "At power-on" (issue #29, `src/setup_page_menu.cpp`) | Menu (a `K_FORM` page) |
 | `menu=<ini key>` | one entry: Key, Name, Starts, Move up, Move down | Menu → an entry |

@@ -72,6 +72,14 @@ On 16 MB boards, a flash volume created before v0.3.0 works but lacks the
 protection against power loss during writes; copy the files off and reformat
 to upgrade it.
 
+## "flash:/ is full" when a setting is saved
+
+Saving writes a second copy of `mzpico.ini` before the old one goes, so a few
+KB must be free on the volume it is on. Settings → Card shows the free space.
+Delete or move something: RAM disk images (`pico_rd.img`, `ramdisk.img`) are
+usually the largest files on `flash:/`. The settings you had are not damaged.
+Firmware up to v0.7.0 says "Disk error" instead.
+
 ## Settings → Restart the card freezes the screen
 
 Press RESET once: the card has restarted by then and the menu appears.

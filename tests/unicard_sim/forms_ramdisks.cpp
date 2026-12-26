@@ -70,7 +70,7 @@ static void check(bool ok, const char* fmt, ...) {
 
 struct Page { bool ok; form::Header h; std::vector<form::Field> rows; };
 static void sink(const form::Field& f, void* user) { static_cast<Page*>(user)->rows.push_back(f); }
-static Page page(const std::string& ini, const char* name = "RAMdisks") {
+static Page page(const std::string& ini, const char* name = "RAMdisk") {
     Page p;
     form::Ctx c{ini.c_str(), nullptr, "test"};
     p.ok = form::build(c, name, p.h, sink, &p);
@@ -102,7 +102,7 @@ static void show(const Page& p, const char* name) {
 }
 
 struct Res { bool ok; form::Plan p; };
-static Res set(const std::string& ini, const char* sec, uint8_t act, const char* key, const char* value = "", const char* pg = "RAMdisks") {
+static Res set(const std::string& ini, const char* sec, uint8_t act, const char* key, const char* value = "", const char* pg = "RAMdisk") {
     Res r;
     form::Ctx c{ini.c_str(), nullptr, "test"};
     r.ok = form::plan(c, pg, act, sec, key, value, r.p);
@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
     {
         card(150);
         const Page p = page(def);
-        if (verbose) show(p, "RAMdisks (default ini)");
+        if (verbose) show(p, "RAMdisk (default ini)");
         CHECK(p.ok && (p.h.flags & form::PF_LIST) && !strcmp(p.h.title, "RAM disks (after a restart)"), "header '%s'", p.h.title);
         const std::string want = std::string(
             "MZPico RAM disk    on\n"
@@ -162,10 +162,10 @@ int main(int argc, char** argv) {
         int at = -1, clock = -1;
         for (unsigned i = 0; i < n; i++) {
             const char* l = reinterpret_cast<char*>(recs + i * form::PAGE_SIZE + 1);
-            if (!strcmp(l, "RAMdisks") && recs[i * form::PAGE_SIZE] == form::K_FORM) at = (int)i;
+            if (!strcmp(l, "RAMdisk") && recs[i * form::PAGE_SIZE] == form::K_FORM) at = (int)i;
             if (!strcmp(l, "Clock")) clock = (int)i;
         }
-        CHECK(at > 0 && clock == at + 1 && n <= 10, "RAMdisks in the page list (%d, Clock %d, %u pages)", at, clock, n);
+        CHECK(at > 0 && clock == at + 1 && n <= 10, "RAMdisk in the page list (%d, Clock %d, %u pages)", at, clock, n);
         CHECK(!page(def, "rdadv=").ok && !page(def, "rdadv=fdc").ok && !page(def, "rdadv=ramdisk").ok, "rdadv= of nothing");
     }
 
@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
         g_files["flash:/POP.IMG"] = 524288;
         const std::string ini = "[sramdisk]\r\n[ramdisk]\r\nsize=131072\r\n[pico_rd]\r\nimage=flash:/POP.IMG\r\nmode=cow\r\nread_only=true\r\n[pico_mgr]\r\n";
         const Page p = page(ini);
-        if (verbose) show(p, "RAMdisks (both on, cow)");
+        if (verbose) show(p, "RAMdisk (both on, cow)");
         CHECK(all(p) ==
             "MZPico RAM disk    on\n"
             "  Size      512K\n"
@@ -267,7 +267,7 @@ int main(int argc, char** argv) {
             card(70);                                       // not surely in RAM: a file
             WROTE(set(def, "ramdisk", NEXT, "enabled"), "enabled=true image=flash:/ramdisk.img");   // one page: no size needed
             card(70, 30);                                   // nor on flash:/
-            WROTE(set(def, "ramdisk", NEXT, "enabled"), "REFUSED flash:/ needs 64K, has 30K");
+            WROTE(set(def, "ramdisk", NEXT, "enabled"), "REFUSED flash:/ needs 64K, has 14K");
             card(150);
             WROTE(set("[fdc]\r\nbase_port=0xE4\r\n", "ramdisk", NEXT, "enabled"), "REFUSED Port E9 is used by fdc");
             // ramdisk2 is not this page's: the first section of a type is
@@ -300,13 +300,26 @@ int main(int argc, char** argv) {
         {
             const Page p = page("[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=1M\r\n");
             const form::Field* f = row(p, "pico_rd", "");
-            CHECK(f && !strcmp(f->line2, "flash:/ needs 960K, has 600K"), "disk line '%s'", f ? f->line2 : "");
+            CHECK(f && !strcmp(f->line2, "flash:/ needs 960K, has 584K"), "disk line '%s'", f ? f->line2 : "");
         }
-        card(150, 460);       // 448K more for 512K: inside the margin
-        CHECK(fits("[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=512K\r\n", "pico_rd") == "  Fits?     maybe not", "a nearly full volume");
+        card(150, 460);       // 448K more for 512K: only without the 16K kept for saving settings
+        CHECK(fits("[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=512K\r\n", "pico_rd") == "  Fits?     no: flash:/ full", "a volume without room for the reserve");
         Res r = set("[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=256K\r\n", "pico_rd", NEXT, "size");
-        WROTE(r, "size=512K");
-        CHECK(!strcmp(r.p.msg, "Saved, but it may not fit"), "said: '%s'", r.p.msg);
+        WROTE(r, "size=64K");  // 512K and 1M are skipped
+        card(150, 464);       // the same with exactly the reserve left
+        WROTE(set("[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=256K\r\n", "pico_rd", NEXT, "size"), "size=512K");
+        // two images still to be made share what is free
+        if (DELUXE) {
+            card(150, 600);
+            g_files.clear();
+            const char* two = "[pico_rd]\r\nimage=flash:/a.img\r\nsize=%s\r\n[ramdisk]\r\nimage=flash:/b.img\r\nsize=256K\r\n";
+            char ini[160];
+            snprintf(ini, sizeof(ini), two, "256K");
+            CHECK(fits(ini, "pico_rd") == "  Fits?     yes" && fits(ini, "ramdisk") == "  Fits?     yes", "256K + 256K in 600K");
+            snprintf(ini, sizeof(ini), two, "512K");
+            CHECK(fits(ini, "pico_rd") == "  Fits?     no: flash:/ full" && fits(ini, "ramdisk") == "  Fits?     no: flash:/ full", "512K + 256K in 600K: each would fit alone");
+            card(150, 600);
+        }
         // in RAM: 64K and 128K, and only what fits
         card(210);
         WROTE(set("[pico_rd]\r\n", "pico_rd", NEXT, "size"), "size=128K");
@@ -371,7 +384,7 @@ int main(int argc, char** argv) {
         // a full flash:/: no new image there
         card(150, 30);
         g_files.clear();
-        WROTE(set("[pico_rd]\r\n", "pico_rd", NEXT, "storage"), "REFUSED flash:/ needs 64K, has 30K");
+        WROTE(set("[pico_rd]\r\n", "pico_rd", NEXT, "storage"), "REFUSED flash:/ needs 64K, has 14K");
         if (DELUXE) {
             // the card has one cow disk
             card(200, 2000);
@@ -520,7 +533,7 @@ int main(int argc, char** argv) {
         CHECK(fits("[pico_rd]\r\nimage=flash:/big.img\r\nmode=cow\r\nsize=1M\r\n", "pico_rd") == "  Fits?     yes", "1M on an empty 2M flash");
         card(150, 1030);
         g_files.clear();
-        CHECK(fits("[pico_rd]\r\nimage=flash:/big.img\r\nmode=cow\r\nsize=1M\r\n", "pico_rd") == "  Fits?     maybe not", "1M with 6K to spare");
+        CHECK(fits("[pico_rd]\r\nimage=flash:/big.img\r\nmode=cow\r\nsize=1M\r\n", "pico_rd") == "  Fits?     no: flash:/ full", "1M with 6K to spare");
         card(150, 1000);
         g_files.clear();
         CHECK(fits("[pico_rd]\r\nimage=flash:/big.img\r\nmode=cow\r\nsize=1M\r\n", "pico_rd") == "  Fits?     no: flash:/ full", "1M into 1000K");
