@@ -100,36 +100,11 @@ void UnicardDevice::draftWifiSet(const char* ssid, const char* pass) {
     }
     wifi_tried_ = true;
     ffDone(draftEnd(FR_OK));
-    sts_note_ = draft_ != nullptr;
-}
-
-// SAVE of the WiFi page: the draft's network and password into the file as
-// it is; the other changes stay unsaved
-FRESULT UnicardDevice::draftSaveWifi() {
-    if (!draft_) return FR_OK;
-    char* text = nullptr;
-    size_t len = 0;
-    FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &text, &len);
-    static const char* const keys[3] = { "wifi_ssid", wifi_secret::KEY_ENC, wifi_secret::KEY_PLAIN };
-    for (int i = 0; i < 3 && r == FR_OK; i++) {
-        std::string v;
-        form::ini_value(draft_, "cloud", keys[i], v);
-        char* q = static_cast<char*>(malloc(2 * v.size() + 3));
-        char* out = nullptr;
-        if (q) iniQuote(q, v.c_str());
-        r = q ? ini_edit::set(text, "cloud", keys[i], q, &out, &len) : FR_NOT_ENOUGH_CORE;
-        free(q);
-        if (r == FR_OK) { free(text); text = out; }
-    }
-    if (r == FR_OK) r = len > ini_edit::MAX_FILE ? FR_DENIED : ini_edit::store(fil_, picoConfigPath.c_str(), text, len);
-    if (r == FR_OK) draftWifiSaved(text);
-    free(text);
-    if (r == FR_OK) draftSettle();
-    return r;
+    sts_note_ = draft_pages_;
 }
 
 // `ini` is the file now: the network in use is no longer a try, and a
-// password typed in Options may have replaced an unreadable one
+// password typed in All settings may have replaced an unreadable one
 void UnicardDevice::draftWifiSaved(const char* ini) {
     wifi_tried_ = false;
     if (!wifi_secret::unreadable()) return;
@@ -148,7 +123,6 @@ void UnicardDevice::draftWifiRevert() {
 #else
 // No WiFi on this board
 void UnicardDevice::draftWifiSet(const char*, const char*) {}
-FRESULT UnicardDevice::draftSaveWifi() { return FR_INVALID_PARAMETER; }
 void UnicardDevice::draftWifiSaved(const char*) {}
 void UnicardDevice::draftWifiRevert() {}
 #endif

@@ -876,16 +876,16 @@ void UnicardDevice::cmdSetConfig() {
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
     draftBegin();
     ffDone(draftEnd(applyConfig(sec, key, val)));
-    sts_note_ = draft_ != nullptr;
+    sts_note_ = draft_pages_;
 }
 
 // One key into the loaded config and its file, with what follows from it
 FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char* val) {
 #ifdef MZPICO_WIFI_SECRET
-    // a password set as a key (Options, SETCONFIG) is stored scrambled
+    // a password set as a key (All settings, SETCONFIG) is stored scrambled
     if (wifi_secret::is_key(sec, key) == 1) return storeWifiPassword(val);
 #else
-    // no WiFi on this board: removing the password (the masked Options row
+    // no WiFi on this board: removing the password (the masked row
     // stands for both keys) removes the scrambled one too
     if (wifi_secret::is_key(sec, key) == 1 && !*val) {
         const FRESULT e = setConfigKey(sec, wifi_secret::KEY_ENC, "", "");
@@ -1187,8 +1187,7 @@ void UnicardDevice::cmdForm() {
         const bool ok = form::build(c, page.c_str(), h, formSink, this);
         iniFree(ini);
         if (!ok) { std::vector<uint8_t>().swap(form_recs_); setError(uc::errBAD_PARAM); return; }
-        if (draft_) h.flags |= form::PF_UNSAVED;
-        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), form_recs_.data());
+        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), draft_pages_, form_recs_.data());
         stream_ = Stream::FORM;
         streamNext();
         return;
@@ -1884,10 +1883,10 @@ RAM_FUNC int UnicardDevice::readStatus(MZDevice* self, uint8_t, uint8_t* dt, uin
         else if (d->phase_ == Phase::DOUTRQ || d->phase_ == Phase::PARAMRQ)
             ret = static_cast<uint8_t>(d->buf_count_ > 255 ? 255 : d->buf_count_);
         else if (d->stream_ != Stream::NONE) ret = d->rec_count_;
-        else ret = d->sts_note_;
+        else ret = static_cast<uint8_t>(d->sts_note_);
         break;
     case 3:
-        ret = static_cast<uint8_t>(d->ff_res_);
+        ret = d->sts_note_ && !d->sts_err_ ? static_cast<uint8_t>(d->sts_note_ >> 8) : static_cast<uint8_t>(d->ff_res_);
         break;
     default:
         ret = 0x00; // parked

@@ -84,26 +84,16 @@ static int next_setting(const char*& p, std::string& a, std::string& v) {
     return 0;
 }
 
-// The same sections, keys and values in the same order. Line ends, spacing,
-// quotes and comments do not count: a changed line loses its trailing comment,
-// and setting the value back must not leave "unsaved" behind
-static bool same_settings(const char* x, const char* y) {
-    static std::string xa, xv, ya, yv;                 // not on the core-1 stack
-    for (;;) {
-        const int t = next_setting(x, xa, xv);
-        if (t != next_setting(y, ya, yv)) return false;
-        if (!t) return true;
-        if (strcasecmp(xa.c_str(), ya.c_str()) || (t == 2 && xv != yv)) return false;
-    }
-}
-
-// A draft that says what the file says is no draft. If the file cannot be
-// read now, the changes count as unsaved
+// Which pages the draft changes. One that changes nothing is no draft: the
+// text goes, and with it what an edit did to a line's spacing and comment. If
+// the file cannot be read now, what was unsaved stays so
 void UnicardDevice::draftSettle() {
+    if (!draft_) { draft_pages_ = 0; return; }
     char* f = nullptr;
-    if (!draft_ || ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &f, nullptr) != FR_OK) return;
-    if (same_settings(draft_, f)) { free(draft_); draft_ = nullptr; }
+    const bool read = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &f, nullptr) == FR_OK;
+    if (read || !draft_pages_) draft_pages_ = form::changed_pages(draft_, f);
     free(f);
+    if (!draft_pages_) { free(draft_); draft_ = nullptr; }
 }
 
 // The level of a sound device before Settings changes it; false: no room
@@ -156,6 +146,7 @@ FRESULT UnicardDevice::draftSave() {
     levels_n_ = 0;
     free(draft_);
     draft_ = nullptr;
+    draft_pages_ = 0;
     return FR_OK;
 }
 
@@ -163,6 +154,7 @@ FRESULT UnicardDevice::draftSave() {
 void UnicardDevice::draftDrop(bool reset) {
     free(draft_);
     draft_ = nullptr;
+    draft_pages_ = 0;
     while (levels_n_) {
         const Level& l = levels_[--levels_n_];
         l.dev->setAudioLevel(l.ctrl, l.value);
@@ -174,20 +166,16 @@ void UnicardDevice::draftDrop(bool reset) {
 
 void UnicardDevice::cmdDraft() {
     const uint8_t op = buf_[0], n = buf_[1];
-    const char* sec = reinterpret_cast<char*>(buf_ + 2);
-    sec += strlen(sec) + 1;
     closeDir();
     if (!draft_open_) { setError(uc::errBAD_PARAM); return; }
     FRESULT r = FR_OK;
     if (op == form::OP_SAVE) {
         if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
-        if (!sec[0]) r = draftSave();
-        else if (!strcasecmp(sec, "cloud")) r = draftSaveWifi();
-        else { setError(uc::errBAD_PARAM); return; }
+        r = draftSave();
     } else {
         draftDrop(false);
         if (n) draft_open_ = false;
     }
     ffDone(r);
-    if (r == FR_OK) sts_note_ = draft_ != nullptr;
+    if (r == FR_OK) sts_note_ = draft_pages_;
 }

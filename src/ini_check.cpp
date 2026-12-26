@@ -752,7 +752,7 @@ void check(Ctx& c, size_t text_len) {
 
     if (!mgr) {
         line(c.a, mgr_off ? "[pico_mgr] is switched off" : "No [pico_mgr] device");
-        line(c.b, "no menu and no Settings");
+        line(c.b, "no menu and no Setup");
         add(c, INICHK_ERROR, INICHK_NO_MGR, "pico_mgr", mgr_off ? "enabled" : "");
     }
     if (!boots) {

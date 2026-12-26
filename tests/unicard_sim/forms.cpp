@@ -61,7 +61,7 @@ static Res set(const std::string& ini, const char* pg, uint8_t act, const char* 
     return r;
 }
 static bool refused(const Res& r, const char* msg) { return r.ok && r.p.code == 1 && !r.p.write && !strcmp(r.p.msg, msg); }
-static bool written(const Res& r, const char* sec, const char* key, const char* val, const char* msg = "Set: save+restart on Config") {
+static bool written(const Res& r, const char* sec, const char* key, const char* val, const char* msg = "Set: save+restart on Exit") {
     return r.ok && r.p.code == 0 && r.p.write && r.p.wsec == sec && r.p.wkey == key && r.p.wval == val && !strcmp(r.p.msg, msg);
 }
 static void show(const Page& p, const char* name) {
@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         const unsigned n = form::pages(recs, 16);
         std::string l;
         for (unsigned i = 0; i < n; i++) l += std::string(reinterpret_cast<char*>(recs + i * form::PAGE_SIZE + 1)) + "/" + std::to_string(recs[i * form::PAGE_SIZE]) + " ";
-        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Drives/6 RAMdisk/6 Clock/5 Menu/6 Config/3 Devices/6 Options/4 ";
+        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Drives/6 RAMdisk/6 Clock/5 Menu/6 Config/3 Devices/6 Exit/7 ";
         CHECK(l == want, "pages: '%s'", l.c_str());
     }
 
@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
         if (verbose) show(d, "Devices (default ini)");
         CHECK(d.ok && (d.h.flags & form::PF_LIST) && !strcmp(d.h.title, "Device             On  Port"), "Devices header '%s'", d.h.title);
         std::string order;
-        for (const auto& f : d.rows) order += std::string(f.sec) + " ";
+        for (const auto& f : d.rows) if (f.sec[0]) order += std::string(f.sec) + " ";
         CHECK(order == "sramdisk pico_rd pico_mgr fdc qd psg ctc ramdisk ", "Devices order '%s'", order.c_str());
         CHECK(text(d, "sramdisk") == "SRAM card (boot)   on  0xF8", "sramdisk row '%s'", text(d, "sramdisk").c_str());
         CHECK(text(d, "pico_rd") == "MZPico RAM disk    on  0x45", "pico_rd row '%s'", text(d, "pico_rd").c_str());
@@ -137,7 +137,7 @@ int main(int argc, char** argv) {
               && (m.rows[1].flags & form::F_SET) && !strcmp(m.rows[1].line1, "Ports B0-B7"), "dev=fdc off and moved");
         const Page l = page("[fdc]\r\n[fdc2]\r\nread_ports=1,2,3,4\r\nwrite_ports=1,2,3,4,5,6,7,8\r\n", "dev=fdc2");
         CHECK(l.rows.size() == 3 && !strcmp(l.h.title, "[fdc2] Floppy drives") && !strcmp(l.rows[1].text, "Base port          list") && (l.rows[1].flags & form::F_LOCK)
-              && !strcmp(l.rows[1].edit, "Port lists set: see Options") && !strcmp(l.rows[1].line1, "Ports 01-08"), "dev=fdc2 with port lists '%s'", l.rows.size() == 3 ? l.rows[1].line1 : "");
+              && !strcmp(l.rows[1].edit, "Port lists: see All settings") && !strcmp(l.rows[1].line1, "Ports 01-08"), "dev=fdc2 with port lists '%s'", l.rows.size() == 3 ? l.rows[1].line1 : "");
         const Page two = page("[fdc]\r\n[fdc2]\r\nbase_port=0xB8\r\n[foo]\r\n[cloud]\r\n", "Devices");
         CHECK(text(two, "fdc2") == "Floppy drives 2    on  0xB8" && !row(two, "foo") && !row(two, "cloud"), "Devices: a second fdc '%s'", text(two, "fdc2").c_str());
         // a device the ini does not have: off, CR on the switch adds it, the port waits
@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
         // a switched-off device may be moved anywhere: it is said, not refused
         const std::string off = "[fdc]\r\n[fdc2]\r\nenabled=false\r\nbase_port=0xB8\r\n";
         CHECK(written(set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA"), "fdc2", "base_port", "0xDA", "Set, but fdc uses DA"), "moving a device that is off: '%s'", set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA").p.msg);
-        CHECK(refused(set("[fdc]\r\n[fdc2]\r\nread_ports=1,2,3,4\r\nwrite_ports=1,2,3,4,5,6,7,8\r\n", "dev=fdc2", form::ACT_SET, "base_port", "0xB8"), "Port lists set: see Options"), "port lists lock the base port");
+        CHECK(refused(set("[fdc]\r\n[fdc2]\r\nread_ports=1,2,3,4\r\nwrite_ports=1,2,3,4,5,6,7,8\r\n", "dev=fdc2", form::ACT_SET, "base_port", "0xB8"), "Port lists: see All settings"), "port lists lock the base port");
         if (DELUXE) {
             // ramdisk keeps its strobe on F8 wherever it goes; its other ports must be free
             CHECK(written(set("[sramdisk]\r\n[ramdisk]\r\n", "dev=ramdisk", form::ACT_SET, "base_port", "0xA0"), "ramdisk", "base_port", "0xA0"), "ramdisk moved");
@@ -209,15 +209,15 @@ int main(int argc, char** argv) {
         }
     }
 
-    // ---- the Options page takes the same changes and says what the Devices page refuses
+    // ---- "All settings" takes the same changes and says what the Devices page refuses
     {
         const std::string ini = "[fdc]\r\n[fdc2]\r\nenabled=false\r\n[qd]\r\n[pico_mgr]\r\n";
-        CHECK(written(set(ini, "=fdc2", form::ACT_NEXT, "enabled"), "fdc2", "enabled", "", "Set, but fdc uses D8"), "Options: switched on with a warning: '%s'", set(ini, "=fdc2", form::ACT_NEXT, "enabled").p.msg);
-        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x50"), "qd", "base_port", "0x50", "Set, but pico_mgr uses 50"), "Options: moved with a warning: '%s'", set(ini, "=qd", form::ACT_SET, "base_port", "0x50").p.msg);
-        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x60"), "qd", "base_port", "0x60"), "Options: a free port, no warning");
-        CHECK(written(set(ini, "=fdc2", form::ACT_SET, "base_port", "0x50"), "fdc2", "base_port", "0x50"), "Options: a device that is off, no warning");
-        CHECK(written(set(ini, "=qd", form::ACT_NEXT, "enabled"), "qd", "enabled", "false"), "Options: switching off");
-        CHECK(written(set(ini, "=fdc", form::ACT_NEXT, "write_protected"), "fdc", "write_protected", "true"), "Options: other keys as before");
+        CHECK(written(set(ini, "=fdc2", form::ACT_NEXT, "enabled"), "fdc2", "enabled", "", "Set, but fdc uses D8"), "All settings: switched on with a warning: '%s'", set(ini, "=fdc2", form::ACT_NEXT, "enabled").p.msg);
+        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x50"), "qd", "base_port", "0x50", "Set, but pico_mgr uses 50"), "All settings: moved with a warning: '%s'", set(ini, "=qd", form::ACT_SET, "base_port", "0x50").p.msg);
+        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x60"), "qd", "base_port", "0x60"), "All settings: a free port, no warning");
+        CHECK(written(set(ini, "=fdc2", form::ACT_SET, "base_port", "0x50"), "fdc2", "base_port", "0x50"), "All settings: a device that is off, no warning");
+        CHECK(written(set(ini, "=qd", form::ACT_NEXT, "enabled"), "qd", "enabled", "false"), "All settings: switching off");
+        CHECK(written(set(ini, "=fdc", form::ACT_NEXT, "write_protected"), "fdc", "write_protected", "true"), "All settings: other keys as before");
     }
 
     // ---- the WiFi page's advanced rows
@@ -294,6 +294,79 @@ int main(int argc, char** argv) {
         r = set(def, "menu=key_e", form::ACT_NEXT, "Move down", "");
         CHECK(r.ok && r.p.code == 1 && !r.p.move && !strcmp(r.p.msg, "It is the last already"), "Menu move down at the end: refused ('%s')", r.p.msg);
         CHECK(written(set(def, "Menu", form::ACT_SET, "power", "flash:/boot.mzf"), "sramdisk", "image", "flash:/boot.mzf", "No boot menu after restart!"), "Menu power-on: [sramdisk] image");
+    }
+
+    // ---- the stars: which page of the list a change belongs to (setup_changes.cpp)
+    {
+        uint8_t list[16 * form::PAGE_SIZE];
+        const unsigned n = form::pages(list, 16);
+        const auto label = [&](unsigned i) { return std::string((const char*)list + i * form::PAGE_SIZE + 1); };
+        std::string all;
+        for (unsigned i = 0; i < n; i++) all += label(i) + " ";
+        const bool deluxe = all.find("Sound ") != std::string::npos, w = all.find("WiFi ") != std::string::npos;
+        CHECK(all == std::string("Card ") + (w ? "WiFi " : "") + (deluxe ? "Sound " : "") + "Drives RAMdisk Clock Menu Config Devices Exit ", "the page list: '%s'", all.c_str());
+        CHECK(n <= form::MAX_PAGES && list[(n - 1) * form::PAGE_SIZE] == form::K_EXIT, "Exit is the last of %u pages", n);
+        const auto stars = [&](const std::string& ini, const std::string& file) {
+            const uint16_t m = form::changed_pages(ini.c_str(), file.c_str());
+            std::string s;
+            for (unsigned i = 0; i < 16; i++) if (m & (1u << i)) s += (s.empty() ? "" : " ") + (i < n ? label(i) : "?");
+            return s;
+        };
+        const std::string WIFI = w ? "WiFi" : "Devices", SOUND = deluxe ? "Sound" : "Devices";
+        const std::string base = "[menu]\r\nkey_b=Basic|@basic\r\nkey_e=Explorer|@explorer\r\n[sramdisk]\r\n[pico_rd]\r\nimage=flash:/a.img\r\nsize=65536\r\n[pico_mgr]\r\n[fdc]\r\nimage_disk1=sd:/a.dsk\r\n[qd]\r\n[psg]\r\nvolume=30\r\n[ctc]\r\n[clock]\r\n[cloud]\r\nwifi_ssid=Home\r\n[ramdisk]\r\n[fdc2]\r\n[sramdisk2]\r\n[pico_rd2]\r\n[explorer]\r\nx=1\r\n";
+        // a line put behind a section's header
+        const auto with = [&](const std::string& sec, const std::string& line) {
+            std::string s = base;
+            const std::string h = "[" + sec + "]\r\n";
+            return s.insert(s.find(h) + h.size(), line + "\r\n");
+        };
+        CHECK(stars(base, base) == "" && stars(with("fdc", ""), base) == "" && stars(with("fdc", "; note"), base) == "", "no change, no star");
+        const struct { const char *sec, *line; std::string page; } K[] = {
+            {"cloud", "wifi_password_enc=v1:x", WIFI}, {"cloud", "wifi_password=x", WIFI}, {"cloud", "net_relay=x", WIFI}, {"cloud", "net_port=81", WIFI}, {"cloud", "other=1", WIFI},
+            {"psg", "tone0_pan=1", SOUND}, {"psg", "noise_pan=1", SOUND}, {"ctc", "volume=1", SOUND}, {"ctc", "pan=1", SOUND},
+            {"fdc", "image_disk4=sd:/x.dsk", "Drives"}, {"fdc", "fs_disk1=cpm", "Drives"}, {"fdc", "write_protected2=true", "Drives"}, {"fdc2", "image_disk1=sd:/x.dsk", "Drives"},
+            {"qd", "image=sd:/x.mzq", "Drives"}, {"qd", "write_protected=true", "Drives"}, {"fdc", "write_protected=true", "Devices"},
+            {"pico_rd", "enabled=false", "RAMdisk"}, {"pico_rd", "read_only=true", "RAMdisk"}, {"pico_rd", "mode=cow", "RAMdisk"}, {"ramdisk", "cow_pool=9", "RAMdisk"}, {"ramdisk", "learn=false", "RAMdisk"},
+            {"ramdisk", "image=sd:/x", "RAMdisk"}, {"ramdisk", "base_port=0xB0", "Devices"}, {"ramdisk", "learn_cap=9", "Devices"}, {"pico_rd2", "enabled=false", "Devices"}, {"pico_rd2", "image=sd:/x", "Devices"},
+            {"clock", "timezone=UTC0", "Clock"}, {"clock", "ntp_server=off", "Clock"}, {"menu", "key_1=x|@basic", "Menu"}, {"sramdisk", "image=@explorer", "Menu"}, {"sramdisk2", "image=@explorer", "Devices"},
+            {"sramdisk", "in_ram=true", "Devices"}, {"sramdisk", "allow_boot=false", "Devices"}, {"sramdisk", "read_only=no", "Devices"}, {"sramdisk", "size=9", "Devices"},
+            {"qd", "enabled=false", "Devices"}, {"psg", "enabled=false", "Devices"}, {"fdc2", "base_port=0xB8", "Devices"},
+            {"fdc", "read_ports=1", "Devices"}, {"fdc", "typo=1", "Devices"}, {"explorer", "y=1", "Devices"},
+        };
+        for (const auto& k : K) {
+            CHECK(stars(with(k.sec, k.line), base) == k.page, "[%s] %s: '%s', expected '%s'", k.sec, k.line, stars(with(k.sec, k.line), base).c_str(), k.page.c_str());
+            CHECK(stars(base, with(k.sec, k.line)) == k.page, "[%s] %s removed", k.sec, k.line);
+        }
+        // sections: the line is the device's switch
+        CHECK(stars(base + "[psg2]\r\n", base) == "Devices" && stars(base + "[ramdisk]\r\n", base) == "RAMdisk" && stars(base + "[foo]\r\n", base) == "Devices", "a section added");
+        CHECK(stars(base, base + "[psg2]\r\nvolume=5\r\n") == (deluxe ? "Sound Devices" : "Devices"), "a section removed: '%s'", stars(base, base + "[psg2]\r\nvolume=5\r\n").c_str());
+        CHECK(stars("[fdc]\r\n[qd]\r\n", "[qd]\r\n[fdc]\r\n") == "Devices" && stars("[fdc]\r\n[ramdisk]\r\n", "[ramdisk]\r\n[fdc]\r\n") == "Devices" && stars("[clock]\r\n[fdc]\r\n", "[fdc]\r\n[clock]\r\n") == "", "the order the devices start in");
+        // the menu's order counts, the order of other keys does not
+        CHECK(stars("[menu]\r\nkey_a=1\r\nkey_b=2\r\n", "[menu]\r\nkey_b=2\r\nkey_a=1\r\n") == "Menu", "a menu entry moved");
+        CHECK(stars("[fdc]\r\nimage_disk1=a\r\nenabled=no\r\n", "[fdc]\r\nenabled=no\r\nimage_disk1=a\r\n") == "", "a key set again at the end of its section");
+        CHECK(stars("[fdc]\r\nimage_disk1=a\r\nimage_disk2=b\r\n", "[fdc]\r\nimage_disk1=b\r\nimage_disk2=a\r\n") == "Drives", "two values traded");
+        // a default spelled out, or a value in another spelling, is no change
+        for (const char* k : {"qd|enabled=true", "qd|enabled=Yes", "qd|enabled=off", "sramdisk|image=@menu", "sramdisk|read_only=1", "ctc|volume=20", "psg|tone1_pan=0x50", "fdc|base_port=0xd8", "ramdisk|base_port=0xE9", "fdc|fs_disk1=auto", "fdc|image_disk2=", "cloud|net_port=80", "clock|timezone=CET-1CEST,M3.5.0,M10.5.0/3"}) {
+            const char* bar = strchr(k, '|');
+            const std::string sec(k, bar - k);
+            CHECK(stars(with(sec, bar + 1), base) == "", "%s says what holds anyway: '%s'", k, stars(with(sec, bar + 1), base).c_str());
+        }
+        CHECK(stars("[fdc]\r\nwrite_protected=true\r\nwrite_protected1=false\r\n", "[fdc]\r\nwrite_protected=true\r\n") == "Drives", "no default without a fixed one");
+        CHECK(stars("[pico_rd]\r\nimage=flash:/a.img\r\nsize=65536\r\n", "[pico_rd]\r\nimage=flash:/a.img\r\n") == "RAMdisk", "a disk's size is not its default when the image has another");
+        CHECK(stars("[fdc]\r\nenabled=no\r\n", "[fdc]\r\nenabled=False\r\n") == "" && stars("[cloud]\r\nwifi_ssid=\"ab\"\r\n", "[cloud]\r\nwifi_ssid = ab ; x\r\n") == "", "spelling");
+        CHECK(form::changed_pages("", nullptr) != 0, "a file that cannot be read: unsaved");
+    }
+    // the last row of Devices opens the every-key editor
+    {
+        const Page d = page(def, "Devices");
+        const form::Field& r = d.rows.back();
+        CHECK(!strcmp(r.text, "All settings (expert)...") && r.widget == form::W_LINK && !strcmp(r.key, "ini") && !(r.flags & form::F_SET), "Devices: '%s'", r.text);
+        const Page i = page(def, "ini");
+        CHECK(i.ok && i.rows.size() > 5 && i.rows.back().widget == form::W_ADD, "its page");
+        std::string many;
+        for (int k = 0; k < 40; k++) many += "[qd" + std::to_string(k) + "x]\r\n[psg" + std::to_string(k) + "]\r\n";
+        const Page m = page(many, "Devices");
+        CHECK(m.rows.size() == form::MAX_ROWS && !strcmp(m.rows.back().key, "ini"), "still there after many devices (%zu)", m.rows.size());
     }
 
     printf("forms [%s]: %d checks, %d failures\n", FORMS_BOARD, checks, fails);

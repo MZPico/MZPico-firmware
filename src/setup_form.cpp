@@ -337,9 +337,9 @@ static bool build_section(const Ctx& c, const std::string& sec, Header& h, Sink 
     return true;
 }
 
-// -------------------- "ini" / "ini0" / "types" --------------------
+// -------------------- "ini" / "types" --------------------
 
-static void build_ini(const Ctx& c, bool entered, Header& h, Sink sink, void* user) {
+static void build_ini(const Ctx& c, Header& h, Sink sink, void* user) {
     h.flags = PF_LIST;
     strcpy(h.title, "Sections of mzpico.ini:");
     if (!sink) return;
@@ -347,13 +347,6 @@ static void build_ini(const Ctx& c, bool entered, Header& h, Sink sink, void* us
     sections(c.ini, secs);
     for (size_t i = 0; i < secs.size(); i++) {
         const Sec& s = secs[i];
-        if (!entered) {                       // the page as the page list shows it
-            if (i >= L_ROWS) break;
-            Field& f = blank(W_INFO);
-            two_col(f.text, s.name.c_str(), 10, (s.flags & 4) ? "(off)" : "");
-            sink(f, user);
-            continue;
-        }
         const IniSection* t = ini_section_find(s.type.c_str());
         const char* d = (s.flags & 4) ? "(switched off)" : !(s.flags & 1) ? "(unknown type)"
                       : !(s.flags & 2) ? "(other board)" : t ? t->desc : "";
@@ -365,7 +358,6 @@ static void build_ini(const Ctx& c, bool entered, Header& h, Sink sink, void* us
         strcpy(f.line2, "CR: its settings");
         sink(f, user);
     }
-    if (!entered) return;
     Field& f = blank(W_ADD);
     strcpy(f.text, " Add a section...");
     strcpy(f.line2, "A device or [cloud]");
@@ -407,7 +399,7 @@ struct Dev {
 // then the device types it does not have: for the user those are simply off
 static void devices(const char* ini, std::vector<Dev>& out) {
     std::vector<Sec> secs;
-    scan(ini, &secs, nullptr, nullptr);       // all of them: one past the Options list's end still holds ports
+    scan(ini, &secs, nullptr, nullptr);       // all of them: one past the list's end still holds ports
     for (const Sec& s : secs) {
         const IniSection* cat = ini_section_find(s.type.c_str());
         const DevPortInfo* info = dev_port_find(s.type.c_str());
@@ -523,7 +515,7 @@ static void build_devices(const Ctx& c, Header& h, Sink sink, void* user) {
     if (!sink) return;
     std::vector<Dev> devs;
     devices(c.ini, devs);
-    if (devs.size() > MAX_ROWS) devs.resize(MAX_ROWS);
+    if (devs.size() > MAX_ROWS - 1) devs.resize(MAX_ROWS - 1);
     for (const Dev& d : devs) {
         // "Floppy drives", and "Floppy drives 2" for [fdc2]
         std::string name = d.cat->desc;
@@ -550,6 +542,13 @@ static void build_devices(const Ctx& c, Header& h, Sink sink, void* user) {
         }
         sink(f, user);
     }
+    // the every-key editor, a page of the setup program's own (setup.c)
+    Field& f = blank(W_LINK);
+    strcpy(f.text, "All settings (expert)...");
+    strcpy(f.key, "ini");
+    strcpy(f.line1, "Everything in mzpico.ini,");
+    strcpy(f.line2, "section by section");
+    sink(f, user);
 }
 
 static bool build_device(const Ctx& c, const char* sec, Header& h, Sink sink, void* user) {
@@ -582,7 +581,7 @@ static bool build_device(const Ctx& c, const char* sec, Header& h, Sink sink, vo
     put(f->sec, d->sec.c_str(), 31);
     strcpy(f->key, "base_port");
     strcpy(f->edit, val);
-    const char* lock = p.fixed ? "Fixed: MZ-800 system ports" : p.lists ? "Port lists set: see Options"
+    const char* lock = p.fixed ? "Fixed: MZ-800 system ports" : p.lists ? "Port lists: see All settings"
                      : !d->there ? "Switch it on first" : nullptr;
     if (lock) { f->flags |= F_LOCK; strcpy(f->edit, lock); }
     ports_text(p, f->line1, sizeof(f->line1));
@@ -595,7 +594,7 @@ static bool build_device(const Ctx& c, const char* sec, Header& h, Sink sink, vo
     strcpy(f->text, "All its settings...");
     put(f->sec, d->sec.c_str(), 31);
     snprintf(f->key, sizeof(f->key), "=%.30s", d->sec.c_str());
-    strcpy(f->line2, "As on the Options page");
+    strcpy(f->line2, "Every key of the section");
     sink(*f, user);
     return true;
 }
@@ -666,7 +665,7 @@ static void build_sound(const Ctx& c, Header& h, Sink sink, void* user) {
     for (const Sec& s : secs) if ((s.flags & 6) == 2 && (s.type == "psg" || s.type == "ctc")) any = true;
     if (!any) {
         info(sink, user, 3, "", "No sound device in the ini");
-        info(sink, user, 4, "", "(add psg or ctc on Options)");
+        info(sink, user, 4, "", "(see Devices, All settings)");
         return;
     }
     info(sink, user, 3, "", "Changes are heard at once");
@@ -798,8 +797,7 @@ bool needs_card(const char* page) {
 __attribute__((noinline)) static bool build_here(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     memset(&h, 0, sizeof(h));
     if (page[0] == '=' && page[1]) return build_section(c, page + 1, h, sink, user);
-    if (!strcmp(page, "ini")) { build_ini(c, true, h, sink, user); return true; }
-    if (!strcmp(page, "ini0")) { build_ini(c, false, h, sink, user); return true; }
+    if (!strcmp(page, "ini")) { build_ini(c, h, sink, user); return true; }
     if (!strcmp(page, "types")) { build_types(h, sink, user); return true; }
     if (!strcmp(page, "sound")) { build_sound(c, h, sink, user); return true; }
     if (!strcmp(page, DEVICES)) { build_devices(c, h, sink, user); return true; }
@@ -815,27 +813,34 @@ __attribute__((noinline)) static bool build_here(const Ctx& c, const char* page,
     return false;
 }
 
-unsigned pages(uint8_t* out, unsigned max) {
-    static const struct { uint8_t kind; const char* label; uint8_t board; } P[] = {   // board: 1 Deluxe, 2 Pico W
-        { K_CARD, "Card", 0 },
-        { K_WIFI, "WiFi", 2 },
-        { K_SOUND, "Sound", 1 },
-        { K_FORM, "Drives", 0 },        // floppy drives and the Quick Disk: setup_page_drives.cpp
-        { K_FORM, rdpage::PAGE, 0 },    // the RAM disks, in plain words (setup_page_ramdisks.cpp)
-        { K_CLOCK, "Clock", 0 },
-        { K_FORM, menu_page::LIST, 0 }, // the boot menu's entries, what starts at power-on
-        { K_CONFIG, "Config", 0 },      // holds "Restart the card"
-        { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports
-        { K_OPTIONS, "Options", 0 },    // last: the every-key editor
-    };
-    unsigned n = 0;
-    for (const auto& p : P) {
+static const struct PageEntry { uint8_t kind; const char* label; uint8_t board; } PAGES[] = {   // board: 1 Deluxe, 2 Pico W
+    { K_CARD, "Card", 0 },
+    { K_WIFI, "WiFi", 2 },
+    { K_SOUND, "Sound", 1 },
+    { K_FORM, "Drives", 0 },        // floppy drives and the Quick Disk: setup_page_drives.cpp
+    { K_FORM, rdpage::PAGE, 0 },    // the RAM disks, in plain words (setup_page_ramdisks.cpp)
+    { K_CLOCK, "Clock", 0 },
+    { K_FORM, menu_page::LIST, 0 }, // the boot menu's entries, what starts at power-on
+    { K_CONFIG, "Config", 0 },      // the configuration files
+    { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports, every key
+    { K_EXIT, "Exit", 0 },          // last: save, restart, leave
+};
+static_assert(sizeof(PAGES) / sizeof(PAGES[0]) <= MAX_PAGES, "a bit per page, and the Z80's table");
+
+static bool on_board(const PageEntry& p) {
 #ifndef BOARD_DELUXE
-        if (p.board == 1) continue;
+    if (p.board == 1) return false;
 #endif
 #ifndef USE_PICO_W
-        if (p.board == 2) continue;
+    if (p.board == 2) return false;
 #endif
+    return true;
+}
+
+unsigned pages(uint8_t* out, unsigned max) {
+    unsigned n = 0;
+    for (const auto& p : PAGES) {
+        if (!on_board(p)) continue;
         if (n == max) break;
         uint8_t* r = out + n++ * PAGE_SIZE;
         memset(r, 0, PAGE_SIZE);
@@ -843,6 +848,16 @@ unsigned pages(uint8_t* out, unsigned max) {
         strncpy(reinterpret_cast<char*>(r + 1), p.label, 8);
     }
     return n;
+}
+
+int page_index(uint8_t kind, const char* label) {
+    int n = 0;
+    for (const auto& p : PAGES) {
+        if (!on_board(p)) continue;
+        if (p.kind == kind && (!label || !strcmp(p.label, label))) return n;
+        n++;
+    }
+    return -1;
 }
 
 // -------------------- OP_SET --------------------
@@ -899,7 +914,7 @@ static bool plan_type(const Ctx& c, const char* type, Plan& p) {
 
 // "dev=<section>": the device's switch and its base port. A change that
 // would put it on a port of another running device is refused here (the
-// Options page only warns: it is the editor for everything the file allows)
+// "All settings" only warns: it is the editor for everything the file allows)
 static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char* key, const char* value, Plan& p) {
     std::vector<Dev> devs;
     devices(c.ini, devs);
@@ -922,7 +937,7 @@ static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char*
         DevPorts cur;
         ports_of(c.ini, *d, nullptr, cur);
         if (cur.fixed) { refuse(p, "Fixed: MZ-800 system ports"); return true; }
-        if (cur.lists) { refuse(p, "Port lists set: see Options"); return true; }
+        if (cur.lists) { refuse(p, "Port lists: see All settings"); return true; }
         if (!d->there) { refuse(p, "Switch it on first"); return true; }
         const DevPortInfo& t = *d->info;
         const uint8_t dflt = t.nwrite ? t.wr[0] : t.rd[0];
@@ -944,7 +959,7 @@ static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char*
     p.wsec = d->sec;
     p.wkey = key;
     p.wval = v;
-    if (!p.msg[0]) strcpy(p.msg, "Set: save+restart on Config");
+    if (!p.msg[0]) strcpy(p.msg, "Set: save+restart on Exit");
     p.find_page = page;
     p.find_key = key;
     return true;
@@ -1014,9 +1029,9 @@ __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, 
     p.wsec = section;
     p.wkey = key;
     p.wval = v;
-    strcpy(p.msg, "Set: save+restart on Config");
+    strcpy(p.msg, "Set: save+restart on Exit");
     // a device switched on, or moved, onto a port of another running device:
-    // the Options page says so (the Devices page refuses it)
+    // "All settings" says so (the device's own page refuses it)
     {
         const bool en = !strcasecmp(key, "enabled"), port = !strcasecmp(key, "base_port");
         std::vector<Dev> devs;
@@ -1064,11 +1079,12 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
 
 // -------------------- records --------------------
 
-void pack_header(const Header& h, unsigned rows, uint8_t* out) {
+void pack_header(const Header& h, unsigned rows, uint16_t unsaved, uint8_t* out) {
     memset(out, 0, ROW_SIZE);
     out[0] = VERSION;
-    out[1] = h.flags;
+    out[1] = (uint8_t)(h.flags | (unsaved >> 8) << 4);
     out[2] = (uint8_t)rows;
+    out[3] = (uint8_t)unsaved;
     memcpy(out + 4, h.title, 28);
 }
 

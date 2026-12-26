@@ -36,7 +36,7 @@ using form::refuse;
 static const char DEV_PAGE[] = "dev=";        // setup_form.cpp: one device's page
 static const char TYPE[] = "sramdisk";
 static constexpr unsigned COL = 19;           // the value column of the device's rows
-static const char DONE[] = "Set: save+restart on Config";
+static const char DONE[] = "Set: save+restart on Exit";
 
 // A bus handler's stack (docs/design/core-stacks.md) and FatFS runs below
 // (the image's f_stat, the RAM disks' in ram_beside_disks): small frames,
@@ -291,7 +291,7 @@ NOINLINE static bool plan_card(const Card& k, const char* page, uint8_t act, Row
         if (act == form::ACT_NEXT && r == R_BOOT) {
             if (k.boots()) {
                 // the lock-out: without the probe's answer nothing starts the
-                // menu, so nothing reaches Settings to undo it (Options can)
+                // menu, so nothing reaches Settings to undo it (All settings can)
                 if (k.kind == IMG_BUILTIN) { refuse(p, "Without it: no menu, no EB"); return true; }
                 v = "false";
             }

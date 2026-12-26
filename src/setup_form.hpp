@@ -10,6 +10,7 @@
 //                is also its page name for the other ops.
 //   op 1 ROWS    the rows of `page`, ROW_SIZE records. The first is the
 //                header: VERSION@0, page flags@1 (PF_*), row count@2,
+//                pages with unsaved changes@3 (bits 0-7, see below),
 //                title[29]@4 (screen row 3; empty = leave the row alone).
 //                Then one record per row: widget@0, flags@1 (F_*), y@2
 //                (screen row; list pages ignore it), num@3 (W_INFO: the
@@ -30,23 +31,25 @@
 //                that was added). A failed write is the usual FatFS error.
 //   op 4 DIR     one window of a directory for the file picker of a W_FILE
 //                row: setup_picker.hpp.
-//   op 5 SAVE    writes the draft (below) to mzpico.ini. section "cloud":
-//                only its WiFi network and password. A failure is the usual
-//                FatFS error and the draft stays.
+//   op 5 SAVE    writes the draft (below) to mzpico.ini. A failure is the
+//                usual FatFS error and the draft stays.
 //   op 6 DISCARD drops the draft and takes back what it changed in the
 //                running card. n = 1: Settings is left, the draft is closed.
 //
 // The draft (mz_devices/unicard_draft.cpp): PAGES opens it. From then on
 // every read of the ini and every change - SET, SETCONFIG, WIFISET - works on
-// a copy in memory until SAVE; a Z80 reset drops it like DISCARD. Whether
-// there is something to save is in the page flags of ROWS (PF_UNSAVED) and
-// in status byte 2 of SETCONFIG, WIFISET, SAVE and DISCARD (1 = yes).
+// a copy in memory until SAVE; a Z80 reset drops it like DISCARD. Which pages
+// hold unsaved changes comes with every answer that can change it, one bit
+// per entry of the page list (bit 0 = the first), 0 = nothing is unsaved:
+// status bytes 2 (bits 0-7) and 3 (8-15) of SETCONFIG, WIFISET, SAVE and
+// DISCARD, and the ROWS header, byte 3 (bits 0-7) and the high half of the
+// page flags (8-11).
 //
-// Pages: "card" (info rows), "sound" (sliders), "ini" / "ini0" (the sections
-// of the loaded mzpico.ini, entered / as the page list shows it), "types"
+// Pages: "card" (info rows), "sound" (sliders), "ini" (the sections
+// of the loaded mzpico.ini: Devices -> "All settings"), "types"
 // (section types that can be added), "=<section>" (the keys of a section:
 // the catalog's and the file's), "Devices" (a link row per device: name,
-// on/off, base port), "dev=<section>" (one device: its switch, its port -
+// on/off, base port; a link to "ini"), "dev=<section>" (one device: its switch, its port -
 // checked against the other devices' ports, src/dev_ports.hpp - and a link
 // to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
 // page's advanced rows), "RAMdisk" and "rdadv=<section>" (the RAM disks
@@ -102,13 +105,10 @@ enum Flag : uint8_t {
     F_RAW = 0x80,       // a key the catalog does not know
 };
 
-enum PageFlag : uint8_t {
-    PF_LIST = 0x01,         // a scrolling list (else rows sit at their y)
-    PF_UNSAVED = 0x02,      // the draft differs from mzpico.ini
-};
+enum PageFlag : uint8_t { PF_LIST = 0x01 };   // a scrolling list (else rows sit at their y); 0xF0: unsaved pages 8-11
 
 // The Z80 program's own pages, and K_FORM: a page it only knows as a form
-enum PageKind : uint8_t { K_CARD = 0, K_WIFI = 1, K_SOUND = 2, K_CONFIG = 3, K_OPTIONS = 4, K_CLOCK = 5, K_FORM = 6 };
+enum PageKind : uint8_t { K_CARD = 0, K_WIFI = 1, K_SOUND = 2, K_CONFIG = 3, K_CLOCK = 5, K_FORM = 6, K_EXIT = 7 };
 
 struct Field {
     uint8_t widget, flags, y, num, aux[3];
@@ -137,6 +137,15 @@ bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user);
 
 // Page list records into out (PAGE_SIZE each); returns the count
 unsigned pages(uint8_t* out, unsigned max);
+constexpr unsigned MAX_PAGES = 12;     // the Z80's table, and the bits of a ROWS header
+// The place of a page in that list, -1: this board does not have it. label
+// nullptr: any (a kind other than K_FORM is there once)
+int page_index(uint8_t kind, const char* label);
+
+// The pages on which `ini` says something else than `file`, a bit per place in
+// the page list (setup_changes.cpp); 0 = nothing to save. file nullptr: it
+// cannot be read, so everything counts as unsaved
+uint16_t changed_pages(const char* ini, const char* file);
 
 struct Plan {
     uint8_t code = 0, row = 0xFF;
@@ -161,7 +170,7 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
 // The row of `key` on `page`, 0xFF when it has none
 uint8_t find_row(const Ctx& c, const char* page, const char* key);
 
-void pack_header(const Header& h, unsigned rows, uint8_t* out);   // ROW_SIZE
+void pack_header(const Header& h, unsigned rows, uint16_t unsaved, uint8_t* out);   // ROW_SIZE
 void pack_row(const Field& f, uint8_t* out);                      // ROW_SIZE
 void pack_field(const Field& f, uint8_t* out);                    // FIELD_SIZE
 void pack_result(const Plan& p, uint8_t* out);                    // RESULT_SIZE

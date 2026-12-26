@@ -124,7 +124,7 @@ static const char NEXT = form::ACT_NEXT, SET = form::ACT_SET, DEL = form::ACT_DE
 int main(int argc, char** argv) {
     const bool verbose = argc > 1 && !strcmp(argv[1], "-v");
     const std::string def = DEFAULT_INI;
-    const char* SAVED = "Set: save+restart on Config";
+    const char* SAVED = "Set: save+restart on Exit";
 
     // ---- the page of the default ini: the PicoRD in its file, the paged disk off
     {

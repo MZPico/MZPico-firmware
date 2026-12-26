@@ -35,4 +35,4 @@ bool draft_set(const char* sec, const char* key, const char* val) {
 // 0 = saved, else the FatFS code the Z80 is told
 int draft_save() { const uint32_t s = fcmd(form::OP_SAVE, 0); return s >> 24 & 0x80 ? (int)(s & 0xFF) : 0; }
 bool draft_unsaved() { cmd(uc::cmdX_FORM); wr(form::OP_ROWS); wr(0); wstr("ini"); for (int i = 0; i < 3; i++) wstr(""); status();
-    uint8_t v = 0, f = 0; dev->getReadMappings()[1].fn(dev, 0x51, &v, 0); dev->getReadMappings()[1].fn(dev, 0x51, &f, 0); return f & form::PF_UNSAVED; }
+    uint8_t h[4]; for (auto& b : h) dev->getReadMappings()[1].fn(dev, 0x51, &b, 0); return h[3] || h[1] & 0xF0; }

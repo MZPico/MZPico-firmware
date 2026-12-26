@@ -23,7 +23,7 @@
 // The plain key keeps working: a non-empty [cloud] wifi_password wins over
 // wifi_password_enc (someone edited the file on a PC). The plain line is
 // replaced by the scrambled one when the WiFi page saves a network, when a
-// password is typed in Options and when Settings is opened (never at boot:
+// password is typed in All settings and when Settings is opened (never at boot:
 // no ini write before listen_loop).
 #include <stdint.h>
 #include <strings.h>

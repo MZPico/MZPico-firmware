@@ -39,7 +39,7 @@ static void wr(uint8_t b) { dev->getWriteMappings()[1].fn(dev, 0x51, b, 0); }
 static uint8_t rd() { uint8_t v = 0xEE; dev->getReadMappings()[1].fn(dev, 0x51, &v, 0); seen += (char)v; return v; }
 static uint8_t st() { uint8_t v = 0xEE; dev->getReadMappings()[0].fn(dev, 0x50, &v, 0); return v; }
 static void wstr(const std::string& s) { for (char c : s) wr((uint8_t)c); wr(0x0D); }
-struct St { uint8_t b[4]; bool ok() const { return !(b[0] & 0x80); } bool unsaved() const { return b[2] == 1; } int ff() const { return b[0] & 0x80 && b[2] == uc::errFATFS ? b[3] : -1; } };
+struct St { uint8_t b[4]; bool ok() const { return !(b[0] & 0x80); } uint16_t pages() const { return ok() ? b[2] | b[3] << 8 : 0; } bool unsaved() const { return pages() != 0; } int ff() const { return b[0] & 0x80 && b[2] == uc::errFATFS ? b[3] : -1; } };
 static St st4() { St s; for (auto& b : s.b) b = st(); return s; }
 static St fcmd(uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const std::string& val = "") {
     cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
@@ -56,7 +56,11 @@ static std::vector<Rec> stream(int size) {
 }
 static std::string str(const Rec& r, int off) { return r.empty() ? "(error)" : std::string((const char*)r.data() + off); }
 static std::vector<Rec> rows(const char* page) { fcmd(form::OP_ROWS, 0, page); return stream(form::ROW_SIZE); }
-static bool star(const char* page = "Devices") { auto r = rows(page); return !r.empty() && (r[0][1] & form::PF_UNSAVED); }
+// The pages with a star, from a ROWS header
+static std::vector<std::string> g_labels;
+static std::string names(uint16_t m) { std::string s; for (unsigned i = 0; i < 16; i++) if (m & (1u << i)) s += (s.empty() ? "" : " ") + (i < g_labels.size() ? g_labels[i] : "?"); return s; }
+static std::string stars(const char* page = "Devices") { auto r = rows(page); return r.empty() ? "(error)" : names(r[0][3] | (r[0][1] & 0xF0) << 4); }
+static bool star(const char* page = "Devices") { return stars(page) != ""; }
 static std::string row(const char* page, const char* begins) {
     for (auto& r : rows(page)) if (str(r, 4).find(begins) == 0) return str(r, 4);
     return "(no row)";
@@ -71,7 +75,7 @@ static std::string set(const char* page, uint8_t act, const char* sec, const cha
 static St setconfig(const char* sec, const char* key, const char* val) { cmd(uc::cmdX_SETCONFIG); wstr(sec); wstr(key); wstr(val); return st4(); }
 static St wifiset(const char* ssid, const char* pass) { cmd(uc::cmdX_WIFISET); wstr(ssid); wstr(pass); return st4(); }
 static St audioset(uint8_t ctrl, uint8_t v) { cmd(uc::cmdX_AUDIOSET); wstr("psg"); wr(ctrl); wr(v); return st4(); }
-static St save(const char* sec = "") { return fcmd(form::OP_SAVE, 0, "", sec); }
+static St save() { return fcmd(form::OP_SAVE, 0, ""); }
 static St discard(bool leave = false) { return fcmd(form::OP_DISCARD, leave, ""); }
 // GETCONFIG menu, as the boot menu reads it
 static std::string menu() {
@@ -104,7 +108,8 @@ static void open_with(const std::string& ini) {
     writefile(INI, ini);
     picoConfig = {{"menu", {{"key_b", "Basic|@basic"}, {"key_e", "Explorer|@explorer"}}}};
     fcmd(form::OP_PAGES, 0, "");
-    stream(form::PAGE_SIZE);
+    g_labels.clear();
+    for (auto& r : stream(form::PAGE_SIZE)) g_labels.push_back(str(r, 1));
 }
 
 int main() {
@@ -123,11 +128,11 @@ int main() {
     // --- 1. a change is in memory only; the pages show it; saved in one write
     open_with(BASE);
     CHECK(!star(), "nothing changed yet");
-    CHECK(set("dev=qd", form::ACT_NEXT, "qd", "enabled") == "Set: save+restart on Config", "a change");
+    CHECK(set("dev=qd", form::ACT_NEXT, "qd", "enabled") == "Set: save+restart on Exit", "a change");
     CHECK(file() == BASE, "the file is untouched");
     CHECK(star(), "unsaved is in the page header");
     CHECK(row("Devices", "Quick").find("off") != std::string::npos, "read back: '%s'", row("Devices", "Quick").c_str());
-    CHECK(set("dev=qd", form::ACT_NEXT, "qd", "enabled") == "Set: save+restart on Config" && !star() && file() == BASE, "changed back: nothing unsaved");
+    CHECK(set("dev=qd", form::ACT_NEXT, "qd", "enabled") == "Set: save+restart on Exit" && !star() && file() == BASE, "changed back: nothing unsaved");
     set("dev=qd", form::ACT_NEXT, "qd", "enabled");
     set("=fdc", form::ACT_NEXT, "fdc", "write_protected");
     { const St s = save(); CHECK(s.ok() && !s.unsaved() && s.b[1] == uc::cmdX_FORM, "saved (%02x %02x %02x %02x)", s.b[0], s.b[1], s.b[2], s.b[3]); }
@@ -154,7 +159,7 @@ int main() {
     CHECK(save().ok() && has("volume = 20 ; quiet"), "its line is still the user's");
     { std::string lf; for (char c : BASE) if (c != '\r') lf += c; open_with(lf); CHECK(setconfig("psg", "volume", "35").unsaved() && !setconfig("psg", "volume", "20").unsaved(), "a file with LF line ends"); }
     open_with(BASE);
-    CHECK(setconfig("fdc", "image_disk1", "").unsaved() && setconfig("fdc", "image_disk1", "sd:/a.dsk").unsaved(), "removed and added again: it moved to the end of its section");
+    CHECK(setconfig("fdc", "image_disk1", "").unsaved() && !setconfig("fdc", "image_disk1", "sd:/a.dsk").unsaved(), "removed and added again");
 
     // --- 4. the boot menu: moves, a new key, an entry - after the save only
     open_with(BASE);
@@ -209,7 +214,7 @@ int main() {
             CHECK(refused >= 3 && done, "every allocation of the change failed once (%d refused)", refused);
         }
         discard();
-        // ... of a save of the WiFi page, and of WIFISET
+        // ... of WIFISET
         open_with(BASE);
         const int joins = g_sim_wifi_joins;
         int refused = 0;
@@ -223,17 +228,6 @@ int main() {
             else break;
         }
         CHECK(refused >= 4, "WIFISET refused %d times", refused);
-        setconfig("qd", "enabled", "false");
-        refused = 0;
-        for (int n = 1; n < 40; n++) {
-            g_mallocs = 0; g_fail_at = n;
-            const St s = save("cloud");
-            g_fail_at = 0;
-            if (s.ok()) break;
-            refused++;
-            CHECK(s.ff() == FR_NOT_ENOUGH_CORE && file() == BASE && star() && rows("=cloud").size() > 1, "save of the WiFi page, malloc %d fails: nothing written, nothing lost", n);
-        }
-        CHECK(refused >= 6 && has("wifi_ssid=Other") && !has("enabled=false") && star(), "saved in the end (%d refused)", refused);
     }
 
     // --- 7. sound: heard at once, taken back
@@ -316,8 +310,9 @@ int main() {
         { const St s = wifiset("Other", "otherpassword"); CHECK(s.ok() && s.unsaved() && g_sim_wifi_ssid == "Other" && file() == home, "joined, not saved"); }
         auto cl = rows("=cloud");
         CHECK(seen.find("otherpassword") == std::string::npos && seen.find("homepassword") == std::string::npos, "the password is sent to nobody");
-        { const St s = save("cloud"); CHECK(s.ok() && s.unsaved(), "Save? Y: the other change stays unsaved"); }
-        CHECK(value("wifi_ssid") == "Other" && value("net_port") == "80" && wifi_secret::decode(value("wifi_password_enc").c_str(), pw) == 0 && !strcmp(pw, "otherpassword") && value("wifi_password").empty(), "only the network and its password are in the file, scrambled");
+        CHECK(stars() == "WiFi", "its page: '%s'", stars().c_str());
+        { const St s = save(); CHECK(s.ok() && !s.unsaved(), "saved with the rest"); }
+        CHECK(value("wifi_ssid") == "Other" && value("net_port") == "8080" && wifi_secret::decode(value("wifi_password_enc").c_str(), pw) == 0 && !strcmp(pw, "otherpassword") && value("wifi_password").empty(), "the password is in the file, scrambled");
         const int joins = g_sim_wifi_joins;
         discard();
         CHECK(g_sim_wifi_joins == joins && g_sim_wifi_ssid == "Other" && !star(), "a discard then leaves the network alone");
@@ -335,7 +330,7 @@ int main() {
         open_with("[menu]\r\nkey_b=Basic|@basic\r\n");
         wifiset("Other", "otherpassword"); discard();
         CHECK(g_sim_wifi_ssid.empty() && g_sim_wifi_pass.empty() && !star(), "nothing was saved: no network");
-        wifiset("Other", "otherpassword"); CHECK(save("cloud").ok() && value("wifi_ssid") == "Other", "the first network, saved");
+        wifiset("Other", "otherpassword"); CHECK(save().ok() && value("wifi_ssid") == "Other", "the first network, saved");
         // a saved password this card cannot read
         open_with(home); wifi_secret::sim_board_id[1] ^= 1; wifi_secret::set_unreadable(true);
         wifiset("Home", "typed again!"); CHECK(!wifi_secret::unreadable(), "typed again: the card uses it");
@@ -350,7 +345,6 @@ int main() {
         open_with(home); g_sim_wifi_busy = 1;
         { const St s = wifiset("Other", "otherpassword"); CHECK(!s.ok() && s.b[2] == uc::errBUSY && !star(), "busy: nothing changed"); }
         g_sim_wifi_busy = 0;
-        CHECK(!save("fdc").ok(), "no other section is saved alone");
         // the conversion of a plain password when Settings opens is written at once
         open_with(BASE + "wifi_password=plainpassword\r\n");
         CHECK(!has("wifi_password=") && has("wifi_password_enc=v1:") && !star(), "converted in the file, nothing unsaved");
@@ -390,7 +384,30 @@ int main() {
     fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
     CHECK(!star() && file() == BASE, "a new Settings starts clean");
 
-    // --- 14. the default ini: size of the draft
+    // --- 14. the stars follow every kind of change
+    {
+        open_with(BASE);
+        CHECK(g_labels.size() == 10 && g_labels[9] == "Exit" && g_labels[1] == "WiFi", "the page list of a Deluxe W");
+        set("dev=qd", form::ACT_NEXT, "qd", "enabled"); CHECK(stars() == "Devices", "'%s'", stars().c_str());
+        CHECK(names(setconfig("psg", "volume", "35").pages()) == "Sound Devices", "SETCONFIG tells the same (a page above the eighth)");
+        set("menu=key_e", form::ACT_NEXT, "", "Move up"); CHECK(stars("card") == "Sound Menu Devices", "any page's header: '%s'", stars("card").c_str());
+        set("RAMdisk", form::ACT_NEXT, "pico_rd", "enabled"); CHECK(stars() == "Sound RAMdisk Menu Devices", "'%s'", stars().c_str());
+        CHECK(names(setconfig("clock", "timezone", "JST-9").pages()) == "Sound RAMdisk Clock Menu Devices", "Clock");
+        CHECK(names(wifiset("Other", "").pages()) == "WiFi Sound RAMdisk Clock Menu Devices", "WIFISET");
+        set("drv=1fdc", form::ACT_DEFAULT, "", "image_disk1"); CHECK(stars() == "WiFi Sound Drives RAMdisk Clock Menu Devices", "all of them: '%s'", stars().c_str());
+        CHECK(set("dev=fdc", form::ACT_SET, "fdc", "base_port", "0x50")[0] == '!' && stars() == "WiFi Sound Drives RAMdisk Clock Menu Devices", "a refused change alters nothing");
+        CHECK(names(setconfig("psg", "volume", "20").pages()) == "WiFi Drives RAMdisk Clock Menu Devices", "set back: its star goes, the others stay");
+        { cmd(uc::cmdREVD); const St t = st4(); CHECK(t.b[2] == 4 && t.b[3] == 0, "other commands do not carry it"); for (int i = 0; i < 4; i++) rd(); }
+        CHECK(names(save().pages()) == "" && stars() == "", "saved: none");
+        setconfig("qd", "*", ""); CHECK(stars() == "Devices", "a section removed: '%s'", stars().c_str());
+        CHECK(names(discard().pages()) == "" && stars() == "", "discarded: none");
+        // All settings, from the Devices page: any section, any key
+        CHECK(row("Devices", "All settings") == "All settings (expert)..." && row("ini", "clock") != "(no row)", "its row and its page");
+        set("=clock", form::ACT_SET, "clock", "my_key", "1"); CHECK(stars("=clock") == "Clock", "an unknown key too: '%s'", stars().c_str());
+        CHECK(set("types", form::ACT_SET, "", "psg").find("!") != 0 && stars() == "Clock Devices", "a section added: '%s'", stars().c_str());
+    }
+
+    // --- 15. the default ini: size of the draft
     open_with(mzpico_default_ini);
     set("dev=qd", form::ACT_NEXT, "qd", "enabled");
     CHECK(star(), "default ini");

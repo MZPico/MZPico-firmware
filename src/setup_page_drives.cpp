@@ -20,7 +20,7 @@ static constexpr unsigned NAME_W = 12;        // an 8.3 name
 static constexpr unsigned SUB_W = 14;         // "Write protect" and a gap
 static const char PAGE[] = "Drives";          // the page's name is its label in the page list
 static const char SUB[] = "drv=";             // + drive digit + section: one drive
-static const char RESTART[] = "Set: save+restart on Config";
+static const char RESTART[] = "Set: save+restart on Exit";
 
 // -------------------- the [fdc*] and [qd*] sections of the ini --------------------
 

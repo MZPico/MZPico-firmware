@@ -214,7 +214,7 @@ int main() {
             std::string text; std::vector<uint8_t> f;
             const int r = cloud_row("wifi_password", text, f);
             CHECK(r == 1 && text == "wifi_password      ********" && (f[1] & form::F_SET) && str(f, 72).empty() && str(f, 136) == "= ********", "no WiFi: the row is masked, its edit text empty: '%s'", text.c_str());
-            for (const char* pg : {"ini", "ini0", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
+            for (const char* pg : {"ini", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
             cmd(uc::cmdX_INI); wr(3); wstr("cloud");
             auto ini3 = stream(112);
             std::string kv;
@@ -403,7 +403,7 @@ int main() {
             CHECK(r == 1 && text == "wifi_password      ********" && (f[1] & form::F_SET) && !(f[1] & form::F_LOCK) && f[0] == form::W_TEXT, "the row: masked, set, editable: '%s'", text.c_str());
             CHECK(str(f, 72).empty() && str(f, 136) == "= ********", "FIELD: empty edit text, masked value line ('%s' / '%s')", str(f, 72).c_str(), str(f, 136).c_str());
             // the other form pages
-            for (const char* pg : {"ini", "ini0", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
+            for (const char* pg : {"ini", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
             // INI 0x9F mode 3 (the Clock page still uses it) and mode 2
             cmd(uc::cmdX_INI); wr(3); wstr("cloud");
             auto ini3 = stream(112);
@@ -431,7 +431,7 @@ int main() {
         seen.clear();
         fcmd(form::OP_SET, form::ACT_SET, "=cloud", "cloud", "wifi_password", "typed in Options");
         auto r = out(form::RESULT_SIZE);
-        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Set: save+restart on Config", "Options SET: saved, the row stays selected (%d '%s')", r.size() ? r[1] : -1, r.size() ? str(r, 2).c_str() : "");
+        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Set: save+restart on Exit", "Options SET: saved, the row stays selected (%d '%s')", r.size() ? r[1] : -1, r.size() ? str(r, 2).c_str() : "");
         const std::string e2 = in_file("wifi_password_enc");
         CHECK(slurp().find("wifi_password=") == std::string::npos && e2 != enc && wifi_secret::decode(e2.c_str(), pw) == 0 && !strcmp(pw, "typed in Options"), "stored scrambled, not plain: '%s'", slurp().c_str());
         CHECK(seen.find("typed in Options") == std::string::npos, "the answer does not echo it");

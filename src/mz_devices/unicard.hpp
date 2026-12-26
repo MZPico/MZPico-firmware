@@ -158,8 +158,7 @@ private:
     FRESULT draftSave();
     void draftDrop(bool reset);
     bool draftLevel(MZDevice* d, uint8_t ctrl);
-    void draftWifiSet(const char* ssid, const char* pass);   // these four: unicard_wifi.cpp
-    FRESULT draftSaveWifi();
+    void draftWifiSet(const char* ssid, const char* pass);   // these three: unicard_wifi.cpp
     void draftWifiSaved(const char* ini);
     void draftWifiRevert();
     // the scrambled WiFi password (unicard_wifi.cpp, wifi_secret.hpp)
@@ -188,7 +187,7 @@ private:
     uint8_t sts_pos_ = 0;              // 0..3, 4 = parked (reads 0x00)
     bool sts_err_ = false;
     uint8_t err_code_ = 0;
-    uint8_t sts_note_ = 0;             // status byte 2 when there is nothing else to say: 1 = unsaved changes
+    uint16_t sts_note_ = 0;            // status bytes 2 and 3 of a change, save or discard: draft_pages_
 
     const char* fmt_ = "";             // remaining parameter format ('B' byte, 'S' string)
     uint8_t buf_[PARAM_BUFFER_SIZE];   // parameter input / command output
@@ -277,6 +276,7 @@ private:
     // from the file (nullptr = the file is what counts)
     bool draft_open_ = false;
     char* draft_ = nullptr;
+    uint16_t draft_pages_ = 0;         // the pages it changes (form::changed_pages); 0 exactly when draft_ is nullptr
     char* draft_keep_ = nullptr;       // during a change: the text to go back to if it fails
     // the sound levels before Settings changed them
     struct Level { MZDevice* dev; uint8_t ctrl, value; };

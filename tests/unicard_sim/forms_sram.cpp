@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
     const bool verbose = argc > 1 && !strcmp(argv[1], "-v");
     const std::string def = DEFAULT_INI;
     const std::string S = "sramdisk:";
-    const std::string SAVED = " / Set: save+restart on Config";
+    const std::string SAVED = " / Set: save+restart on Exit";
 
     // ---- the sub-page of the default ini: the three rows it had, the four new ones before the link
     {
@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
         f = &p.rows[1];
         CHECK(f->widget == form::W_PORT && !strcmp(f->key, "base_port") && !strcmp(f->edit, "0xF8") && !strcmp(f->line1, "Ports F8-FA"), "Base port, unchanged ('%s')", f->line1);
         f = &p.rows[6];
-        CHECK(f->widget == form::W_LINK && !strcmp(f->key, "=sramdisk") && !strcmp(f->line2, "As on the Options page"), "the link, last");
+        CHECK(f->widget == form::W_LINK && !strcmp(f->key, "=sramdisk") && !strcmp(f->line2, "Every key of the section"), "the link, last");
         // the new ones
         ROW(p, "allow_boot", "Boots at start     yes||Needed for the menu and EB|Stays on: it starts the menu");
         ROW(p, "read_only", "Read only          yes|L|The MZ-800 cannot change it|First: Copy into RAM = yes");
