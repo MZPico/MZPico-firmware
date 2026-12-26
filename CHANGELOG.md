@@ -19,13 +19,16 @@ All notable changes to the MZPico firmware.
   on them - `FILINFO`, `FIL`, `DIR`, a 512-byte sector copy under every
   flash:/ write, `device_main1`'s own 616 bytes under every handler - are
   now statics, object members or short-lived frames of their own.
-  +0.8 KB of RAM, no change in behaviour.
+  +0.4 KB of RAM and 376 bytes per mounted floppy folder, no change in
+  behaviour.
 - **Boot**: reading `mzpico.ini` needs ~8.2 KB of stack (the ini parser
   keeps five 1 KB line buffers), twice what a core has; every boot ran
   ~4.7 KB into the top of the heap region, which is unused at that moment.
   It now runs there on purpose, on a stack borrowed from the top of the
-  heap region after checking that the heap is nowhere near it, and leaves
-  the core stack alone.
+  heap region, and leaves the core stack alone; until the parse is done
+  the heap ends below that stack, so even a very large ini cannot run into
+  it. An ini that does not fit into memory now counts as unreadable (the
+  one in flash is used) instead of being cut off without a word.
 
 ### Added
 

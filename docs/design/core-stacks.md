@@ -50,9 +50,10 @@ Reading it:
 
 - **Pico W**: `GET /api/heap` (and `/api/status` under `"heap"`), object
   `"stack"`:
-  `{"core0":{"size":4096,"used":N,"overflow":0},"core1":{"size":4096,"used":N,"boot":N,"overflow":0},"ini":{"size":12288,"used":N,"overflow":0},"paint_us":N,"ini_paint_us":N,"boot_done_us":N}`
+  `{"core0":{"size":4096,"used":N,"overflow":0},"core1":{"size":4096,"used":N,"boot":N,"overflow":0},"ini":{"size":12288,"used":N,"overflow":0,"denied":N},"paint_us":N,"ini_paint_us":N,"boot_done_us":N}`
   - `used` bytes (high-water mark), `boot` = core 1's boot phase, `ini` =
-  the borrowed stack of the ini parse (below), the `_us` values = what the
+  the borrowed stack of the ini parse (below; `denied` = allocations refused
+  to keep the heap out of it, 0 unless the ini is larger than the heap), the `_us` values = what the
   painting and scanning cost at boot, in microseconds.
 - **every board**: `CARDINFO` (unicard 0x9D) bytes 62 (core 1, since the bus
   is served) and 63 (core 0): the mark in 16-byte units, `0xFF` = overflow.
@@ -74,11 +75,13 @@ deepest path from each root: frames from the prologues in the disassembly,
 edges from `bl`/tail `b`, virtual calls resolved from the vtables in the
 ELF, function pointers by the rules in the model file (`core1.py`,
 `core0.py`); `--su` cross-checks the frames against GCC's `-fstack-usage`
-(655 of 671 comparable functions agree, the rest are `.part` clones and
-thunks). It is a sum over the static graph, **not a measurement**: a path
+(658 of 674 comparable functions agree, the rest are mostly `.part` clones
+and thunks). It is a sum over the static graph, **not a measurement**: a path
 may be impossible at run time, a missing rule would hide a callee
 (`--unres` lists the candidates; none are left on core 1), interrupt
-frames are not included, recursion is cut at the first repeat.
+frames are not included. Recursion: no path holds a function twice, and the
+deepest such path is searched exhaustively; where that is not feasible
+(core 0's lwIP graph) the tool prints an upper bound and says so.
 
 Core 1, bytes of 4096 (12 of them hold the SDK's launch words at the top),
 the same in all five variants within 40 bytes - the larger figure is shown.
@@ -88,7 +91,8 @@ The SD driver's error report is included (`error_message_printf` +
 | Path | v0.7.0 | v0.7.1 |
 |------|-------:|-------:|
 | under every handler: `device_main1` + `listen_loop` | 688 | 80 |
-| boot: ini parse (`iniparser_load`) | 8792 | 480 + 8184 on the borrowed stack |
+| boot: ini parse (`iniparser_load`, with its error report) | 9504 | 480 + 8896 on the borrowed stack |
+| the same if nothing can be borrowed (heap within 12 KB of its end; not at boot) | - | 9272 |
 | boot: FDC config with a folder mount | 4264 | 2840 |
 | boot: RAM disk, cow image | 4008 | 3016 |
 | boot: pico_rd image | 3912 | 2944 |
@@ -106,18 +110,21 @@ The SD driver's error report is included (`error_message_printf` +
 | Settings restart (`card_restart_now`) | 3552 | 2096 |
 | **deepest after boot** | **4272** | **2444** |
 
-So v0.7.0 was at or just over the 4 KB on the commit paths (and 4.7 KB over
-during every boot's ini parse, into heap that is free at that moment);
+So v0.7.0 was at or just over the 4 KB on the commit paths (and 4.7 KB over - 5.4 KB
+when it reported a syntax error - during every boot's ini parse, into heap that is free at that moment);
 v0.7.1 leaves **~1650 bytes** under the deepest handler path and ~1080
 under the deepest boot path. Add ~64 bytes for the one interrupt core 1
 takes (the flash lockout request of the other core).
 
-Core 0 (rough: the lwIP callback rules are wide and that graph has cycles):
+Core 0 (rough: the lwIP callback rules are wide and that graph has cycles, too
+many for an exhaustive search - for the W thread there is the deepest path the
+tool found and an upper bound, and the real maximum lies somewhere between;
+the mark on the card is the better figure):
 
 | Path | v0.7.0 | v0.7.1 |
 |------|-------:|-------:|
 | non-W thread (audio poll) | 336 – 608 | same |
-| W thread: WiFi poll loop, lwIP, REST, cloud HTTP, relay | ≤ ~3500 | same |
+| W thread: WiFi poll loop, lwIP, REST, cloud HTTP, relay | path found: 3472; upper bound: 7744 | same |
 | interrupt: reset escape hatch (`flushAll` in the handler) | 2868 | 2020 |
 | interrupts: audio DMA, alarm pool, lockout, cyw43 | 12 – 48 | same |
 | USB mode: `tud_task` → first mount of blank flash (`create_fatfs_disk`, a 1760-byte frame) | 3352 | same |
@@ -127,7 +134,7 @@ An interrupt row comes on top of a thread row (+32 bytes of exception
 frame). The one sum that does not fit by this arithmetic is the **reset
 escape hatch on a Pico W**: the handler's flush (2020 + 32) on top of a
 thread that happens to be deep in a REST request or a cloud transfer
-(up to ~3500, of which `sscanf` in `rest_parse_and_handle` is ~900). It
+(paths of ~3500 exist, of which `sscanf` in `rest_parse_and_handle` is ~900). It
 needs a double reset press at that very moment; see "Open" below.
 
 ## What was done (v0.7.1)
@@ -138,14 +145,26 @@ needs a double reset press at that very moment; see "Open" below.
 - The ini parse runs on a **borrowed stack**: `iniparser_load_file` keeps
   five 1 KB line buffers (a 6224-byte frame; the submodule is not ours to
   change), ~8.2 KB in all. `core_stack_call_borrowed()` runs it on the 12 KB
-  right below `__HeapLimit`, after checking under the heap lock that the
-  heap break is at least 24 KB short of that, and checks again afterwards.
-  Nothing is allocated; the heap layout is untouched. With too little
-  untouched heap the call runs on the core stack as it always did, and the
-  canary reports it.
-- Directory scans keep their `DIR` + `FILINFO` in one static per file
-  (`fdc_dir_source.cpp`, `qd_dir_source.cpp`: 376 bytes of `.bss` each) and
-  use the object's own `FIL` (`cur_`) instead of a local one.
+  right below `__HeapLimit`. While it is in use the heap **ends below it**:
+  `core_stack.c` owns `_sbrk` (the SDK's is weak; same behaviour otherwise)
+  and lowers its limit, so neither the ini dictionary, which has no size
+  limit, nor the other core can allocate into the parser's frames. Order:
+  limit first, then the break is read - under the heap lock on W; on the
+  other builds core 0 allocates nothing during boot. An allocation that
+  does not fit returns NULL. iniparser does not report that (it returns
+  the lines read so far as if they were all), so `ini_load_big_stack` looks
+  at `core_stack_borrow_denied()` and treats such an ini as unreadable: the
+  one in flash is used, and without one the boot halts as it does without
+  any ini. No memory is allocated for the stack; the heap layout is
+  untouched. If the break is already inside those 12 KB the call runs on
+  the core stack as it always did, and the canary reports it.
+- Directory scans keep their `DIR` + `FILINFO` (376 bytes) off the stack:
+  in a member of the mount for floppy folders (`FDCDirSource::scan_`), in
+  one static for Quick Disk folders. The difference is who scans: a floppy
+  folder commits from `flush()`, which the reset escape hatch calls on
+  core 0 while core 1 may be scanning for another drive; the Quick Disk
+  scans run on core 1 only. The scans use the object's own `FIL` (`cur_`)
+  instead of a local one.
 - A `FILINFO` (or `FIL`) that is needed for one question lives in a small
   function of its own that is **never inlined**
   (`__attribute__((noinline))`): `path_is_dir`, `fd0disabled_cfg_exists`,
@@ -157,8 +176,11 @@ needs a double reset press at that very moment; see "Open" below.
 - `fprintf(stderr, ...)` is gone from `qd.cpp`: newlib formats an
   unbuffered stream through a 1 KB stack buffer (`__sbprintf`).
 
-RAM: +772 to +780 bytes of `.bss` (the two scan scratches, the
-bookkeeping). Flash: +0.5 to +1.6 KB.
+RAM: +400 to +424 bytes of `.bss` (the Quick Disk scan scratch, the
+bookkeeping) and 376 bytes of heap per mounted floppy folder. Flash: +1.0
+to +2.0 KB. Boot, by cycle count of the loops at 180 MHz: ~35 us on core 0
+(painting) and at most ~0.26 ms on core 1 before `listen_loop`, ~0.45 ms if
+the SD ini fails to parse and the flash one is read too.
 
 ## Rules for new code
 
