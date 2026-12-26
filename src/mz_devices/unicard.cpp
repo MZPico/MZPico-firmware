@@ -359,6 +359,9 @@ void UnicardDevice::doCommand(uint8_t cmd) {
 
     switch (cmd) {
     case uc::cmdRESET:
+        // Setup's unsaved changes: the drives too (at a Z80 reset, which this
+        // imitates, they do that themselves)
+        if (draft_open_) draftDrop(false);
         softReset();
         break;
     case uc::cmdASCII:   cnv_ = false; setOk(); break;
@@ -912,11 +915,14 @@ FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char*
 FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char* val, const char* fileval) {
     if (picoConfigPath.empty()) return FR_NO_FILE;
     if (draft_open_) return draftKey(sec, key, fileval);
+    // the file first: what it did not take is not served either
+    const FRESULT r = ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
+    if (r != FR_OK) return r;
     auto it = picoConfig.begin();
     for (; it != picoConfig.end(); ++it) if (it->first == sec) break;
     if (!strcmp(key, "*") && !*val) {             // the whole section goes
         if (it != picoConfig.end()) picoConfig.erase(it);
-        return ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
+        return FR_OK;
     }
     if (it == picoConfig.end()) { picoConfig.emplace_back(sec, SectionConfig()); it = picoConfig.end() - 1; }
     auto& kv = it->second;
@@ -924,7 +930,7 @@ FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char
     for (; k < kv.size(); ++k) if (kv[k].first == key) break;
     if (*val) { if (k < kv.size()) kv[k].second = val; else kv.emplace_back(key, val); }
     else if (k < kv.size()) kv.erase(kv.begin() + k);
-    return ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
+    return FR_OK;
 }
 
 // An ini value as iniparser reads it back: unquoted values end at ';'/'#'

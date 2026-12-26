@@ -101,7 +101,8 @@ exit** keeps them.
 
 **Setup → WiFi → `CR`**, pick the network, type the password. The card
 then sets its clock from the internet; pick your time zone in **Setup →
-Clock** if you are not in Central Europe.
+Clock** if you are not in Central Europe. **Exit → Save and exit** makes
+the card remember both.
 
 ## The smallest working configuration
 

@@ -27,7 +27,8 @@ The easiest way is **[Setup](settings.md#menu) → Menu**: `S` in the boot
 menu, then the Menu page. It lists your entries; *Add an entry…* lets you
 pick a program or disk image from `sd:/` or `flash:/`, `CR` on an entry
 changes its key, name or target or moves it up or down in the menu, `DEL`
-removes it. The boot menu shows the change as soon as you are back in it.
+removes it. Leave with **Exit → Save and exit**: the boot menu shows the
+change.
 
 From the explorer, `SHIFT`+`F5` on a program or disk image adds it too (see
 [below](#adding-an-entry-from-the-explorer)).
@@ -80,7 +81,8 @@ The menu is served by the `[sramdisk]` device, an emulated SRAM boot card:
 
 The card can boot the explorer or any `.MZF` program instead of the menu:
 **[Setup](settings.md#menu) → Menu → At power-on** (the key is
-`[sramdisk] image=`, see [Devices](devices.md#sram-boot-card)). With a
+`[sramdisk] image=`, see [Devices](devices.md#sram-boot-card)), then
+**Exit → Save and restart**. With a
 program there, the menu and Setup are gone until the line is removed
 again on a PC.
 

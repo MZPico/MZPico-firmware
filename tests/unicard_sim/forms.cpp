@@ -354,6 +354,13 @@ int main(int argc, char** argv) {
         CHECK(stars("[fdc]\r\nwrite_protected=true\r\nwrite_protected1=false\r\n", "[fdc]\r\nwrite_protected=true\r\n") == "Drives", "no default without a fixed one");
         CHECK(stars("[pico_rd]\r\nimage=flash:/a.img\r\nsize=65536\r\n", "[pico_rd]\r\nimage=flash:/a.img\r\n") == "RAMdisk", "a disk's size is not its default when the image has another");
         CHECK(stars("[fdc]\r\nenabled=no\r\n", "[fdc]\r\nenabled=False\r\n") == "" && stars("[cloud]\r\nwifi_ssid=\"ab\"\r\n", "[cloud]\r\nwifi_ssid = ab ; x\r\n") == "", "spelling");
+        // an empty number is read as 0, not as the default; elsewhere empty is the default
+        CHECK(stars("[psg]\r\nvolume=\r\n", "[psg]\r\n") == SOUND && stars("[psg]\r\nvolume=\r\n", "[psg]\r\nvolume=0\r\n") == "" && stars("[cloud]\r\nnet_port=\r\n", "[cloud]\r\n") == WIFI, "an empty number");
+        CHECK(stars("[cloud]\r\nnet_relay=\r\n", "[cloud]\r\n") == "" && stars("[fdc]\r\nbase_port=\r\nenabled=\r\nfs_disk1=\r\n[sramdisk]\r\nimage=\r\n[clock]\r\ntimezone=\r\n", "[fdc]\r\n[sramdisk]\r\n[clock]\r\n") == "", "other empty values");
+        // a key that is there twice: the last value, as iniparser reads it
+        CHECK(stars("[psg]\r\nvolume=35\r\n", "[psg]\r\nvolume=35\r\nvolume=20\r\n") == SOUND, "35 is not 35 then 20");
+        CHECK(stars("[psg]\r\nvolume=20\r\n", "[psg]\r\nvolume=35\r\nVOLUME=20\r\n") == "" && stars("[qd]\r\nimage=b\r\n", "[qd]\r\nimage=a\r\n[psg]\r\n[qd]\r\nimage=b\r\n") != "Drives", "the last value alone is the same");
+        CHECK(stars("[menu]\r\nkey_a=2\r\nkey_b=1\r\n", "[menu]\r\nkey_a=1\r\nkey_b=1\r\nkey_a=2\r\n") == "" && stars("[menu]\r\nkey_b=1\r\nkey_a=2\r\n", "[menu]\r\nkey_a=1\r\nkey_b=1\r\nkey_a=2\r\n") == "Menu", "in [menu] in the first one's place");
         CHECK(form::changed_pages("", nullptr) != 0, "a file that cannot be read: unsaved");
     }
     // the last row of Devices opens the every-key editor

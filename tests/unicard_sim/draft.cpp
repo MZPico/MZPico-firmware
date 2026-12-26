@@ -386,6 +386,17 @@ int main() {
     // many blank lines with LF only: they become CR LF
     { const std::string lf = "[psg]\n" + std::string(100, '\n') + "volume=10\n[pico_mgr]\n"; open_with(lf);
       CHECK(setconfig("psg", "volume", "35").ok() && star() && save().ok() && has("volume=35") && !has("volume=10"), "a section with 100 blank LF lines can be changed"); discard(); }
+    // a refused write outside Setup is not served by GETCONFIG either
+    open_with(BASE + std::string(16384 - BASE.size() - 10, ';') + "\r\n"); discard(true);
+    { const std::string m = menu(); CHECK(!setconfig("menu", "key_z", "New|@basic").ok() && menu() == m, "refused by the file, not in the menu: '%s'", menu().c_str()); }
+    // the protocol's RESET command drops a draft, the drives included
+    boot_drives(); open_with(BASE);
+    set("drv=1fdc", form::ACT_SET, "", "image_disk1", "sd:/b.dsk");
+    cmd(uc::cmdRESET);
+    CHECK(f.mounted[0] == "sd:/a.dsk" && !discard().ok(), "RESET command: the saved disk is back ('%s')", f.mounted[0].c_str());
+    // an edit of a key that is there twice, an empty number deleted: saved
+    open_with("[psg]\r\nvolume=35\r\nvolume=20\r\ntone0_pan=\r\n[fdc]\r\n");
+    CHECK(setconfig("psg", "volume", "35").unsaved() && setconfig("psg", "tone0_pan", "").unsaved() && save().ok() && file() == "[psg]\r\nvolume=35\r\n[fdc]\r\n", "both written: '%s'", file().c_str());
     // Settings opened twice (the first one was not left): the old draft goes
     open_with(BASE); setconfig("qd", "enabled", "false");
     fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);

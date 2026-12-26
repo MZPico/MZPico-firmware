@@ -104,11 +104,11 @@ Press RESET once: the card has restarted by then and the menu appears.
   needed): the saved password was scrambled by another MZPico — the SD card
   was moved from another card, or the `mzpico.ini` was copied from one. Each
   card can only read what it wrote itself. Press `CR`, pick the network and
-  enter the password again. (The same message appears if the
+  enter the password again, then save (**Exit → Save and exit**). (The same message appears if the
   `wifi_password_enc` line was damaged by hand-editing.)
 - **After a downgrade** to firmware v0.7.0 or older the card no longer
   connects: those versions do not know `wifi_password_enc`. Enter the
-  password again on Setup → WiFi (or put `wifi_password=` into the ini).
+  password again on its Settings → WiFi page (or put `wifi_password=` into the ini).
 - Hand-edited ini: a non-empty `wifi_password=` line always wins over
   `wifi_password_enc=`. To switch to an open network delete both lines.
 
@@ -120,7 +120,7 @@ Press RESET once: the card has restarted by then and the menu appears.
   Setup → Clock.
 - An hour or more off: pick your time zone in Setup → Clock. If the page
   says "Zone not understood", the zone text is wrong and Central Europe is
-  used — pick a zone from the list.
+  used — pick a zone from the list. Save it with **Exit → Save and exit**.
 
 ## Writing to the internal flash is slow
 

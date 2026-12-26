@@ -91,7 +91,7 @@ the flash volume ever fails, the card still boots.
 
 You rarely need to edit it: **[Setup](settings.md)** (`S` in the boot
 menu) changes every setting on the MZ-800 itself — WiFi, sound, the clock,
-devices, images, ports — and keeps backups. The file reference, for editing
+devices, images, ports — once you save on its **Exit** page. The file reference, for editing
 on a PC, is [Configuration](configuration.md).
 
 ## Resetting the MZ-800

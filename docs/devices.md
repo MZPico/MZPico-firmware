@@ -45,8 +45,8 @@ reset.
 ### Keep a disk in a drive
 
 In **[Setup → Drives](settings.md#drives)**, open a drive and pick the
-image: it is in the drive at once and stays there (the page writes
-`image_disk1` … `image_disk4` of `[fdc]`). `F` in the boot menu boots
+image: it is in the drive at once. **Exit → Save and exit** keeps it there
+(`image_disk1` … `image_disk4` of `[fdc]`). `F` in the boot menu boots
 drive 1.
 
 - Only *extended* DSK images are supported — the common format of MZ-800
@@ -89,8 +89,8 @@ for CP/M. Format a directory disk only with its own system.
 The Quick Disk takes an `.MZQ` image or a **directory of `.mzf` files**.
 Mount an `.MZQ` now with the explorer (select it: `CR` boots it, `F3` →
 `Q` mounts it), or keep an image or directory in the drive with
-**[Setup → Drives](settings.md#drives) → Quick Disk** (at once, and it
-stays).
+**[Setup → Drives](settings.md#drives) → Quick Disk** (at once; save on the
+Exit page to keep it).
 
 - With a directory, its `.mzf` files are the disk's content, in the order
   of the directory; booting from the Quick Disk loads the first one. Saving from the
@@ -147,7 +147,7 @@ ready to use from BASIC. The PicoRD build of Prince of Persia uses it.
 
 Set it up in **[Setup → RAM disks](settings.md#ram-disks)**: size, where
 the content is kept, write protect — the page also says whether the choice
-fits the card's memory.
+fits the card's memory. It applies after **Exit → Save and restart**.
 
 - By default it is kept in the file `flash:/pico_rd.img` (**Storage: a
   file**): it keeps its content when switched off and costs almost no RAM.
@@ -163,7 +163,7 @@ Programmers: its port interface is described in
 
 *(Deluxe board)* An MZ-1R18-style RAM disk with 64 KB pages, as MZ-1R18
 software expects. Switch it on in **[Setup → RAM disks](settings.md#ram-disks)**
-(`CR` on *Paged RAM disk*).
+(`CR` on *Paged RAM disk*), then **Exit → Save and restart**.
 
 - Set **Size** to 128K or more (`size` = `131072`) for software that
   switches pages — with one page (the default 64K) every page select lands
