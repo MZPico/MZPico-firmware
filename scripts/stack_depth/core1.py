@@ -33,13 +33,18 @@ IND = [
     (r'^disk_read$', [r'^sd_read_blocks$']),
     (r'^disk_write$', [r'^sd_write_blocks$']),
     (r'^disk_ioctl$', [r'^sd_spi_sectors$', r'^sd_sync$']),
+    # core_stack_call_borrowed's direct call: the fallback when the heap already
+    # reaches into the region - the whole parse on the caller's (core) stack
+    (r'^core_stack_call_borrowed$', [r'^ini_load\(']),
+    # iniparser reports syntax errors and failed allocations through a callback
+    (r'^iniparser_', [r'^default_error_callback$']),
     # qsort comparator
     (r'^qsort$', [r'sortrec_compare']),
 ]
 LEAF_IND = [
-    # the borrowed stack is a root of its own ('boot: ini parse, on the borrowed
-    # stack'); core_stack_call_borrowed's direct call is the no-room fallback
-    r'^call_on_stack$|^core_stack_call_borrowed$|^create_\w+\(',
+    # call_on_stack is where the stack changes: the borrowed stack is a root of
+    # its own ('boot: ini parse, on the borrowed stack')
+    r'^call_on_stack$|^create_\w+\(|^default_error_callback$',   # (its bx is a variadic return)
     r'^flash_range_|^flash_enable_xip|^__wrap_(printf|puts|vprintf|snprintf|sprintf|putchar)$|^error_message_printf$|popcount|^__ssvf|^sscanf$|_mbrtowc_r|parse_quoted|_M_invoke|^MZDevice::applyBasePort',
     r'^stdio_put_string$|^stdio_flush$|^__wrap_putchar$|^stdio_out_chars',   # device mode: no stdio driver registered
     r'_vsnprintf|^_out_|^__sfvwrite_r$|^__sflush_r$|^_fflush_r$|^_vfprintf_r$|^_vfiprintf_r$|^__s\w*printf|^_fwalk',
@@ -65,8 +70,13 @@ RDX  = NF + NQ + NS     # ramdisk / pico_rd: files, RAM, cow
 SRX  = NF + NQ
 SETF = 'FDCDevice::setDriveContent(unsigned char, char const*)'
 PATHS = [
-    P('boot: ini parse (iniparser_load), on the core stack', BOOT + '>' + ('core_stack_call_borrowed' if BOOT != 'device_main1' else 'iniparser_load')),
-    P('boot: ini parse, on the borrowed 12 KB stack', 'ini_load' if BOOT != 'device_main1' else 'iniparser_load'),
+] + ([
+    P('boot: ini parse (iniparser_load), all on the core stack', 'device_main1>iniparser_load'),
+] if BOOT == 'device_main1' else [
+    P('boot: ini parse, what stays on the core stack', BOOT + '>core_stack_call_borrowed', cut=[(r'^core_stack_call_borrowed$', r'^ini_load\(')]),
+    P('boot: ini parse, on the borrowed 12 KB stack (of 12288)', 'ini_load'),
+    P('boot: ini parse, FALLBACK (heap within 12 KB of its end: all on the core stack)', BOOT + '>core_stack_call_borrowed'),
+]) + [
     P('boot: mount_devices', BOOT + '>mount_devices'),
     P('boot: f_stat of the ini', BOOT + '>f_stat'),
     P('boot: [menu] keys (iniparser_getseckeys)', BOOT + '>iniparser_getseckeys'),
