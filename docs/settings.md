@@ -86,8 +86,8 @@ the changes, or RESET, takes them back:
 | Page | While you change it | Saved | Dropped |
 |------|---------------------|-------|---------|
 | Sound | heard at once | stays | the levels from before |
-| Drives | the disk is in the drive at once | stays | the saved disks are back in the drives. A disk mounted with the explorer's `F3` in a drive you did not touch stays (until RESET, as always) |
-| WiFi | the card joins the network at once | stays | back to the saved network; with none saved, disconnected |
+| Drives | the disk is in the drive at once | stays | the disks from before are back in the drives. A disk mounted with the explorer's `F3` in a drive you did not touch stays (until RESET, as always) |
+| WiFi | the card joins the network at once | stays | back to the network from before; with none, disconnected |
 | Clock: time zone | the time is shown in it at once | stays | the zone from before |
 | everything else | – | applies after **Restart the card** | nothing happened |
 | [Config](#config): loaded settings | nothing yet, whatever they contain | apply after **Restart the card** | nothing happened |
@@ -103,8 +103,10 @@ If saving fails — `flash:/ is full`, a write-protected card — the page says
 The file from before the save stays as `mzpico.bak`
 ([previous settings](#config)). It costs no extra room while saving: the new
 file is written first, as `mzpico.ini.tmp`, then the names change. Whatever
-goes wrong, a complete file is there as `mzpico.ini` or as `mzpico.bak`. Only
-a power-off in the instant between the two renames leaves `mzpico.bak` alone:
+goes wrong, a complete file is there as `mzpico.ini` or as `mzpico.bak`. In
+rare cases only `mzpico.bak` is left: after a power-off in the instant between
+the two renames, or when the card refuses the second one and also the way
+back. If Setup is still open, save again; otherwise
 [rename it](troubleshooting.md#only-mzpicobak-is-left) on a PC.
 
 ## Card
@@ -413,9 +415,10 @@ time zone and WiFi: they are used after the next start of the card, so
 choose **Exit → Save and restart**. (What you change yourself afterwards acts at once as
 always.) If you only save, the Exit page reminds you - "The loaded settings
 are used after a restart" - and until then a RESET of the MZ-800 keeps the
-disks you had in the drives.
+drives as they were: the disk, write protection and folder format they had,
+or those you chose yourself on the Drives page. WiFi stays on its network too.
 
-**Previous settings.** Every save in Setup keeps the file from before as
+**Previous settings.** Every save in Setup keeps the file it replaces as
 `mzpico.bak` next to `mzpico.ini`, one generation. Loading it and saving makes
 the settings you had until then the previous ones: doing it again goes back
 and forth. Without a `mzpico.bak` on the volume in use the row is dimmed
@@ -434,7 +437,8 @@ backup, so the last one from Setup stays.
 - `flash:/` → `sd:/`: the file on `flash:/` stays where it is, as a reserve
   for a start without the SD card.
 - A `mzpico.ini` that is already in the new place becomes the `mzpico.bak`
-  there.
+  there, even if it is older than your settings. With none there, the new
+  place has no `mzpico.bak` until the next save.
 - **Right after a move, "Load previous settings" goes further back than you
   may expect.** It always reads the `mzpico.bak` of the volume in use, and
   that is an older one: after `sd:/` → `flash:/` → `sd:/` it holds the settings

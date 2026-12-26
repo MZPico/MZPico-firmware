@@ -579,11 +579,18 @@ setup.c). `UnicardDevice` holds three more things beside the text:
   what earlier changes did at once stay, so DISCARD still takes those back.
   A later change of a slider or a drive acts at once and is recorded as ever.
 - **What a Z80 reset gives the drives.** SAVE normally hands the drives the
-  new configuration. While `loaded_` or `restart_due_` it does so only for
-  the drives changed on the Drives page (`drives::saved(text, true)`); the
-  others keep what they ran with until the card restarts. So before the
-  restart a reset never brings half of a loaded configuration. The Drives page says
+  new configuration. While `loaded_` or `restart_due_` they get what the
+  Drives page gave them (`drives::saved(text, true)`), field by field: disk,
+  protection and folder format as they were applied (`g_touched`, also a disk
+  that did not open), the untouched ones as before. The text is not asked: a
+  disk picked before the loading is not in it. In the same way a change made
+  while loaded settings wait (`applied(..., waits)`) does not bring the
+  drive's other loaded fields into effect. The Drives page says
   "After a restart: x" for a drive that will change.
+- **WiFi's way back.** The record is normally the file's network. While
+  `restart_due_` the file names one the card is not on, so
+  `cloud_wifi_remember(nullptr, nullptr)` records the one in use, and an
+  unreadable password stays marked as such.
 - **Default settings** take `[cloud]` `wifi_ssid`, `wifi_password_enc` and
   `wifi_password` over from the draft or the file, the scrambled value as it
   is; a plain one is scrambled as when Setup opens. Also on boards without
@@ -591,7 +598,9 @@ setup.c). `UnicardDevice` holds three more things beside the text:
 - **`previous`** is the `mzpico.bak` of the volume in use, not of the place
   chosen for the next save: it is what the current settings replaced.
 - INICHECK reads the draft and `draftPath()`, and is told which file will be
-  gone after the save (`gone`), so it judges what boot will find then.
+  gone after the save (`gone`), so it judges what boot will find then. If only
+  the place changed and the file in use cannot be read, it answers the FatFS
+  error, as SAVE would.
 - The place is not offered when the other volume does not answer; a volume
   that was not mounted at boot is not asked (the SD driver's timeout).
 

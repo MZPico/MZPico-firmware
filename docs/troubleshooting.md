@@ -101,10 +101,13 @@ write-protected: unlock it and save again.
 
 ## Only `mzpico.bak` is left
 
-The power went off in the instant a save renamed the files. `mzpico.bak` is
-complete - the settings before that save - and `mzpico.ini.tmp` next to it,
-if it is there, holds the new ones. Rename one of them to `mzpico.ini` on a
-PC. The card does not read `mzpico.bak` by itself: with nothing else it stops
+A save was cut off while it renamed the files: the power went off, or the
+card (a worn or loose SD card) refused both the last step and the way back. If
+Setup is still open, save again. Otherwise rename `mzpico.bak` to
+`mzpico.ini` on a PC: it is complete and holds the settings from before that
+save. A `mzpico.ini.tmp` next to it has the new ones, but it may be
+incomplete: use it only if you have looked through it and nothing is missing
+at its end. The card does not read `mzpico.bak` by itself: with nothing else it stops
 at the start, with a `mzpico.ini` on the other volume it uses that one.
 (After the explorer's "add to boot menu" the complete file is called
 `mzpico.ini.old`.)

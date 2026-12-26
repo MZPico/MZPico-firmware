@@ -76,8 +76,10 @@ Shows what is in floppy drives 1–4 and in the Quick Disk. With a `.DSK`, a
 - `B` boots it (DSK / MZQ).
 
 Mounts made here last until the next MZ-800 reset ("Mounted here: until
-RESET"); then the drives return to what `mzpico.ini` configures. To keep a
-disk in a drive, choose it in [Setup → Drives](settings.md#drives).
+RESET"); then the drives return to what `mzpico.ini` configures. (Only if you
+saved settings [loaded as a whole](settings.md#config) and did not restart the
+card yet, they return to what they had before.) To keep a disk in a drive,
+choose it in [Setup → Drives](settings.md#drives) and save.
 
 ![The F3 mount manager](../resources/screenshots/explorer-mounts.png)
 

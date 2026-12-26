@@ -87,7 +87,7 @@ once.
 
 | FORM op | Parameters | Does |
 |---------|------------|------|
-| 5 SAVE | – | Writes the draft to `mzpico.ini` in one go: a temporary file, then `mzpico.ini` becomes `mzpico.bak` and the temporary file `mzpico.ini`. If a step fails it is undone, the draft stays and SAVE can be sent again. FatFS codes of its own in status byte 3: 20 `flash:/` is full, 21 `sd:/` is full, 22 the file is on `flash:/` but `sd:/mzpico.ini` could not be renamed, so it stays in use |
+| 5 SAVE | – | Writes the draft to `mzpico.ini` in one go: a temporary file, then `mzpico.ini` becomes `mzpico.bak` and the temporary file `mzpico.ini`. If a step fails the card tries to undo it; the draft stays and SAVE can be sent again. If the last rename fails and the way back too, there is no `mzpico.ini` until a SAVE works: the complete old file is `mzpico.bak`. FatFS codes of its own in status byte 3: 20 `flash:/` is full, 21 `sd:/` is full, 22 the file is on `flash:/` but `sd:/mzpico.ini` could not be renamed, so it stays in use |
 | 6 DISCARD | n = 0, or 1 when the program is left | Drops the draft and takes back what it changed at once (sound levels, drives, time zone, WiFi). n = 1 also closes the draft |
 
 - After SETCONFIG, WIFISET, SAVE and DISCARD without an error, status bytes 2

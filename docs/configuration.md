@@ -9,9 +9,13 @@ which images they use, the boot menu, WiFi and the clock.
   every device section present (see [the default file](#the-default-file));
   Setup → Config → *Load default settings* goes back to it and keeps the WiFi
   network.
-- **Backup**: saving in Setup keeps the file from before as `mzpico.bak`, and
-  Setup → [Config](settings.md#config) moves the file between `sd:/` and
-  `flash:/`.
+- **Backup**: saving in Setup keeps the `mzpico.ini` it replaces as
+  `mzpico.bak` on the same volume.
+- **Moving it**: Setup → [Config](settings.md#config) switches between `sd:/`
+  and `flash:/`. A file that is in the new place already becomes the
+  `mzpico.bak` there, even if it is older than your settings; with none
+  there, there is no backup in the new place yet. The file you leave stays on
+  `flash:/` as it is, or becomes `sd:/mzpico.bak`.
 - **Editing**: on a PC (USB mode or an SD card reader), or on the MZ-800 with
   [Setup → Devices → All settings](settings.md#all-settings). Changes take effect at the next
   card start (power-up or Setup → Exit → *Save and restart*).
