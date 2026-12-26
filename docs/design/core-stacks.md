@@ -1,8 +1,9 @@
 # Core stacks
 
 Where the two stacks are, how deep the firmware goes into them, how that is
-measured, and the rule for new code. Written for issue #46 (v0.7.1); the
-numbers are from the v0.7.1 tree, built with arm-none-eabi-gcc 13.2.
+measured, and the rule for new code. Written for issue #46; the numbers are
+from the v0.8.0 tree with all the Settings pages, built with
+arm-none-eabi-gcc 13.2.
 
 ## Layout
 
@@ -88,40 +89,51 @@ the same in all five variants within 40 bytes - the larger figure is shown.
 The SD driver's error report is included (`error_message_printf` +
 `vsnprintf`, ~580 bytes at the bottom of every path that reaches the card):
 
-| Path | v0.7.0 | v0.7.1 |
+| Path | v0.7.0 | v0.8.0 |
 |------|-------:|-------:|
 | under every handler: `device_main1` + `listen_loop` | 688 | 80 |
 | boot: ini parse (`iniparser_load`, with its error report) | 9504 | 480 + 8896 on the borrowed stack |
 | the same if nothing can be borrowed (heap within 12 KB of its end; not at boot) | - | 9272 |
 | boot: FDC config with a folder mount | 4264 | 2840 |
-| boot: RAM disk, cow image | 4008 | 3016 |
+| **boot: RAM disk, cow image (the deepest of boot)** | 4008 | **3016** |
 | boot: pico_rd image | 3912 | 2944 |
 | boot: Quick Disk config with a folder mount | 3616 | 2264 |
+| boot: SRAM card config | - | 2240 |
 | unicard FDDMOUNT, floppy, the old folder commits first | 4136 | 2384 |
 | unicard FDDMOUNT, floppy, mount only | 3312 | 2144 |
 | unicard FDDMOUNT, Quick Disk folder | 3728 | 2040 |
-| unicard SETCONFIG / WIFISET (ini rewrite) | 2672 | 2064 |
-| unicard INI / COPY / OPEN / READDIR | 2568 / 2360 / 2264 / 2096 | 1960 / 1752 / 1656 / 1488 |
+| unicard SETCONFIG / WIFISET (ini rewrite) | 2672 | 2064 / 2040 |
+| unicard INI / COPY / OPEN / READDIR | 2568 / 2360 / 2264 / 2096 | 1984 / 1752 / 1656 / 1488 |
+| unicard INICHECK (the check before a restart) | - | 1888 |
+| Settings, FORM: **a Drives change made at once, the old folder commits first** | - | **2544** |
+| Settings, FORM: a Drives change made at once, mount only | - | 2360 |
+| Settings, FORM: page list, first opening (password scrambled, two ini rewrites; W) | - | 2200 |
+| Settings, FORM: a change written (ini rewrite) / a line moved | - | 2128 / 2064 |
+| Settings, FORM: deciding a change: RAM disks / power-on / SRAM card / built-in / Menu / Drives | - | 2032 / 1968 / 1904 / 1552 / 1128 / 928 |
+| Settings, FORM: showing a page: RAM disks, SRAM card / built-in / Menu / Drives | - | 1928 / 1224 / 1112 / 952 |
+| Settings, FORM: a window of the file picker | - | 1816 |
 | FDC read port (refill, a folder's commit) | 4216 | 2160 |
 | FDC write port (flush, a folder's commit) | 3696 | 2240 |
 | Quick Disk read / write (rescan, save engine) | 3352 / 3328 | 2224 / 2200 |
 | RAM disk / pico_rd / SRAM disk handlers | 1896 | 1288 |
 | Z80 reset: `flushAll` / `softResetAll` | 3544 / 4064 | 2088 / 2312 |
 | Settings restart (`card_restart_now`) | 3552 | 2096 |
-| **deepest after boot** | **4272** | **2444** |
+| **deepest after boot** | **4272** | **2604** |
 
 So v0.7.0 was at or just over the 4 KB on the commit paths (and 4.7 KB over - 5.4 KB
 when it reported a syntax error - during every boot's ini parse, into heap that is free at that moment);
-v0.7.1 leaves **~1650 bytes** under the deepest handler path and ~1080
+v0.8.0 leaves **~1490 bytes** under the deepest handler path and ~1080
 under the deepest boot path. Add ~64 bytes for the one interrupt core 1
-takes (the flash lockout request of the other core).
+takes (the flash lockout request of the other core). (The deepest-after-boot
+row goes through the dispatch for shared ports, 60 bytes more than the
+unicard's own rows.)
 
 Core 0 (rough: the lwIP callback rules are wide and that graph has cycles, too
 many for an exhaustive search - for the W thread there is the deepest path the
 tool found and an upper bound, and the real maximum lies somewhere between;
 the mark on the card is the better figure):
 
-| Path | v0.7.0 | v0.7.1 |
+| Path | v0.7.0 | v0.8.0 |
 |------|-------:|-------:|
 | non-W thread (audio poll) | 336 – 608 | same |
 | W thread: WiFi poll loop, lwIP, REST, cloud HTTP, relay | path found: 3472; upper bound: 7744 | same |
@@ -137,7 +149,7 @@ thread that happens to be deep in a REST request or a cloud transfer
 (paths of ~3500 exist, of which `sscanf` in `rest_parse_and_handle` is ~900). It
 needs a double reset press at that very moment; see "Open" below.
 
-## What was done (v0.7.1)
+## What was done (issue #46)
 
 - `device_main1` is two functions: `boot_devices()` (never inlined) and
   the call of `listen_loop`. Boot's frame no longer lies under the
@@ -184,7 +196,7 @@ the SD ini fails to parse and the flash one is read too.
 
 ## Rules for new code
 
-- A core stack is 4 KB, and the deepest path already uses ~2.4 KB. FatFS
+- A core stack is 4 KB, and the deepest path already uses ~2.6 KB. FatFS
   and the SD driver take ~830 bytes below any call that reaches the card,
   the driver's error report ~580 more.
 - No `FIL` (~600 bytes), `FILINFO` (~290), `DIR`, sector buffer or path
@@ -193,6 +205,10 @@ the SD ini fails to parse and the flash one is read too.
   re-entered), a short-lived heap block (malloc returns NULL here), or -
   for a one-off question - a `noinline` helper.
 - No `<stdio.h>` streams (`fprintf`, `fputs` to `stderr`): `printf` only.
+- A Settings page in a file of its own is called from the dispatchers
+  `form::build()` / `form::plan()`, not from under `build_here()` /
+  `plan_here()`; `cmdForm` keeps its page name, header and `Plan` static
+  ([settings-forms.md](settings-forms.md#core-1-stack)).
 - New iniparser calls only at boot (`iniparser_getstring` and friends have
   1 KB frames).
 - After a change on a deep path, run
@@ -214,5 +230,3 @@ the SD ini fails to parse and the flash one is read too.
 - `create_fatfs_disk` (USB mode's first mount of blank flash, and the
   formatter) has a 1760-byte frame: 3352 bytes by this arithmetic, ~3.6 KB
   with the USB interrupt on top of it - inside 4 KB, not by much.
-- The comments in `unicard.cpp` still say "~2 KB" (left alone: the open
-  Settings branches rewrite that file).

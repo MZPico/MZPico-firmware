@@ -237,7 +237,8 @@ All notable changes to the MZPico firmware.
   (3728). Past the stack's low end lies the top of the heap, without any
   fault: harmless while that memory is free, memory corruption on a nearly
   full heap (Pico W, a large RAM disk). The same paths now take 2040-2384
-  bytes; the deepest path after boot is 2444 (was 4272). The large locals
+  bytes; the deepest path after boot, a Settings change of a mounted
+  folder, is 2604 (was 4272). The large locals
   on them - `FILINFO`, `FIL`, `DIR`, a 512-byte sector copy under every
   flash:/ write, `device_main1`'s own 616 bytes under every handler - are
   now statics, object members or short-lived frames of their own.

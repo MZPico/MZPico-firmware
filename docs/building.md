@@ -70,6 +70,9 @@ the protocol and storage logic:
 | `bash tests/net_queue/run.sh` | The NET multiplayer queues |
 | `bash tests/clock_tz/run.sh` | The clock: time zone rules, summer time, setting the date and time |
 | `bash tests/sound_levels/run.sh` | Sound volume and pan levels |
+| `bash tests/ini_check/run.sh` | The configuration check: the default ini on every board, each problem and its record |
+| `bash tests/sram_probe/run.sh` | The SRAM card against the ROM's own sequences: the probe, `EB`, `ES` |
+| `bash tests/core_stack/run.sh` | The stack marks and the borrowed boot stack (needs `qemu-system-arm`) |
 | `bash tests/wifi_secret/run.sh` | The scrambled WiFi password: the hash and cipher against their RFC vectors, round trips, another card, damage (also run by the unicard harness, which adds the Settings side: `tests/unicard_sim/wifi.cpp`) |
 
 ## See also

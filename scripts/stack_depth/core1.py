@@ -12,11 +12,21 @@ BSFAM = r'^(ByteSource|FileSource|CachedSource|FDCDirSource|QDDirSource|RamSourc
 DEVFAM = r'^(UnicardDevice|FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|SN76489Device|CTCDevice|MZDevice)$'
 # vtable calls: which class family a caller's virtual calls go to
 VFAM = [
-    (r'^(FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|CowDisk|CowImage|CowStore|CachedSource|FDCDirSource|QDDirSource|Mzf2Sram\w+|FileSource|UnicardDevice)::|^std::(unique_ptr|default_delete)|^cow_|ByteSourceFactory|^card_', BSFAM),
+    (r'^(FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|CowDisk|CowImage|CowStore|CachedSource|FDCDirSource|QDDirSource|Mzf2Sram\w+|FileSource|UnicardDevice)::|^std::(unique_ptr|default_delete)|^cow_|ByteSourceFactory|^card_|namespace\)::(state|apply)\(char const\*, bool', BSFAM),
     (r'^MZDeviceManager::|^device_main1|^boot_devices|^listen_loop|^card_|^UnicardDevice::', DEVFAM),
 ]
 VQ = r'^(FDCDevice|QDDevice)::'
 IND = [
+    (r'^ini_check|namespace\)::(check|path_stat)', [r'^stat_cb']),
+    # Settings: a page's rows go to a sink; the SRAM card's page runs the base
+    # builder with a sink of its own
+    (r'^srpage::build', [r'^form::build_here\(', r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
+    (r'^srpage::hold_sink', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
+    (r'^form::build_here|^form::build_ini|^form::info|^form::SoundPage', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(', r'^srpage::hold_sink\(']),
+    (r'^(form::menu_page|rdpage|srpage|form)::', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
+    # Settings/Drives: the running drives (setup_drives_live.cpp), and the sink
+    (r'^drives::applied', [r'namespace\)::(state|apply)\(char const\*, bool']),
+    (r'^drives::(build|describe|drive_row|off_row|plan)', [r'namespace\)::state\(char const\*, bool', r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
     (r'^flash_fs_write_FAT_sector$', [r'^cow_remap_hook']),
     (r'^flash_fs_trim_FAT_sectors$', [r'^cow_trim_hook']),
     (r'^CowStore::', [r'^CowImage::io(Write|Sync|Now)\(']),
@@ -51,6 +61,7 @@ LEAF_IND = [
     r'^__aeabi_|^__wrap___aeabi|^mem(cpy|set)|^__wrap_mem|veneer$',
     r'^mutex_|^recursive_mutex|^best_effort_wfe|^alarm_pool|^sleep_',
     r'^(dictionary_|iniparser_)',
+    r'namespace\)::line\(char\*',          # its bx is a variadic return
 ]
 
 BOOT = 'device_main1>boot_devices' if any(f.startswith('boot_devices') for f in FUNCS) else 'device_main1'
@@ -58,6 +69,7 @@ BOOTF = BOOT.split('>')[-1]
 B = 'device_main1>listen_loop'
 UW = B + '>UnicardDevice::writeData>UnicardDevice::onParamByte>UnicardDevice::onParamsComplete'
 UC = B + '>UnicardDevice::writeCmd>UnicardDevice::doCommand'
+FM = UW + '>UnicardDevice::cmdForm'
 NOERR = [r'^error_message_printf$']
 NF=[r'^FDCDirSource::']; NQ=[r'^QDDirSource::']; NS=[r'^Mzf2Sram']; LN=[r'^two_way_long_needle$']   # strstr with a needle of 32+ chars: none here (net_json.hpp keys are short)
 INI = [r'^iniparser_load$']
@@ -97,6 +109,27 @@ PATHS = [
     P('uc: FDDMOUNT floppy, mount only', UW + '>UnicardDevice::cmdFddMount>' + SETF, ignore=FDCX + [r'^FDCDirSource::commit\(']),
     P('uc: FDDMOUNT quick disk', UW + '>UnicardDevice::cmdFddMount>QDDevice::setDriveContent', ignore=QDX),
     P('uc: SETCONFIG (ini rewrite)', UW + '>UnicardDevice::cmdSetConfig'),
+    P('uc: INICHECK (the check before a restart)', UC + '>UnicardDevice::cmdIniCheck'),
+    P('uc: INICHECK, the pages\' RAM verdict', UC + '>UnicardDevice::cmdIniCheck>ini_check_run>rdpage::ram_verdicts'),
+    P('form: all of FORM 0xB2', FM),
+    P('form: page list, first opening (WiFi password scrambled, two ini rewrites)', FM + '>UnicardDevice::convertWifiPassword', opt=True),
+    P('form: file picker window', FM + '>UnicardDevice::cmdFormDir'),
+    P('form: rows/field, built-in pages', FM + '>form::build>form::build_here'),
+    P('form: rows/field, Drives', FM + '>form::build>drives::build'),
+    P('form: rows/field, RAM disks', FM + '>form::build>rdpage::build'),
+    P('form: rows/field, SRAM card', FM + '>form::build>srpage::build'),
+    P('form: rows/field, Menu', FM + '>form::build>form::menu_page::build'),
+    P('form: SET decided, built-in pages', FM + '>form::plan>form::plan_here'),
+    P('form: SET decided, Drives', FM + '>form::plan>drives::plan'),
+    P('form: SET decided, RAM disks', FM + '>form::plan>rdpage::plan'),
+    P('form: SET decided, SRAM card', FM + '>form::plan>srpage::plan'),
+    P('form: SET decided, Menu', FM + '>form::plan>form::menu_page::plan'),
+    P('form: SET decided, Menu power-on (guard_image)', FM + '>form::plan>srpage::guard_image'),
+    P('form: SET written (ini rewrite)', FM + '>UnicardDevice::applyConfig'),
+    P('form: SET written, WiFi password scrambled', FM + '>UnicardDevice::applyConfig>UnicardDevice::storeWifiPassword', opt=True),
+    P('form: SET moves a line (Menu)', FM + '>UnicardDevice::formMove'),
+    P('form: SET applied live, Drives (floppy or QD, old folder commits)', FM + '>drives::applied'),
+    P('form: SET applied live, mount only', FM + '>drives::applied', ignore=[r'^FDCDirSource::commit\(']),
     P('uc: INI', UW + '>UnicardDevice::cmdIni'),
     P('uc: COPY', UW + '>UnicardDevice::cmdCopy'),
     P('uc: WIFISET', UW + '>UnicardDevice::cmdWifiSet'),
@@ -117,6 +150,9 @@ PATHS = [
     P('reset: softResetAll', B + '>MZDeviceManager::softResetAll', ignore=LN),
     P('core 1: deepest of everything after boot', B, ignore=LN),
 ]
+# opt: functions only some builds have (the scrambled password: Pico W)
+PATHS = [(l, c, {k: v for k, v in kw.items() if k != 'opt'}) for (l, c, kw) in PATHS
+         if not kw.get('opt') or any(f.startswith(c.split('>')[-1]) for f in FUNCS)]
 import os
 if os.environ.get('STACK_NOERR'):   # without the SD driver's error report (a 288-byte frame + vsnprintf)
     PATHS = [(l, c, {**k, 'ignore': k.get('ignore', []) + NOERR}) for (l, c, k) in PATHS]

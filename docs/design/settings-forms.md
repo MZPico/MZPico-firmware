@@ -18,7 +18,7 @@ keeps one generic renderer/editor.
 | compiled code | 32,467 B | 19,557 B |
 | constant data (texts) | 3,930 B | 2,958 B |
 | variables (BSS) | 8,113 B | 2,122 B |
-| end of the program (`__tail`) | 0xC650 | 0x7719 |
+| end of the program (`__tail`) | 0xC650 | 0x7719 (0x97C3 with every page of v0.8.0) |
 | free below the stack | 2,480 B | 22,759 B |
 
 (The Devices page and the WiFi page's advanced form, issue #31, added 202
@@ -308,8 +308,8 @@ the card's, the list with a yes/no below it is the program's.
   starts. `forms_ramdisks.cpp` and `forms_sram.cpp` compare pages and check
   over matrices of disks, copies, orders and heaps.
 - **Core-1 stack**: the deepest path (the image's `f_stat` under
-  `ram_verdicts`) is 168 bytes shallower than SETCONFIG's ini rewrite
-  (Deluxe 2M W, `-fstack-usage` checked).
+  `ram_verdicts`) is shallower than SETCONFIG's ini rewrite, see
+  [core-stacks.md](core-stacks.md).
 - **An answer other than a list restarts** as before: older firmware
   (error 1) or a failed command must not keep anyone from restarting.
 ## Moving a line (issue #44)
@@ -365,8 +365,7 @@ On the page:
 - **A key change** is a RENAME: the entry keeps its place, and its line its
   quoting and comment. (Before, it was "write the new key, delete the old
   one" and the entry went to the end.)
-- Stack (Deluxe 2M W, `-fstack-usage`): `cmdForm` 376 and
-  `menu_page::plan` 248 are as they were; `plan_move` has a frame of its
+- Stack: `plan_move` has a frame of its
   own (56 bytes, no copy of the menu, no printf) that is never on the stack
   together with `load` (216). The write is `cmdForm` -> `formMove` 24 ->
   `moveConfig` 72 -> `ini_move::file` 136 -> FatFS, 56 bytes less under
@@ -537,68 +536,36 @@ record in `cur` and `v[64]` holding the current value; 1 = `v` is the
 choice. The picker draws over rows 2-21 of the page, so the caller loads
 its page again (`form_set` does; `form_edit` does it after a cancel).
 
-## Core-1 stack (measured on the combined pages)
+## Core-1 stack
 
-Core 1's stack is 2 KB (`core1_stack`, 0x20040000-0x20040800), directly
-above the heap's end: what runs deeper writes into the top of the heap
-arena without any fault. The numbers below are worst-case sums over the
-call graph of the Deluxe 2M W image (frames from the disassembly, checked
-against `-fstack-usage`; error-only diagnostics left out: the SD driver's
-`error_message_printf`, 288 bytes, and the flash map's messages), counted
-from the unicard data-port handler. `device_main1` (616 bytes) and
-`listen_loop` (72) lie under every one of them and are not included.
+The FORM handler and everything it calls run on core 1 inside the unicard
+data-port handler: 4 KB for all of it. The layout, the budget, the depth of
+every Settings path and the tool are in [core-stacks.md](core-stacks.md);
+the deepest is a Drives change made at once while the folder that was in the
+drive still has files to write: 2544 bytes. What keeps it there:
 
-| Path | Bytes |
-|------|-------|
-| build: Drives / Menu / RAMdisks / built-in pages | 856 / 1008 / 1652 / 1120 |
-| SET, the plan: Drives / Menu / RAMdisks / built-in | 840 / 1088 / 1764 / 1448 |
-| SET, the ini rewrite (`cmdForm` -> `applyConfig`) | 1852 |
-| reference: SETCONFIG (`cmdSetConfig` -> `applyConfig`) | 1788 |
-| Drives live apply, at the entry of `setDriveContent` | 320 |
-| reference: FDDMOUNT, at the entry of `setDriveContent` | 160 |
-| Drives live apply: image or folder into a floppy drive | 2596 |
-| reference: FDDMOUNT, the same | 2436 |
-| Drives live apply: the old folder commits first (CP/M) | 3356 |
-| reference: FDDMOUNT, the same | 3196 |
-| Drives live apply: Quick Disk folder | 3012 |
-| reference: FDDMOUNT, the same | 2852 |
-
-What follows from them:
-
-- **The mount paths were over 2 KB before Settings existed**, by this
-  arithmetic: `QDDirSource::build_index` (1080-byte frame),
-  `FDCDirSource::uniqueFatName` (736), `buildBasic` (528),
-  `buildCpm` (464), `detectFs` (424), `FDCDevice::setDriveContent` (408:
-  a `FILINFO`), `QDDevice::open` (320), and under every flash:/ write
-  `flash_fs_verify_FAT_sector` (528: a 512-byte sector copy). They work on
-  hardware; the overflow lands in heap that is normally free. That is
-  device and storage code, not changed here - a follow-up of its own, with
-  a stack watermark on hardware first.
-- **Settings must not add to it.** A page in a file of its own is called
-  from the dispatchers `form::build()` / `form::plan()`, not from under
-  `build_here()` (208 bytes) / `plan_here()` (368). `cmdForm` keeps its
-  page name, header and `Plan` static and resets the plan in place
-  (`Plan::reset()`: `p = Plan()` cost ~200 bytes); it is 88 bytes (was
-  336). The Drives page keeps its `Drive` records static. Its live mount
-  therefore starts 160 bytes deeper than FDDMOUNT's (`cmdForm` 88 +
-  `applied` 64 + `apply` 72 against `cmdFddMount` 64), was 408; the ini
-  rewrite of a SET starts 64 bytes deeper than SETCONFIG's.
-- The tool: `arm-none-eabi-objdump -d` of the ELF, frames from the
-  prologues, edges from `bl`/tail `b`, the indirect calls that matter
-  (the row sink, `drives::live`, the byte sources' destructors, the SD
-  driver's block functions) added by hand; C++ exception paths and float
-  `printf` cut.
+- A page in a file of its own is called from the dispatchers
+  `form::build()` / `form::plan()`, not from under `build_here()` /
+  `plan_here()`, whose frames the built-in pages need.
+- `cmdForm` (88 bytes) keeps its page name, header and `Plan` static and
+  resets the plan in place (`Plan::reset()`: `p = Plan()` builds a second
+  one, ~200 bytes, on the stack). A new field of `Plan` must be cleared
+  there: a `move` left behind would be run again by the next change.
+- The Drives page keeps its `Drive` records static; its live mount starts
+  160 bytes deeper than FDDMOUNT's.
+- `core1.py` has a row per page and per kind of change; the row sinks,
+  `drives::live` and the SRAM card page's base builder are modelled there.
 
 ## Testing
 
 - `tests/unicard_sim/run.sh` — the protocol against the real `unicard.cpp`
-  and `setup_form.cpp` on the PC (section 12h; the picker's windows: 12i).
-  and `setup_form.cpp` on the PC (section 12h), then `forms.cpp` once per
+  and `setup_form.cpp` on the PC (section 12h; the picker's windows: 12i;
+  the pages: 12j-12m), then `forms.cpp` once per
   board class (Frugal, Deluxe, each with and without Pico W): the forms are
   compiled for one board, so the Devices page of the default ini and the
   port rules are checked in four builds.
 - `forms_sram.cpp`, per board class: the SRAM card's rows (issue #43);
-  the writes through the real `FORM` command are `sim.cpp` section 12k.
+  the writes through the real `FORM` command are `sim.cpp` section 12m.
   `tests/sram_probe/run.sh`: the ROM's SRAM probe, load and save against
   the real `sramdisk.cpp` for each setting the rows offer.
 - Screens: mz800emu with the card bridge (`tools/mzpico-screens` in the

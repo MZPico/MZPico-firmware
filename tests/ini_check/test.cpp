@@ -32,7 +32,7 @@ static int stat_cb(void*, const char* path, uint32_t* size) {
     return INI_STAT_NO_DIR;
 }
 
-// The figures of the real builds (v0.8.0-inicheck1, GCC 13.2): the heap
+// The figures of the real builds (v0.8.0-all1, GCC 13.2): the heap
 // from the ELFs' end / __StackLimit symbols, the class sizes from their
 // debug info
 static IniCheckEnv env_of(bool deluxe, bool wifi, uint32_t heap) {
@@ -41,10 +41,10 @@ static IniCheckEnv env_of(bool deluxe, bool wifi, uint32_t heap) {
     e.wifi = wifi;
     e.heap_total = heap;
     e.heap_fixed = deluxe ? 16392 : 0;
-    const uint16_t sizes[INIDEV_COUNT] = { 308, 848, 392, 316, 324, 4512, 412, 6800 };
+    const uint16_t sizes[INIDEV_COUNT] = { 312, 848, 392, 316, 324, 4528, 412, 6800 };
     memcpy(e.obj_size, sizes, sizeof(sizes));
     e.file_source_size = 664;
-    e.menu_size = 12042;
+    e.menu_size = 12057;
     e.explorer_size = 23029;
     e.stat = stat_cb;
     return e;
@@ -95,11 +95,11 @@ static const std::string BASE = "[sramdisk]\n[pico_mgr]\n";
 
 int main(int argc, char**) {
     g_verbose = argc > 1;
-    const IniCheckEnv deluxe = env_of(true, false, 196696);
-    const IniCheckEnv deluxe_w = env_of(true, true, 176144);
-    const IniCheckEnv frugal = env_of(false, false, 196936);
-    const IniCheckEnv frugal_w = env_of(false, true, 176368);
-    const IniCheckEnv frugal_16m = env_of(false, false, 132976);
+    const IniCheckEnv deluxe = env_of(true, false, 194420);
+    const IniCheckEnv deluxe_w = env_of(true, true, 172964);
+    const IniCheckEnv frugal = env_of(false, false, 194660);
+    const IniCheckEnv frugal_w = env_of(false, true, 173188);
+    const IniCheckEnv frugal_16m = env_of(false, false, 130700);
     g_files["flash:/pico_rd.img"] = 65536;
 
     // ---- ports parser: what device.cpp has always done
@@ -337,7 +337,7 @@ int main(int argc, char**) {
         CHECK(r.n == 1 && strstr(r.rec[0].line2, "may be skipped"), "marginal: %s / %s", r.n ? r.rec[0].line1 : "", r.n ? r.rec[0].line2 : "");
         r = run(BASE + "[pico_rd]\nsize=1M\n[qd]\n", frugal);
         expect_one("1 MB in RAM", r, INICHK_RAM, INICHK_WARNING, "pico_rd", "");
-        CHECK(r.n == 1 && !strcmp(r.rec[0].line1, "Needs 1025 KB, 185 KB free"), "text: %s", r.n ? r.rec[0].line1 : "");
+        CHECK(r.n == 1 && !strcmp(r.rec[0].line1, "Needs 1025 KB, 183 KB free"), "text: %s", r.n ? r.rec[0].line1 : "");
         r = run(BASE + "[ramdisk]\nimage=flash:/rd.img\nmode=cow\ncow_pool=200\n", deluxe_w);
         expect_one("cow pool too big", r, INICHK_RAM, INICHK_WARNING, "ramdisk", "");
         CHECK(run(BASE + "[ramdisk]\nimage=flash:/rd.img\nmode=cow\n[fdc]\nimage_disk1=sd:/games\n", deluxe_w).n == 0, "1 MB cow disk with the default pool fits deluxe W");
