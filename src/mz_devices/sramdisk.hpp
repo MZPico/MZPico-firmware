@@ -38,7 +38,7 @@ public:
 
 private:
     uint8_t* data;
-    int firstByte;
+    int firstByte;         // read only: a byte written at position 0, for the next read there; -1 none
     bool allowBoot;
     bool readOnly;
     uint16_t size;

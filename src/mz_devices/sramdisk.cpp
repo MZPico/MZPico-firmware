@@ -109,7 +109,11 @@ RAM_FUNC int SRamDisk::writePort(MZDevice* self, uint8_t port, uint8_t dt, uint8
     if (!disk->bs) return 0;
 
     if (disk->readOnly) {
-        if (disk->allowBoot && disk->bs->tell() == 0) disk->firstByte = dt;
+        // Nothing is stored, but the ROM looks for a card by writing 0xA5 to
+        // its first byte and reading it back (9Z-504M E7BA): that byte is
+        // kept for one read. Written as the start of more (ES: the header
+        // follows) it is no probe and is forgotten (issue #49)
+        disk->firstByte = disk->allowBoot && disk->bs->tell() == 0 ? dt : -1;
         disk->bs->next();
         return 0;
     }
@@ -136,6 +140,7 @@ RAM_FUNC int SRamDisk::readPort(MZDevice* self, uint8_t port, uint8_t* dt, uint8
 
     if (disk->readOnly && disk->allowBoot && disk->bs->tell() == 0 && disk->firstByte != -1) {
         *dt = (uint8_t)disk->firstByte;
+        disk->firstByte = -1;
         disk->bs->next();
         return 0;
     }

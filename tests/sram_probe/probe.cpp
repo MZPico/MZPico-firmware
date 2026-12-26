@@ -71,10 +71,19 @@ int main() {
       CHECK(b.ok && b.probe(), "default: the ROM finds the card");
       CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "default: the menu loads");
       CHECK(b.probe() && b.load(got) == 0, "default: and again (EB)");
-      // a write does not get in. (The read-only card echoes the last byte
-      // written at its start - that is how it passes the probe - so after a
-      // save attempt the first byte reads wrong until the MZ-800 is reset.)
-      b.save(std::vector<uint8_t>(100, 0x55));
+      // a write does not get in, and the menu loads right after it: EB after
+      // ES, without a reset in between (issue #49). A body of 0xA5 bytes
+      // starts the header with the probe's own 0xA5
+      for (size_t n : { (size_t)100, (size_t)0xA5, (size_t)1 }) {
+          CHECK(b.probe(), "ES finds the card");
+          b.save(std::vector<uint8_t>(n, 0x55));
+          CHECK(b.load(got) == 0 && got.size() == body, "read only: loads after a %zu-byte save", n);
+          CHECK(b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "read only: EB after a %zu-byte ES", n);
+      }
+      // a single byte written without the probe's read is seen once at most
+      b.reset(); b.wr(0x77); b.reset(); b.rd();
+      b.reset(); CHECK(b.rd() == (body & 0xFF), "read only: the image's own first byte again");
+      CHECK(b.load(got) == 0, "read only: whole");
       b.d.softReset();
       CHECK(b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "default: read only"); }
 

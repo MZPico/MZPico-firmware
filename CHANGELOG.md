@@ -266,6 +266,10 @@ All notable changes to the MZPico firmware.
   not there reads as 0xFF. The configuration check says "image= is empty /
   @menu is used" (a warning now, code 5), and the SRAM card's page treats
   it as the boot menu.
+- **`EB` after `ES` on the read-only SRAM card** (#49), the default one: a
+  refused save left its first byte readable until the next reset, so the
+  monitor's `EB` ended in a checksum error. The card now gives a written
+  byte back only to the ROM's own test (one byte, read back once).
 
 ## v0.7.0 — 2026-12-21
 
