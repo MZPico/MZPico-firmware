@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "ff.h"
 #include "setup_page_ramdisks.hpp"
@@ -48,7 +49,7 @@ static IniCheckRecord* record(IniCheckRecord* r, uint8_t sev, uint8_t code, cons
     return r;
 }
 
-int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max, uint32_t held) {
+int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max, uint32_t held, const char* draft_path, const char* draft) {
     FIL* f = static_cast<FIL*>(fil);
     FILINFO* fno = static_cast<FILINFO*>(fno_);
     static IniCheckEnv env;              // not on the stack; core 1 only, never nested
@@ -63,7 +64,14 @@ int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max, uint32_t 
     for (int i = 0; i < 2 && n < max - 1; i++) {
         char* text = nullptr;
         size_t len = 0;
-        const int l = load(files[i], f, fno, &text, &len);
+        int l;
+        if (draft && !strcasecmp(files[i], draft_path)) {
+            // what Settings is about to save there; a copy, the check takes it apart
+            len = strlen(draft);
+            text = static_cast<char*>(malloc(len + 1));
+            l = text ? LOAD_OK : LOAD_NO_MEMORY;
+            if (text) memcpy(text, draft, len + 1);
+        } else l = load(files[i], f, fno, &text, &len);
         if (l == LOAD_MISSING) continue;
         if (l == LOAD_NO_MEMORY) return INI_CHECK_NO_MEMORY;
         if (l == LOAD_TOO_BIG) {

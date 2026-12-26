@@ -401,7 +401,7 @@ static bool plan_power(const Menu& m, uint8_t act, const char* value, Plan& p) {
     p.wsec = m.sram;
     p.wkey = "image";
     p.wval = v;
-    strcpy(p.msg, !v.empty() && v[0] != '@' ? "No boot menu after restart!" : "Saved: restart on Config");
+    strcpy(p.msg, !v.empty() && v[0] != '@' ? "No boot menu after restart!" : "Set: save+restart on Config");
     p.find_page = LIST;
     p.find_key = K_POWER;
     return true;
@@ -470,7 +470,7 @@ static bool plan_entry(const Menu& m, const char* page, const Item& it, const ch
         p.move = MV_RENAME;
         p.wkey = it.key;
         p.wval = nk;
-        snprintf(p.msg, sizeof(p.msg), "Saved: it is on key %c now", k);
+        snprintf(p.msg, sizeof(p.msg), "Set: it is on key %c now", k);
         return true;                          // this page is gone: the Z80 returns to the list
     }
     if (!strcasecmp(key, "Name")) {
@@ -488,7 +488,7 @@ static bool plan_entry(const Menu& m, const char* page, const Item& it, const ch
         if (it.name.size() + 1 + v.size() > VALUE_MAX) { refuse(p, "Path too long: shorten name"); return true; }
         write(p, it.key, it.name + "|" + v);
     } else return false;
-    strcpy(p.msg, "Saved: the menu shows it");
+    strcpy(p.msg, "The menu shows it once saved");
     p.find_page = page;
     p.find_key = key;
     return true;

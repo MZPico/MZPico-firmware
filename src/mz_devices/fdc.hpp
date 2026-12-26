@@ -51,15 +51,20 @@ public:
     void ejectDrive(uint8_t drive_id); // leave the drive empty (session state)
     const std::string& currentImage(uint8_t drive_id) const { return cur_image[drive_id < FDC_NUM_DRIVES ? drive_id : 0]; }
     // The Settings Drives page: what a drive holds right now, and a change
-    // of its ini configuration while the device runs. setDriveConfig only
-    // records (the image a Z80 reset reverts to, the folder format of the
-    // next directory mount, the write protection - that one acts at once);
-    // the caller mounts with setDriveContent / ejectDrive.
+    // of its configuration while the device runs. setDriveLive: the write
+    // protection acts at once, the folder format at the next directory mount.
+    // setDriveConfig only records what a Z80 reset or revertDrive goes back
+    // to. Neither mounts: the caller does (setDriveContent / ejectDrive).
     // fs: 0 none, 1 basic, 2 cpm (a directory mount); read_only: the image
     // file cannot be written; protect: the configured write protection
     struct DriveStatus { bool mounted, dir, read_only, protect; uint8_t fs; };
     DriveStatus driveStatus(uint8_t drive_id) const;
+    void setDriveLive(uint8_t drive_id, uint8_t fs_cfg, bool wp);
     void setDriveConfig(uint8_t drive_id, const char* image, uint8_t fs_cfg, bool wp);
+    // Back to the configured protection and folder format - and disk; without
+    // `content` the disk that is in the drive stays (a folder whose format
+    // changes is mounted again)
+    void revertDrive(uint8_t drive_id, bool content);
 
 private:
     static int ReadThunk(MZDevice* dev, uint8_t port, uint8_t* dt, uint8_t high_addr);
@@ -83,8 +88,9 @@ private:
         uint8_t SIDE{0};
         int32_t track_offset{0};
         uint16_t sector_size{0};
-        uint8_t wp{0};     // per-drive write protect from config
+        uint8_t wp{0};     // per-drive write protect
         uint8_t fs_cfg{0}; // dir-mount filesystem: 0 auto, 1 basic, 2 cpm
+        uint8_t cfg_wp{0}, cfg_fs{0}; // the two as configured: what a reset reverts to
     };
     // effective protection: ini flag or a read-only image file/medium
     static bool isProtected(const FDDrive& d) { return d.wp || (d.bs && d.bs->readOnly()); }

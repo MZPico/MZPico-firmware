@@ -12,10 +12,12 @@
 //                       write protection (write_protected<n>, [qd]
 //                       write_protected).
 //
-// A change is written to the ini like any other (the caller's applyConfig)
-// and then made in the running device (applied()): the drive's content, its
-// write protection, the folder format - and the configuration a Z80 reset
-// reverts the drive to. The page works on the ini text; the running devices
+// A change goes into the ini text like any other (the caller's applyConfig)
+// and is then made in the running device (applied()): the drive's content,
+// its write protection, the folder format. The configuration a Z80 reset
+// reverts the drive to follows only when the change is saved: at once
+// without a draft (unicard_draft.cpp), else in saved(); discarded() takes
+// it back. The page works on the ini text; the running devices
 // are reached through `live`, which mz_devices/setup_drives_live.cpp installs (host
 // tests of the forms alone run without it: every change is then "after a
 // restart", as for a device that is not running).
@@ -30,9 +32,18 @@ bool is_page(const char* page);
 bool build(const form::Ctx& c, const char* page, form::Header& h, form::Sink sink, void* user);
 bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* key, const char* value, form::Plan& p);
 
-// After the plan's write: c.ini is the file as it is now. Makes the change
-// in the running device and puts what happened into p.msg
-void applied(const form::Ctx& c, const char* page, form::Plan& p);
+// After the plan's write: c.ini is the ini as it is now. Makes the change
+// in the running device and puts what happened into p.msg. draft: the change
+// is not in the file yet
+void applied(const form::Ctx& c, const char* page, form::Plan& p, bool draft);
+// The draft was saved, `ini` is the file now: what the running drives are
+// reverted to by a Z80 reset
+void saved(const char* ini);
+// The draft was dropped: the drives applied() changed go back to their
+// configuration, the others (an explorer F3 mount) are left alone
+void discarded();
+// A Z80 reset: the devices revert themselves, there is nothing to take back
+void forget();
 
 // What a running drive holds
 struct State {
@@ -43,7 +54,7 @@ struct State {
     std::string image;          // its path ("" = empty)
 };
 
-enum What : uint8_t { CH_IMAGE = 0, CH_FS = 1, CH_WP = 2 };
+enum What : uint8_t { CH_IMAGE = 1, CH_FS = 2, CH_WP = 4 };
 
 // The drive's configuration as the ini has it now, and which part changed
 struct Want {
@@ -51,6 +62,7 @@ struct Want {
     uint8_t fs_cfg;             // 0 auto, 1 basic, 2 cpm
     bool wp;
     What what;
+    bool draft;                 // the change alone: a reset still reverts to the old configuration
 };
 
 enum Result : int { R_OK = 0, R_NO_FILE = 1, R_NO_RAM = 2 };
@@ -59,6 +71,9 @@ enum Result : int { R_OK = 0, R_NO_FILE = 1, R_NO_RAM = 2 };
 struct Live {
     bool (*state)(const char* sec, bool qd, unsigned drive, State& st);   // false: the device does not run
     int (*apply)(const char* sec, bool qd, unsigned drive, const Want& w);
+    void (*keep)(const char* sec, bool qd, unsigned drive, const Want& w);   // what a reset reverts to; the drive is not touched
+    void (*eject)(const char* sec, bool qd, unsigned drive);
+    void (*revert)(const char* sec, bool qd, unsigned drive, bool content);  // to that; content: the disk too
 };
 extern const Live* live;        // nullptr: no running devices to ask
 

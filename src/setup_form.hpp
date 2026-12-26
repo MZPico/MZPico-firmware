@@ -30,6 +30,17 @@
 //                that was added). A failed write is the usual FatFS error.
 //   op 4 DIR     one window of a directory for the file picker of a W_FILE
 //                row: setup_picker.hpp.
+//   op 5 SAVE    writes the draft (below) to mzpico.ini. section "cloud":
+//                only its WiFi network and password. A failure is the usual
+//                FatFS error and the draft stays.
+//   op 6 DISCARD drops the draft and takes back what it changed in the
+//                running card. n = 1: Settings is left, the draft is closed.
+//
+// The draft (mz_devices/unicard_draft.cpp): PAGES opens it. From then on
+// every read of the ini and every change - SET, SETCONFIG, WIFISET - works on
+// a copy in memory until SAVE; a Z80 reset drops it like DISCARD. Whether
+// there is something to save is in the page flags of ROWS (PF_UNSAVED) and
+// in status byte 2 of SETCONFIG, WIFISET, SAVE and DISCARD (1 = yes).
 //
 // Pages: "card" (info rows), "sound" (sliders), "ini" / "ini0" (the sections
 // of the loaded mzpico.ini, entered / as the page list shows it), "types"
@@ -40,7 +51,8 @@
 // to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
 // page's advanced rows), "RAMdisk" and "rdadv=<section>" (the RAM disks
 // page and its cow details: setup_page_ramdisks.hpp). Values are read from the loaded ini on
-// every call and written through the SETCONFIG path; nothing is cached.
+// every call and written through the SETCONFIG path; nothing is cached but
+// the unsaved draft.
 #include <stdint.h>
 #include <string>
 #include <vector>
@@ -54,7 +66,7 @@ constexpr unsigned FIELD_SIZE = 194;
 constexpr unsigned RESULT_SIZE = 63;
 constexpr unsigned MAX_ROWS = 30;      // the Z80's row table
 
-enum Op : uint8_t { OP_PAGES = 0, OP_ROWS = 1, OP_FIELD = 2, OP_SET = 3, OP_DIR = 4 };
+enum Op : uint8_t { OP_PAGES = 0, OP_ROWS = 1, OP_FIELD = 2, OP_SET = 3, OP_DIR = 4, OP_SAVE = 5, OP_DISCARD = 6 };
 
 // OP_SET: what to do with the row
 enum Act : uint8_t {
@@ -90,7 +102,10 @@ enum Flag : uint8_t {
     F_RAW = 0x80,       // a key the catalog does not know
 };
 
-enum PageFlag : uint8_t { PF_LIST = 0x01 };   // a scrolling list (else rows sit at their y)
+enum PageFlag : uint8_t {
+    PF_LIST = 0x01,         // a scrolling list (else rows sit at their y)
+    PF_UNSAVED = 0x02,      // the draft differs from mzpico.ini
+};
 
 // The Z80 program's own pages, and K_FORM: a page it only knows as a form
 enum PageKind : uint8_t { K_CARD = 0, K_WIFI = 1, K_SOUND = 2, K_CONFIG = 3, K_OPTIONS = 4, K_CLOCK = 5, K_FORM = 6 };
@@ -155,6 +170,8 @@ void pack_result(const Plan& p, uint8_t* out);                    // RESULT_SIZE
 // returns 1 section (a = name), 2 key (a = key, v = value), 0 other
 int ini_line(const char* b, const char* e, std::string& a, std::string& v);
 std::string lower(std::string v);
+// The value iniparser gives for [sec] key (the last definition); false: none
+bool ini_value(const char* ini, const char* sec, const char* key, std::string& v);
 // The device type of a section: its name without trailing digits, lowercase
 std::string section_type(const std::string& name);
 

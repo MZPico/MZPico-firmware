@@ -5,6 +5,7 @@
 #include "wifi_secret.hpp"
 #ifdef MZPICO_WIFI_SECRET
 #include "config.hpp"
+#include "ini_edit.hpp"
 #include <cstring>
 #include <strings.h>
 
@@ -23,7 +24,8 @@ FRESULT UnicardDevice::storeWifiPassword(const char* pass) {
     }
     if (r == FR_OK) r = setConfigKey("cloud", wifi_secret::KEY_PLAIN, "", "");
     // what the file holds now is readable by this card (or nothing)
-    if (r == FR_OK) wifi_secret::set_unreadable(false);
+    // (a draft: once it is saved, draftWifiSaved)
+    if (r == FR_OK && !draft_open_) wifi_secret::set_unreadable(false);
     return r;
 }
 
@@ -37,19 +39,116 @@ FRESULT UnicardDevice::storeWifiPassword(const char* pass) {
 void UnicardDevice::convertWifiPassword() {
     char* in = iniText();
     if (!in) return;
-    std::string a, v, pass;
-    bool in_cloud = false;
-    for (const char* p = in; *p; ) {
-        const char* nl = strchr(p, '\n');
-        const char* e = nl ? nl : p + strlen(p);
-        const int t = form::ini_line(p, e, a, v);
-        if (t == 1) in_cloud = !strcasecmp(a.c_str(), "cloud");
-        else if (t == 2 && in_cloud && !strcasecmp(a.c_str(), wifi_secret::KEY_PLAIN)) pass = v;   // the last definition, as iniparser
-        if (!nl) break;
-        p = nl + 1;
-    }
+    std::string pass;
+    form::ini_value(in, "cloud", wifi_secret::KEY_PLAIN, pass);
     free(in);
     if (pass.empty() || pass.size() > wifi_secret::PASS_MAX) return;
     storeWifiPassword(pass.c_str());
 }
+
+// -------------------- the draft (unicard_draft.cpp) --------------------
+
+// The network an ini gives, as boot reads it (a plain password wins); false:
+// it has a password this card cannot read. ssid[CLOUD_SSID_MAX + 1],
+// pass[PASS_MAX + 1]
+static bool wifi_of(const char* ini, char* ssid, char* pass) {
+    std::string v;
+    ssid[0] = pass[0] = 0;
+    if (form::ini_value(ini, "cloud", "wifi_ssid", v)) { strncpy(ssid, v.c_str(), CLOUD_SSID_MAX); ssid[CLOUD_SSID_MAX] = 0; }
+    if (form::ini_value(ini, "cloud", wifi_secret::KEY_PLAIN, v) && !v.empty()) {
+        strncpy(pass, v.c_str(), wifi_secret::PASS_MAX);
+        pass[wifi_secret::PASS_MAX] = 0;
+        return true;
+    }
+    return !form::ini_value(ini, "cloud", wifi_secret::KEY_ENC, v) || v.empty() || wifi_secret::decode(v.c_str(), pass) == 0;
+}
+
+// static: not on the core-1 stack
+static char g_ssid[CLOUD_SSID_MAX + 1];
+static char g_pass[wifi_secret::PASS_MAX + 1];
+
+// WIFISET with a draft open: the change goes into the draft - refused as a
+// whole when it cannot - and the card joins the network at once. The saved
+// network is remembered first, in RAM: a Z80 reset goes back to it and must
+// not read a file.
+void UnicardDevice::draftWifiSet(const char* ssid, const char* pass) {
+    if (!wifi_tried_) {
+        char* f = nullptr;
+        const FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &f, nullptr);
+        if (r != FR_OK) { ffDone(r); return; }
+        wifi_old_unreadable_ = !wifi_of(f, g_ssid, g_pass);
+        free(f);
+        const bool ok = cloud_wifi_remember(g_ssid, g_pass);
+        memset(g_pass, 0, sizeof(g_pass));
+        if (!ok) { setError(uc::errBUSY); return; }
+    }
+    draftBegin();
+    char* q = static_cast<char*>(malloc(2 * CLOUD_SSID_MAX + 3));
+    FRESULT r = q ? FR_OK : FR_NOT_ENOUGH_CORE;
+    if (q) { iniQuote(q, ssid); r = setConfigKey("cloud", "wifi_ssid", ssid, q); free(q); }
+    if (r == FR_OK) r = storeWifiPassword(pass);
+    if (r != FR_OK) { ffDone(draftEnd(r)); return; }
+    // both before core 0 sees the change, as in cmdWifiSet
+    const bool unreadable = wifi_secret::unreadable();
+    wifi_secret::cancel_boot();
+    wifi_secret::set_unreadable(false);
+    if (!cloud_wifi_change(ssid, pass)) {              // the change before it is still being taken over
+        wifi_secret::set_unreadable(unreadable);
+        draftEnd(FR_LOCKED);
+        setError(uc::errBUSY);
+        return;
+    }
+    wifi_tried_ = true;
+    ffDone(draftEnd(FR_OK));
+    sts_note_ = draft_ != nullptr;
+}
+
+// SAVE of the WiFi page: the draft's network and password into the file as
+// it is; the other changes stay unsaved
+FRESULT UnicardDevice::draftSaveWifi() {
+    if (!draft_) return FR_OK;
+    char* text = nullptr;
+    size_t len = 0;
+    FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &text, &len);
+    static const char* const keys[3] = { "wifi_ssid", wifi_secret::KEY_ENC, wifi_secret::KEY_PLAIN };
+    for (int i = 0; i < 3 && r == FR_OK; i++) {
+        std::string v;
+        form::ini_value(draft_, "cloud", keys[i], v);
+        char* q = static_cast<char*>(malloc(2 * v.size() + 3));
+        char* out = nullptr;
+        if (q) iniQuote(q, v.c_str());
+        r = q ? ini_edit::set(text, "cloud", keys[i], q, &out, &len) : FR_NOT_ENOUGH_CORE;
+        free(q);
+        if (r == FR_OK) { free(text); text = out; }
+    }
+    if (r == FR_OK) r = len > ini_edit::MAX_FILE ? FR_DENIED : ini_edit::store(fil_, picoConfigPath.c_str(), text, len);
+    if (r == FR_OK) draftWifiSaved(text);
+    free(text);
+    if (r == FR_OK) draftSettle();
+    return r;
+}
+
+// `ini` is the file now: the network in use is no longer a try, and a
+// password typed in Options may have replaced an unreadable one
+void UnicardDevice::draftWifiSaved(const char* ini) {
+    wifi_tried_ = false;
+    if (!wifi_secret::unreadable()) return;
+    if (wifi_of(ini, g_ssid, g_pass)) wifi_secret::set_unreadable(false);
+    memset(g_pass, 0, sizeof(g_pass));
+}
+
+// Back to the saved network, if another one was tried (core 0 does it)
+void UnicardDevice::draftWifiRevert() {
+    if (!wifi_tried_) return;
+    wifi_tried_ = false;
+    wifi_secret::cancel_boot();
+    wifi_secret::set_unreadable(wifi_old_unreadable_);
+    cloud_wifi_revert();
+}
+#else
+// No WiFi on this board
+void UnicardDevice::draftWifiSet(const char*, const char*) {}
+FRESULT UnicardDevice::draftSaveWifi() { return FR_INVALID_PARAMETER; }
+void UnicardDevice::draftWifiSaved(const char*) {}
+void UnicardDevice::draftWifiRevert() {}
 #endif

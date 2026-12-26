@@ -71,10 +71,8 @@ void QDDevice::softReset() {
     channel[1].name = 'B';
     out_crc16 = 0;
     if (dirsrc) dirsrc->wrAbortEvent(); // abandon a save cut off mid-write
-    if (stdPath != cfgPath) {
-        stdPath = cfgPath;
-        open(); // remounts the configured image, or no-disk when empty
-    }
+    if (stdPath != cfgPath || writeProtected != cfgWriteProtected)
+        revert(true); // remounts the configured image, or no-disk when empty
     if (bs) bs->seek(0);
     driveReset(); // position 0, head home
 }
@@ -84,7 +82,8 @@ int QDDevice::readConfig(dictionary *ini) {
 
     std::string image = iniparser_getstring(ini, (getDevID() + ":image").c_str(), "");
     cfgPath = image; // what a Z80 reset reverts the drive to
-    setWriteProtected(iniparser_getboolean(ini, (getDevID() + ":write_protected").c_str(), false));
+    cfgWriteProtected = iniparser_getboolean(ini, (getDevID() + ":write_protected").c_str(), false);
+    setWriteProtected(cfgWriteProtected);
     if (!image.empty())
         setDriveContent(image);
     return 0;
@@ -106,6 +105,15 @@ void QDDevice::setWriteProtected(bool on) {
         close();
         open();
     }
+}
+
+void QDDevice::revert(bool content) {
+    if (!content) {
+        if (writeProtected != cfgWriteProtected) setWriteProtected(cfgWriteProtected);
+        return;
+    }
+    writeProtected = cfgWriteProtected;
+    setDriveContent(cfgPath);
 }
 
 bool QDDevice::isWriteProtected() const { return writeProtected; }

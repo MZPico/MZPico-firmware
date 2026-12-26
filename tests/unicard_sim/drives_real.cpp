@@ -42,6 +42,7 @@ static std::string ini() {
 }
 
 // FORM SET as unicard.cpp runs it: the plan, the write, the running device
+static bool g_draft = false;             // Settings has a draft open (unicard_draft.cpp)
 static form::Plan set(const char* page, uint8_t act, const char* key, const char* value = "") {
     form::Plan p;
     { const std::string t = ini(); form::Ctx c{t.c_str(), nullptr, "test"};
@@ -51,7 +52,7 @@ static form::Plan set(const char* page, uint8_t act, const char* key, const char
         if (p.wval.empty()) m.erase(p.wkey); else m[p.wkey] = p.wval;
     }
     { const std::string t = ini(); form::Ctx c{t.c_str(), nullptr, "test"};
-      if (drives::is_page(page)) drives::applied(c, page, p); }
+      if (drives::is_page(page)) drives::applied(c, page, p, g_draft); }
     return p;
 }
 
@@ -81,6 +82,68 @@ int main() {
     fdc = &f; qd = &q;
     CHECK(drives::live != nullptr, "the live hooks are installed");
 
+    // ----- a draft: made at once, taken back by a discard and by a reset
+    {
+        g_draft = true;
+        const auto saved_keys = [&]() {
+            keys[0] = {{"image_disk1", "sd:/a.dsk"}, {"image_disk2", "sd:/bas"}}; keys[1] = {{"image", "sd:/q.mzq"}};
+        };
+        saved_keys();
+        f.setDriveConfig(0, "sd:/a.dsk", 0, false); f.setDriveContent(0, "sd:/a.dsk");
+        f.setDriveConfig(1, "sd:/bas", 0, false); f.setDriveContent(1, "sd:/bas");
+        q.setConfig("sd:/q.mzq", false); q.setDriveContent("sd:/q.mzq");
+        for (int reset = 0; reset < 2; reset++) {
+            const char* how = reset ? "reset" : "discard";
+            const auto back = [&]() {
+                if (reset) { drives::forget(); f.softReset(); q.softReset(); } else drives::discarded();
+                saved_keys();
+            };
+            const auto as_saved = [&]() {
+                return f.currentImage(0) == "sd:/a.dsk" && f.driveStatus(0).mounted && !f.driveStatus(0).protect &&
+                       f.currentImage(1) == "sd:/bas" && f.driveStatus(1).dir && f.driveStatus(1).fs == 1 &&
+                       q.currentImage() == "sd:/q.mzq" && q.hasDisk() && !q.isDirMount() && !q.isWriteProtected();
+            };
+            f.setDriveContent(2, "sd:/b.dsk");            // F3 in the explorer
+            set("drv=1fdc", form::ACT_DEFAULT, "image_disk1");
+            set("drv=2fdc", form::ACT_SET, "image_disk2", "sd:/a.dsk");
+            set("drv=1fdc", form::ACT_SET, "image_disk1", "sd:/bas");
+            CHECK(f.driveStatus(0).dir && f.currentImage(1) == "sd:/a.dsk" && f.driveStatus(1).mounted, "%s: two drives trade a folder and an image", how);
+            back();
+            CHECK(as_saved(), "%s: each has its own again ('%s' '%s')", how, f.currentImage(0).c_str(), f.currentImage(1).c_str());
+            CHECK(f.driveStatus(2).mounted == !reset, "%s: the F3 mount %s", how, reset ? "goes, as ever" : "survives");
+            set("drv=2fdc", form::ACT_NEXT, "fs_disk2"); set("drv=2fdc", form::ACT_NEXT, "fs_disk2");
+            CHECK(f.driveStatus(1).fs == 2, "%s: the folder as CP/M", how);
+            back();
+            CHECK(as_saved(), "%s: and as BASIC (fs %d)", how, f.driveStatus(1).fs);
+            set("drv=1fdc", form::ACT_NEXT, "write_protected1"); set("drv=0qd", form::ACT_NEXT, "write_protected");
+            CHECK(f.driveStatus(0).protect && q.isWriteProtected() && q.hasDisk(), "%s: protected", how);
+            back();
+            CHECK(as_saved(), "%s: writable", how);
+            set("drv=0qd", form::ACT_SET, "image", "sd:/qdir"); set("drv=0qd", form::ACT_NEXT, "write_protected");
+            CHECK(q.isDirMount() && q.isWriteProtected(), "%s: a folder in the Quick Disk", how);
+            back();
+            CHECK(as_saved(), "%s: the Quick Disk's image", how);
+            // only the protection of a drive F3 changed: the disk stays
+            f.setDriveContent(0, "sd:/b.dsk"); q.setDriveContent("sd:/qdir");
+            set("drv=1fdc", form::ACT_NEXT, "write_protected1"); set("drv=0qd", form::ACT_NEXT, "write_protected");
+            back();
+            if (reset) CHECK(as_saved(), "reset: the saved disks");
+            else CHECK(f.currentImage(0) == "sd:/b.dsk" && !f.driveStatus(0).protect && q.isDirMount() && !q.isWriteProtected(), "discard: the F3 disks stay, unprotected");
+            f.setDriveContent(0, "sd:/a.dsk"); q.setDriveContent("sd:/q.mzq");
+        }
+        // saved: from now on that is what a reset gives
+        set("drv=1fdc", form::ACT_SET, "image_disk1", "sd:/b.dsk"); set("drv=2fdc", form::ACT_NEXT, "fs_disk2"); set("drv=2fdc", form::ACT_NEXT, "fs_disk2"); set("drv=0qd", form::ACT_NEXT, "write_protected");
+        drives::saved(ini().c_str());
+        f.setDriveContent(0, "sd:/a.dsk"); f.softReset(); q.softReset();
+        CHECK(f.currentImage(0) == "sd:/b.dsk" && f.driveStatus(1).fs == 2 && q.isWriteProtected(), "saved: a reset gives the new configuration");
+        drives::discarded();
+        CHECK(f.currentImage(0) == "sd:/b.dsk" && f.driveStatus(1).fs == 2 && q.isWriteProtected(), "and there is nothing left to take back");
+        for (int d = 0; d < 4; d++) { f.setDriveConfig(d, "", 0, false); f.setDriveLive(d, 0, false); f.ejectDrive(d); }
+        q.setConfig("", false); q.revert(true);
+        keys[0].clear(); keys[1].clear();
+        g_draft = false;
+    }
+
     // as boot leaves it: drive 1 holds the ini's image
     keys[0]["image_disk1"] = "sd:/a.dsk";
     f.setDriveConfig(0, "sd:/a.dsk", 0, false);
@@ -90,15 +153,15 @@ int main() {
     // a folder for drive 2
     { form::Plan p = set("drv=2fdc", form::ACT_SET, "image_disk2", "sd:/bas");
       const auto st = f.driveStatus(1);
-      CHECK(p.code == 0 && !strcmp(p.msg, "Saved. It is in the drive") && st.mounted && st.dir && st.fs == 1 && f.currentImage(1) == "sd:/bas", "a BASIC folder mounts ('%s', fs %d)", p.msg, st.fs);
+      CHECK(p.code == 0 && !strcmp(p.msg, "It is in the drive now") && st.mounted && st.dir && st.fs == 1 && f.currentImage(1) == "sd:/bas", "a BASIC folder mounts ('%s', fs %d)", p.msg, st.fs);
       CHECK(text("Drives", 1) == "Floppy 2   bas/" && text("drv=2fdc", 1) == "Folder format auto: BASIC", "and shows: '%s' '%s'", text("Drives", 1).c_str(), text("drv=2fdc", 1).c_str());
       f.softReset();
       CHECK(f.driveStatus(1).mounted && f.driveStatus(1).dir && f.currentImage(1) == "sd:/bas" && f.currentImage(0) == "sd:/a.dsk", "a Z80 reset keeps the folder"); }
     // the folder format: mounted again as CP/M, kept over a reset, back to auto
     { form::Plan p = set("drv=2fdc", form::ACT_NEXT, "fs_disk2");
-      CHECK(p.code == 0 && keys[0]["fs_disk2"] == "basic" && f.driveStatus(1).fs == 1 && !strcmp(p.msg, "Saved. Shown as BASIC now"), "format basic ('%s')", p.msg);
+      CHECK(p.code == 0 && keys[0]["fs_disk2"] == "basic" && f.driveStatus(1).fs == 1 && !strcmp(p.msg, "Shown as BASIC now"), "format basic ('%s')", p.msg);
       p = set("drv=2fdc", form::ACT_NEXT, "fs_disk2");
-      CHECK(p.code == 0 && keys[0]["fs_disk2"] == "cpm" && f.driveStatus(1).fs == 2 && f.driveStatus(1).dir && !strcmp(p.msg, "Saved. Shown as CP/M now"), "format cpm: the folder is a CP/M disk now ('%s')", p.msg);
+      CHECK(p.code == 0 && keys[0]["fs_disk2"] == "cpm" && f.driveStatus(1).fs == 2 && f.driveStatus(1).dir && !strcmp(p.msg, "Shown as CP/M now"), "format cpm: the folder is a CP/M disk now ('%s')", p.msg);
       f.softReset();
       CHECK(f.driveStatus(1).fs == 2 && f.currentImage(1) == "sd:/bas", "a reset keeps the format");
       // a reset that has to mount again uses the new format too
@@ -123,7 +186,7 @@ int main() {
       CHECK(f.currentImage(0) == "sd:/b.dsk" && f.driveStatus(0).mounted && !strcmp(page("Drives").rows[0].line2, "CR: disk, format, protect"), "the reset keeps what the page set"); }
     // write protection
     { form::Plan p = set("drv=1fdc", form::ACT_NEXT, "write_protected1");
-      CHECK(p.code == 0 && f.driveStatus(0).protect && !f.driveStatus(1).protect && f.driveStatus(0).mounted && !strcmp(p.msg, "Saved. Protected now"), "protected at once ('%s')", p.msg);
+      CHECK(p.code == 0 && f.driveStatus(0).protect && !f.driveStatus(1).protect && f.driveStatus(0).mounted && !strcmp(p.msg, "Protected now"), "protected at once ('%s')", p.msg);
       CHECK(text("Drives", 0) == "Floppy 1   b.dsk        prot", "and shown: '%s'", text("Drives", 0).c_str());
       f.softReset();
       CHECK(f.driveStatus(0).protect, "a reset keeps the protection");
@@ -131,13 +194,13 @@ int main() {
       CHECK(p.code == 0 && !f.driveStatus(0).protect && !keys[0].count("write_protected1"), "writable again"); }
     // empty
     { form::Plan p = set("drv=1fdc", form::ACT_DEFAULT, "image_disk1");
-      CHECK(p.code == 0 && !f.driveStatus(0).mounted && f.currentImage(0).empty() && !strcmp(p.msg, "Saved. The drive is empty"), "DEL empties the drive ('%s')", p.msg);
+      CHECK(p.code == 0 && !f.driveStatus(0).mounted && f.currentImage(0).empty() && !strcmp(p.msg, "The drive is empty now"), "DEL empties the drive ('%s')", p.msg);
       f.softReset();
       CHECK(!f.driveStatus(0).mounted && f.driveStatus(1).mounted, "and a reset leaves it empty"); }
 
     // the Quick Disk
     { form::Plan p = set("drv=0qd", form::ACT_SET, "image", "sd:/q.mzq");
-      CHECK(p.code == 0 && q.hasDisk() && !q.isDirMount() && q.currentImage() == "sd:/q.mzq" && !strcmp(p.msg, "Saved. It is in the drive"), "QD: an image ('%s')", p.msg);
+      CHECK(p.code == 0 && q.hasDisk() && !q.isDirMount() && q.currentImage() == "sd:/q.mzq" && !strcmp(p.msg, "It is in the drive now"), "QD: an image ('%s')", p.msg);
       q.softReset();
       CHECK(q.hasDisk() && q.currentImage() == "sd:/q.mzq", "QD: a reset keeps it");
       q.setDriveContent("sd:/qdir");
@@ -145,7 +208,7 @@ int main() {
       q.softReset();
       CHECK(q.currentImage() == "sd:/q.mzq" && !q.isDirMount(), "QD: reverted by the reset (as before)");
       p = set("drv=0qd", form::ACT_NEXT, "write_protected");
-      CHECK(p.code == 0 && q.isWriteProtected() && q.hasDisk() && !strcmp(p.msg, "Saved. Protected now"), "QD: protected, the disk still in ('%s')", p.msg);
+      CHECK(p.code == 0 && q.isWriteProtected() && q.hasDisk() && !strcmp(p.msg, "Protected now"), "QD: protected, the disk still in ('%s')", p.msg);
       p = set("drv=0qd", form::ACT_SET, "image", "sd:/qdir");
       CHECK(p.code == 0 && q.hasDisk() && q.isDirMount() && q.isWriteProtected() && text("Drives", 4) == "Quick Disk qdir/        prot", "QD: a folder ('%s')", text("Drives", 4).c_str());
       q.softReset();
@@ -155,9 +218,9 @@ int main() {
       q.setDriveContent("sd:/q.mzq");
       CHECK(q.hasDisk(), "QD: the image in the drive mounts again");
       p = set("drv=0qd", form::ACT_SET, "image", "sd:/none.mzq");
-      CHECK(p.code == 0 && !q.hasDisk() && !strcmp(p.msg, "Saved, but it did not open") && text("Drives", 4) == "Quick Disk empty", "QD: a file that is not there ('%s')", p.msg);
+      CHECK(p.code == 0 && !q.hasDisk() && !strcmp(p.msg, "Set, but it did not open") && text("Drives", 4) == "Quick Disk empty", "QD: a file that is not there ('%s')", p.msg);
       p = set("drv=0qd", form::ACT_DEFAULT, "image");
-      CHECK(p.code == 0 && !q.hasDisk() && q.currentImage().empty() && !strcmp(p.msg, "Saved. The drive is empty"), "QD: DEL");
+      CHECK(p.code == 0 && !q.hasDisk() && q.currentImage().empty() && !strcmp(p.msg, "The drive is empty now"), "QD: DEL");
       q.softReset();
       CHECK(!q.hasDisk(), "QD: empty after a reset"); }
 

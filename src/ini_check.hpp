@@ -112,7 +112,10 @@ int ini_check(char* text, size_t len, const IniCheckEnv& env,
 // a FILINFO, passed as void* to keep ff.h out of this header).
 // held: heap the caller took for this check (the record list) - not taken
 // when the RAM disks page measures, so it is given back to the figure.
-int ini_check_run(void* fil, void* fno, IniCheckRecord* out, int max, uint32_t held);
+// draft: unless nullptr, the text the file draft_path is about to get
+// (Settings' unsaved changes) - checked in the place of that file.
+int ini_check_run(void* fil, void* fno, IniCheckRecord* out, int max, uint32_t held,
+                  const char* draft_path = nullptr, const char* draft = nullptr);
 
 // ---- ini_check_env.cpp (firmware) / the test ----
 void ini_check_env(IniCheckEnv& env);

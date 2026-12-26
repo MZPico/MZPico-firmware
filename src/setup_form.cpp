@@ -84,6 +84,21 @@ int ini_line(const char* b, const char* e, std::string& a, std::string& v) {
     return 2;
 }
 
+bool ini_value(const char* ini, const char* sec, const char* key, std::string& v) {
+    std::string a, t;
+    bool in = false, found = false;
+    for (const char* p = ini; *p; ) {
+        const char* nl = strchr(p, '\n');
+        const int k = ini_line(p, nl ? nl : p + strlen(p), a, t);
+        if (k == 1) in = !strcasecmp(a.c_str(), sec);
+        else if (k == 2 && in && !strcasecmp(a.c_str(), key)) { v.swap(t); found = true; }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    if (!found) v.clear();
+    return found;
+}
+
 struct Sec { std::string name, type; uint8_t flags; };   // flags: 1 known type, 2 usable on this board, 4 enabled=false
 struct KV { std::string k, v; };
 
@@ -460,8 +475,8 @@ static bool clash(const char* ini, const char* sec, const char* base, Clash& out
 }
 
 static void clash_text(const Clash& k, bool saved, char* msg) {   // msg[29]
-    if (k.full) snprintf(msg, 29, saved ? "Saved, but %02X has 2 devices" : "Port %02X has two devices", (unsigned)k.port);
-    else if (saved) snprintf(msg, 29, "Saved, but %.9s uses %02X", k.other.c_str(), (unsigned)k.port);
+    if (k.full) snprintf(msg, 29, saved ? "Set, but %02X has 2 devices" : "Port %02X has two devices", (unsigned)k.port);
+    else if (saved) snprintf(msg, 29, "Set, but %.9s uses %02X", k.other.c_str(), (unsigned)k.port);
     else snprintf(msg, 29, "Port %02X is used by %.9s", (unsigned)k.port, k.other.c_str());
 }
 
@@ -929,7 +944,7 @@ static bool plan_device(const Ctx& c, const char* page, uint8_t act, const char*
     p.wsec = d->sec;
     p.wkey = key;
     p.wval = v;
-    if (!p.msg[0]) strcpy(p.msg, "Saved: restart on Config");
+    if (!p.msg[0]) strcpy(p.msg, "Set: save+restart on Config");
     p.find_page = page;
     p.find_key = key;
     return true;
@@ -999,7 +1014,7 @@ __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, 
     p.wsec = section;
     p.wkey = key;
     p.wval = v;
-    strcpy(p.msg, "Saved: restart on Config");
+    strcpy(p.msg, "Set: save+restart on Config");
     // a device switched on, or moved, onto a port of another running device:
     // the Options page says so (the Devices page refuses it)
     {

@@ -7,7 +7,7 @@ R=../../src
 PAGES="$R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp"
 sed -n '/^const char mzpico_default_ini\[\] =/,/^    "\\r\\n";/p' $R/fatfs_disk.c > /tmp/unicard_sim.default_ini.inc
 g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -DDEFAULT_INI_INC='"/tmp/unicard_sim.default_ini.inc"' -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
-    sim.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_sim
+    sim.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_sim
 /tmp/unicard_sim
 
 # The Settings forms per board class (setup_form.cpp is compiled for one
@@ -36,10 +36,14 @@ g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -I stubs_real -I stubs -I $R -I $R/mz_d
 # The scrambled WiFi password (src/wifi_secret.cpp): the Pico W code paths of
 # unicard.cpp and the forms on the host (WIFI_SECRET_SIM), see wifi.cpp
 g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
-    wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_wifi_sim
+    wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_wifi_sim
 /tmp/unicard_wifi_sim
 # ... and the same file as a board without WiFi has it: the masking only
 g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
-    wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_wifi_sim_now
+    wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_wifi_sim_now
 /tmp/unicard_wifi_sim_now
 sh ../wifi_secret/run.sh
+# Settings' unsaved changes (unicard_draft.cpp), see draft.cpp
+g++ -std=c++17 -O1 -g -w -fsanitize=address,undefined -Wl,--wrap=malloc -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM -DDEFAULT_INI_INC='"/tmp/unicard_sim.default_ini.inc"' -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
+    draft.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_draft
+/tmp/unicard_draft

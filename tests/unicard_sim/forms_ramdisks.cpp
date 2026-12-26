@@ -124,7 +124,7 @@ static const char NEXT = form::ACT_NEXT, SET = form::ACT_SET, DEL = form::ACT_DE
 int main(int argc, char** argv) {
     const bool verbose = argc > 1 && !strcmp(argv[1], "-v");
     const std::string def = DEFAULT_INI;
-    const char* SAVED = "Saved: restart on Config";
+    const char* SAVED = "Set: save+restart on Config";
 
     // ---- the page of the default ini: the PicoRD in its file, the paged disk off
     {
@@ -329,7 +329,7 @@ int main(int argc, char** argv) {
         card(132);            // 128K + 4K: fits on paper only
         r = set("[pico_rd]\r\n", "pico_rd", NEXT, "size");
         WROTE(r, "size=128K");
-        CHECK(!strcmp(r.p.msg, "Saved, but it may not fit"), "RAM within the margin: '%s'", r.p.msg);
+        CHECK(!strcmp(r.p.msg, "Set, but it may not fit"), "RAM within the margin: '%s'", r.p.msg);
         // other values of the file are shown and left alone; the round starts above them
         card(150, 2000);
         CHECK(text(page("[pico_rd]\r\nsize=100000\r\n"), "pico_rd", "size") == "  Size      100000", "an odd size");
@@ -366,7 +366,7 @@ int main(int argc, char** argv) {
         WROTE(set("[pico_rd]\r\nimage=flash:/a.img\r\nmode=cow\r\nsize=64K\r\n", "pico_rd", NEXT, "storage"), "image= mode=");
         r = set("[pico_rd]\r\nimage=flash:/a.img\r\nmode=cow\r\nsize=512K\r\n", "pico_rd", NEXT, "storage");
         WROTE(r, "image= mode= size=64K");
-        CHECK(!strcmp(r.p.msg, "Saved: 64K is what RAM holds"), "said: '%s'", r.p.msg);
+        CHECK(!strcmp(r.p.msg, "Set: 64K is what RAM holds"), "said: '%s'", r.p.msg);
         // no RAM for 64K at all: the round skips RAM
         card(40, 2000);
         WROTE(set("[pico_rd]\r\nimage=flash:/a.img\r\nmode=cow\r\ncow_pool=8\r\nsize=512K\r\n", "pico_rd", NEXT, "storage"), "mode=");
@@ -378,7 +378,7 @@ int main(int argc, char** argv) {
         card(60, 2000);
         r = set(def, "pico_rd", NEXT, "storage");
         WROTE(r, "image=");                                         // no room for the pool: on to RAM, which is tight
-        CHECK(!strcmp(r.p.msg, "Saved, but it may not fit"), "said: '%s'", r.p.msg);
+        CHECK(!strcmp(r.p.msg, "Set, but it may not fit"), "said: '%s'", r.p.msg);
         card(40, 2000);
         WROTE(set(def, "pico_rd", NEXT, "storage"), "REFUSED Needs 74K of RAM, has 40K");
         // a full flash:/: no new image there
@@ -405,7 +405,7 @@ int main(int argc, char** argv) {
         g_files["sd:/odd.bin"] = 100000;
         Res r = set(def, "pico_rd", SET, "image", "flash:/POP800RD.IMG");
         WROTE(r, "image=flash:/POP800RD.IMG size=512K");               // an image brings its size
-        CHECK(!strcmp(r.p.msg, "Saved: size is the image's") && r.p.row == 3, "said '%s', row %u", r.p.msg, r.p.row);
+        CHECK(!strcmp(r.p.msg, "Set: size is the image's") && r.p.row == 3, "said '%s', row %u", r.p.msg, r.p.row);
         WROTE(set(def, "pico_rd", SET, "image", "sd:/odd.bin"), "image=sd:/odd.bin size=100000");
         WROTE(set(def, "pico_rd", SET, "image", "sd:/new.img"), "image=sd:/new.img");   // typed with F2: created at boot, 64K
         WROTE(set("[pico_rd]\r\nimage=flash:/pico_rd.img\r\n", "pico_rd", SET, "image", "sd:/new.img"), "image=sd:/new.img size=64K");
@@ -415,7 +415,7 @@ int main(int argc, char** argv) {
         WROTE(set(def, "pico_rd", DEL, "image"), "image=");
         r = set("[pico_rd]\r\nimage=flash:/POP800RD.IMG\r\nsize=512K\r\n", "pico_rd", SET, "image", "");
         WROTE(r, "image= size=64K");
-        CHECK(!strcmp(r.p.msg, "Saved: 64K is what RAM holds"), "no image, and 512K is no size for RAM: '%s'", r.p.msg);
+        CHECK(!strcmp(r.p.msg, "Set: 64K is what RAM holds"), "no image, and 512K is no size for RAM: '%s'", r.p.msg);
         const std::string cow = "[pico_rd]\r\nimage=flash:/a.img\r\nmode=cow\r\n";
         WROTE(set(cow, "pico_rd", SET, "image", "sd:/odd.bin"), "REFUSED The image must be on flash:/");
         WROTE(set(cow, "pico_rd", SET, "image", "flash:/POP800RD.IMG"), "image=flash:/POP800RD.IMG size=512K");
@@ -473,7 +473,7 @@ int main(int argc, char** argv) {
         WROTE(set(cow, "", SET, "cow_pool", "200", "rdadv=pico_rd"), "REFUSED Needs 205K of RAM, has 150K");
         r = set(cow, "", SET, "cow_pool", "140", "rdadv=pico_rd");
         WROTE(r, "cow_pool=140");
-        CHECK(!strcmp(r.p.msg, "Saved, but it may not fit"), "a pool at the limit: '%s'", r.p.msg);
+        CHECK(!strcmp(r.p.msg, "Set, but it may not fit"), "a pool at the limit: '%s'", r.p.msg);
         WROTE(set("[pico_rd]\r\nimage=flash:/POP.IMG\r\nmode=cow\r\ncow_pool=100\r\n", "", DEL, "cow_pool", "", "rdadv=pico_rd"), "cow_pool=");
         WROTE(set(cow, "", NEXT, "learn", "", "rdadv=pico_rd"), "learn=true");
         WROTE(set("[pico_rd]\r\nmode=cow\r\nimage=flash:/POP.IMG\r\nlearn=frozen\r\n", "", NEXT, "learn", "", "rdadv=pico_rd"), "learn=");   // auto: the key goes

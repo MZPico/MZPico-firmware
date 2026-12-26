@@ -91,9 +91,11 @@ public:
     const std::string& getStdImagePath() const { return stdPath; }
     const std::string& currentImage() const { return stdPath; }
     bool hasDisk() const { return (status & QDSTS_IMG_READY) != 0; }
-    // The Settings Drives page: the ini image changed while the device
-    // runs (what a Z80 reset reverts to), and what the drive holds
-    void setConfigPath(const std::string& path) { cfgPath = path; }
+    // The Settings Drives page: the configuration a Z80 reset or revert()
+    // goes back to (nothing is mounted), and what the drive holds
+    void setConfig(const std::string& path, bool wp) { cfgPath = path; cfgWriteProtected = wp; }
+    // Back to the configured write protection - and disk (content)
+    void revert(bool content);
     bool isDirMount() const { return dirsrc != nullptr; }
     bool imageReadOnly() const { return bs && bs->readOnly(); }
     static int readByte(MZDevice* self_, uint8_t port, uint8_t *dt, uint8_t /*high_addr*/);
@@ -108,6 +110,7 @@ private:
     std::string stdPath;
     std::string cfgPath; // ini-configured image; softReset reverts to it
     bool writeProtected{false};
+    bool cfgWriteProtected{false}; // as configured; softReset reverts to it
     std::unique_ptr<ByteSource> bs;
     QDDirSource* dirsrc{nullptr}; // non-null when bs is a directory mount
 

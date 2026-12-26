@@ -90,24 +90,24 @@ void FDCDevice::softReset() {
     reading_status_counter = 0;
     error_int = 0;
 
-    // Revert explorer-mounted images to the ini configuration, so a reset
-    // leaves the boot order as configured (e.g. back to the menu) instead
-    // of re-booting a floppy mounted on the fly
+    // Revert explorer mounts and unsaved Settings changes to the ini
+    // configuration, so a reset leaves the boot order as configured (e.g.
+    // back to the menu) instead of re-booting a floppy mounted on the fly.
+    // All drives that change are emptied first: two of them may have traded
+    // disks, and an image or folder opens only once
+    uint8_t change = 0;
     for (int i = 0; i < FDC_NUM_DRIVES; i++) {
-        if (cur_image[i] == cfg_image[i]) continue;
-        if (cfg_image[i].empty()) {
-            drive[i].bs.reset(); // flushes and closes the runtime image
-            drive[i].dirsrc = nullptr;
-            drive[i].TRACK = 0;
-            drive[i].SECTOR = 0;
-            drive[i].SIDE = 0;
-            drive[i].track_offset = 0;
-            drive[i].sector_size = 0;
-            cur_image[i].clear();
-        } else {
-            setDriveContent(i, cfg_image[i].c_str());
+        if (cur_image[i] == cfg_image[i] && !(drive[i].dirsrc && drive[i].fs_cfg != drive[i].cfg_fs)) {
+            revertDrive(i, false);
+            continue;
         }
+        change |= 1 << i;
+        drive[i].bs.reset(); // flushes and closes the runtime image
+        drive[i].dirsrc = nullptr;
+        cur_image[i].clear();
     }
+    for (int i = 0; i < FDC_NUM_DRIVES; i++)
+        if (change & (1 << i)) revertDrive(i, true);
 
     // Directory mounts that stay mounted: drop the dead session's in-flight
     // state (staged data of an unfinished save, uncommitted directory)
@@ -138,6 +138,8 @@ int FDCDevice::readConfig(dictionary *ini) {
             setDriveContent(i, image.c_str());
         drive[i].wp = iniparser_getboolean(
             ini, (getDevID() + ":write_protected" + std::to_string(i+1)).c_str(), wp_all) ? 1 : 0;
+        drive[i].cfg_wp = drive[i].wp;
+        drive[i].cfg_fs = drive[i].fs_cfg;
     }
     return 0;
 }
@@ -266,11 +268,32 @@ FDCDevice::DriveStatus FDCDevice::driveStatus(uint8_t drive_id) const {
     return st;
 }
 
+void FDCDevice::setDriveLive(uint8_t drive_id, uint8_t fs_cfg, bool wp) {
+    if (drive_id >= FDC_NUM_DRIVES) return;
+    drive[drive_id].fs_cfg = fs_cfg <= 2 ? fs_cfg : 0;
+    drive[drive_id].wp = wp ? 1 : 0;
+}
+
 void FDCDevice::setDriveConfig(uint8_t drive_id, const char* image, uint8_t fs_cfg, bool wp) {
     if (drive_id >= FDC_NUM_DRIVES) return;
     cfg_image[drive_id] = image ? image : "";
-    drive[drive_id].fs_cfg = fs_cfg <= 2 ? fs_cfg : 0;
-    drive[drive_id].wp = wp ? 1 : 0;
+    drive[drive_id].cfg_fs = fs_cfg <= 2 ? fs_cfg : 0;
+    drive[drive_id].cfg_wp = wp ? 1 : 0;
+}
+
+void FDCDevice::revertDrive(uint8_t drive_id, bool content) {
+    if (drive_id >= FDC_NUM_DRIVES) return;
+    auto& d = drive[drive_id];
+    const bool reformat = d.dirsrc && d.fs_cfg != d.cfg_fs;
+    d.wp = d.cfg_wp;
+    d.fs_cfg = d.cfg_fs;
+    if (content) {
+        if (cfg_image[drive_id].empty()) ejectDrive(drive_id);
+        else setDriveContent(drive_id, cfg_image[drive_id].c_str());
+    } else if (reformat) {
+        const std::string cur = cur_image[drive_id];   // a copy: the mount rewrites it
+        setDriveContent(drive_id, cur.c_str());
+    }
 }
 
 // -------------------- Static thunks --------------------

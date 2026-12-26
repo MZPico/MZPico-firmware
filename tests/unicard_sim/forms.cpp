@@ -61,7 +61,7 @@ static Res set(const std::string& ini, const char* pg, uint8_t act, const char* 
     return r;
 }
 static bool refused(const Res& r, const char* msg) { return r.ok && r.p.code == 1 && !r.p.write && !strcmp(r.p.msg, msg); }
-static bool written(const Res& r, const char* sec, const char* key, const char* val, const char* msg = "Saved: restart on Config") {
+static bool written(const Res& r, const char* sec, const char* key, const char* val, const char* msg = "Set: save+restart on Config") {
     return r.ok && r.p.code == 0 && r.p.write && r.p.wsec == sec && r.p.wkey == key && r.p.wval == val && !strcmp(r.p.msg, msg);
 }
 static void show(const Page& p, const char* name) {
@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
         CHECK(refused(set("[fdc]\r\nbase_port=0xB8\r\n[fdc2]\r\n", "dev=fdc", form::ACT_DEFAULT, "base_port"), "Port D8 is used by fdc2"), "the default port is taken");
         // a switched-off device may be moved anywhere: it is said, not refused
         const std::string off = "[fdc]\r\n[fdc2]\r\nenabled=false\r\nbase_port=0xB8\r\n";
-        CHECK(written(set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA"), "fdc2", "base_port", "0xDA", "Saved, but fdc uses DA"), "moving a device that is off: '%s'", set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA").p.msg);
+        CHECK(written(set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA"), "fdc2", "base_port", "0xDA", "Set, but fdc uses DA"), "moving a device that is off: '%s'", set(off, "dev=fdc2", form::ACT_SET, "base_port", "0xDA").p.msg);
         CHECK(refused(set("[fdc]\r\n[fdc2]\r\nread_ports=1,2,3,4\r\nwrite_ports=1,2,3,4,5,6,7,8\r\n", "dev=fdc2", form::ACT_SET, "base_port", "0xB8"), "Port lists set: see Options"), "port lists lock the base port");
         if (DELUXE) {
             // ramdisk keeps its strobe on F8 wherever it goes; its other ports must be free
@@ -212,8 +212,8 @@ int main(int argc, char** argv) {
     // ---- the Options page takes the same changes and says what the Devices page refuses
     {
         const std::string ini = "[fdc]\r\n[fdc2]\r\nenabled=false\r\n[qd]\r\n[pico_mgr]\r\n";
-        CHECK(written(set(ini, "=fdc2", form::ACT_NEXT, "enabled"), "fdc2", "enabled", "", "Saved, but fdc uses D8"), "Options: switched on with a warning: '%s'", set(ini, "=fdc2", form::ACT_NEXT, "enabled").p.msg);
-        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x50"), "qd", "base_port", "0x50", "Saved, but pico_mgr uses 50"), "Options: moved with a warning: '%s'", set(ini, "=qd", form::ACT_SET, "base_port", "0x50").p.msg);
+        CHECK(written(set(ini, "=fdc2", form::ACT_NEXT, "enabled"), "fdc2", "enabled", "", "Set, but fdc uses D8"), "Options: switched on with a warning: '%s'", set(ini, "=fdc2", form::ACT_NEXT, "enabled").p.msg);
+        CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x50"), "qd", "base_port", "0x50", "Set, but pico_mgr uses 50"), "Options: moved with a warning: '%s'", set(ini, "=qd", form::ACT_SET, "base_port", "0x50").p.msg);
         CHECK(written(set(ini, "=qd", form::ACT_SET, "base_port", "0x60"), "qd", "base_port", "0x60"), "Options: a free port, no warning");
         CHECK(written(set(ini, "=fdc2", form::ACT_SET, "base_port", "0x50"), "fdc2", "base_port", "0x50"), "Options: a device that is off, no warning");
         CHECK(written(set(ini, "=qd", form::ACT_NEXT, "enabled"), "qd", "enabled", "false"), "Options: switching off");
@@ -288,7 +288,7 @@ int main(int argc, char** argv) {
         Res r = set(def, "Menu", form::ACT_SET, "+", "sd:/games/game.mzf");
         CHECK(written(r, "menu", "key_g", "game|sd:/games/game.mzf", "Added on key G") && !strcmp(r.p.name, "menu=key_g") && r.p.row == 2, "Menu add: '%s' %s=%s", r.p.msg, r.p.wkey.c_str(), r.p.wval.c_str());
         r = set(def, "menu=key_b", form::ACT_SET, "Key", "x");
-        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 2 && r.p.wsec == "menu" && r.p.wkey == "key_b" && r.p.wval == "key_x" && !strcmp(r.p.msg, "Saved: it is on key X now"), "Menu key change: its line is renamed in place");
+        CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 2 && r.p.wsec == "menu" && r.p.wkey == "key_b" && r.p.wval == "key_x" && !strcmp(r.p.msg, "Set: it is on key X now"), "Menu key change: its line is renamed in place");
         r = set(def, "menu=key_e", form::ACT_NEXT, "Move up", "");
         CHECK(r.ok && !r.p.code && !r.p.write && r.p.move == 1 && r.p.wsec == "menu" && r.p.wkey == "key_e" && r.p.wval == "key_b" && !strcmp(r.p.msg, "Now 1st of 2") && r.p.row == 3, "Menu move up: a swap with the entry above ('%s')", r.p.msg);
         r = set(def, "menu=key_e", form::ACT_NEXT, "Move down", "");

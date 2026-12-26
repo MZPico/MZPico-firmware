@@ -25,6 +25,7 @@ public:
     virtual void softReset() {}
     virtual bool supportedOnBoard() const { return true; }
     virtual int setAudioLevel(uint8_t, uint8_t) { return -1; }
+    virtual int audioLevel(uint8_t) const { return -1; }
     const ReadPortMapping* getReadMappings() const { return readMappings; }
     const WritePortMapping* getWriteMappings() const { return writeMappings; }
     uint8_t getReadCount() const { return readPortCount; }
