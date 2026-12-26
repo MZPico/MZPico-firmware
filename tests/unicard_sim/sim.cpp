@@ -376,7 +376,7 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
       auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
       auto pg = rows("", 10);
-      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Drives/6 RAMdisks/6 Clock/5 Menu/6 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
+      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Drives/6 RAMdisk/6 Clock/5 Menu/6 Config/3 Devices/6 Options/4 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
       writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[fdc]\r\nimage_disk1 = sd:/a.dsk ; note\r\nFS_DISK1=cpm\r\nmy_key=7\r\n[qd]\r\nenabled=false\r\n[pico_mgr]\r\n[foo2]\r\nx=1\r\n");
       auto il = rows("ini");
       CHECK(il.size() == 7 && il[0][0] == form::VERSION && (il[0][1] & form::PF_LIST) && il[0][2] == 6 && str(il[0], 4) == "Sections of mzpico.ini:", "FORM ini: header, 5 sections + add (%zu)", il.size());
@@ -594,47 +594,47 @@ int main() {
       writefile(fl + "/pico_rd.img", std::string(65536, '\0'));
       writefile(fl + "/POP800RD.IMG", std::string(524288, '\0'));
       writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=65536\r\n[pico_mgr]\r\n");
-      auto pg = rows("RAMdisks");
+      auto pg = rows("RAMdisk");
       CHECK(pg.size() == 8 && pg[0] == "RAM disks (after a restart)" && pg[1] == "MZPico RAM disk    on" && pg[2] == "  Size      64K" && pg[3] == "  Storage   a file"
-            && pg[4] == "  Image     flash:/pico_rd.i" && pg[5] == "  Read only no" && pg[6] == "  Fits?     yes" && pg[7] == "Paged RAM disk     (Deluxe)", "FORM RAMdisks rows (%zu)", pg.size());
-      form(2, 5, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_INFO && str(f, 8) == "pico_rd" && str(f, 136) == "RAM: needs 1K, has 150K" && str(f, 165) == "flash:/ the image is there", "FORM field: the fit row ('%s')", f.size() ? str(f, 136).c_str() : ""); }
-      form(2, 3, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_FILE && f[3] == 0 && str(f, 40) == "image" && str(f, 72) == "flash:/pico_rd.img", "FORM field: the image row, any file"); }
+            && pg[4] == "  Image     flash:/pico_rd.i" && pg[5] == "  Read only no" && pg[6] == "  Fits?     yes" && pg[7] == "Paged RAM disk     (Deluxe)", "FORM RAMdisk rows (%zu)", pg.size());
+      form(2, 5, "RAMdisk"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_INFO && str(f, 8) == "pico_rd" && str(f, 136) == "RAM: needs 1K, has 150K" && str(f, 165) == "flash:/ the image is there", "FORM field: the fit row ('%s')", f.size() ? str(f, 136).c_str() : ""); }
+      form(2, 3, "RAMdisk"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_FILE && f[3] == 0 && str(f, 40) == "image" && str(f, 72) == "flash:/pico_rd.img", "FORM field: the image row, any file"); }
       // the picker's answer: an image that is there brings its size - two keys in one SET
-      form(3, form::ACT_SET, "RAMdisks", "pico_rd", "image", "flash:/POP800RD.IMG");
+      form(3, form::ACT_SET, "RAMdisk", "pico_rd", "image", "flash:/POP800RD.IMG");
       { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 3 && str(r, 2) == "Saved: size is the image's"
-            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nimage=flash:/POP800RD.IMG\r\nsize=512K\r\n[pico_mgr]\r\n", "FORM RAMdisks: image + size ('%s')", slurp().c_str()); }
+            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nimage=flash:/POP800RD.IMG\r\nsize=512K\r\n[pico_mgr]\r\n", "FORM RAMdisk: image + size ('%s')", slurp().c_str()); }
       // a file -> image+RAM: mode=cow; the Advanced link appears
-      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage");
-      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: restart on Config" && slurp().find("size=512K\r\nmode=cow\r\n[pico_mgr]") != std::string::npos, "FORM RAMdisks: to cow ('%s')", slurp().c_str()); }
-      { auto l = rows("RAMdisks"); CHECK(l.size() == 9 && l[3] == "  Storage   image+RAM (cow)" && l[7] == "  Advanced...", "FORM RAMdisks: the cow rows (%zu)", l.size()); }
-      form(2, 6, "RAMdisks"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_LINK && str(f, 40) == "rdadv=pico_rd", "FORM field: the Advanced link"); }
+      form(3, form::ACT_NEXT, "RAMdisk", "pico_rd", "storage");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: restart on Config" && slurp().find("size=512K\r\nmode=cow\r\n[pico_mgr]") != std::string::npos, "FORM RAMdisk: to cow ('%s')", slurp().c_str()); }
+      { auto l = rows("RAMdisk"); CHECK(l.size() == 9 && l[3] == "  Storage   image+RAM (cow)" && l[7] == "  Advanced...", "FORM RAMdisk: the cow rows (%zu)", l.size()); }
+      form(2, 6, "RAMdisk"); { auto f = out(194); CHECK(f.size() && f[0] == form::W_LINK && str(f, 40) == "rdadv=pico_rd", "FORM field: the Advanced link"); }
       { auto a = rows("rdadv=pico_rd"); CHECK(a.size() == 7 && a[0] == "[pico_rd] image+RAM (cow)" && a[1] == "Pool, KB       72" && a[5] == "Fits in RAM?   yes", "FORM rdadv rows (%zu)", a.size()); }
       form(3, form::ACT_SET, "rdadv=pico_rd", "pico_rd", "cow_pool", "100"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && slurp().find("cow_pool=100\r\n") != std::string::npos, "FORM rdadv: the pool"); }
       form(3, form::ACT_SET, "rdadv=pico_rd", "pico_rd", "cow_pool", "250"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needs 255K of RAM, has 150K" && slurp().find("cow_pool=100\r\n") != std::string::npos, "FORM rdadv: a pool the RAM cannot hold ('%s')", r.size() ? str(r, 2).c_str() : ""); }
       form(3, form::ACT_NEXT, "rdadv=pico_rd", "pico_rd", "learn"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("learn=true\r\n") != std::string::npos, "FORM rdadv: learn"); }
       // image+RAM -> RAM: image, mode and the size only flash could hold - three keys
-      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage");
+      form(3, form::ACT_NEXT, "RAMdisk", "pico_rd", "storage");
       { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: 64K is what RAM holds"
-            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nsize=64K\r\ncow_pool=100\r\nlearn=true\r\n[pico_mgr]\r\n", "FORM RAMdisks: to RAM ('%s')", slurp().c_str()); }
+            && slurp() == "[sramdisk]\r\n[pico_rd]\r\nsize=64K\r\ncow_pool=100\r\nlearn=true\r\n[pico_mgr]\r\n", "FORM RAMdisk: to RAM ('%s')", slurp().c_str()); }
       // RAM -> a file: the default image, which is there
-      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("image=flash:/pico_rd.img\r\n") != std::string::npos, "FORM RAMdisks: to a file"); }
+      form(3, form::ACT_NEXT, "RAMdisk", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("image=flash:/pico_rd.img\r\n") != std::string::npos, "FORM RAMdisk: to a file"); }
       // sizes: 1M is 960K more than the 64K file, the stub's volume has 2000K
-      form(3, form::ACT_SET, "RAMdisks", "pico_rd", "size", "1M"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("size=1M\r\n") != std::string::npos, "FORM RAMdisks: 1M"); }
-      form(2, 5, "RAMdisks"); { auto f = out(194); CHECK(f.size() && str(f, 165) == "flash:/ needs 960K, has 1.9M", "FORM field: the volume line ('%s')", f.size() ? str(f, 165).c_str() : ""); }
-      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "size"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("size=64K\r\n") != std::string::npos, "FORM RAMdisks: the round of sizes"); }
+      form(3, form::ACT_SET, "RAMdisk", "pico_rd", "size", "1M"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("size=1M\r\n") != std::string::npos, "FORM RAMdisk: 1M"); }
+      form(2, 5, "RAMdisk"); { auto f = out(194); CHECK(f.size() && str(f, 165) == "flash:/ needs 960K, has 1.9M", "FORM field: the volume line ('%s')", f.size() ? str(f, 165).c_str() : ""); }
+      form(3, form::ACT_NEXT, "RAMdisk", "pico_rd", "size"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 1 && slurp().find("size=64K\r\n") != std::string::npos, "FORM RAMdisk: the round of sizes"); }
       // off and on; a disk that is not in the file comes with the default ini's keys
-      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && slurp().find("enabled=false\r\n") != std::string::npos, "FORM RAMdisks: off"); }
-      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("enabled") == std::string::npos, "FORM RAMdisks: on, the key goes"); }
+      form(3, form::ACT_NEXT, "RAMdisk", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 0 && slurp().find("enabled=false\r\n") != std::string::npos, "FORM RAMdisk: off"); }
+      form(3, form::ACT_NEXT, "RAMdisk", "pico_rd", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("enabled") == std::string::npos, "FORM RAMdisk: on, the key goes"); }
       writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_mgr]\r\n");
-      form(3, form::ACT_NEXT, "RAMdisks", "pico_rd", "enabled");
-      { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp() == "[sramdisk]\r\n[pico_mgr]\r\n[pico_rd]\r\nenabled=true\r\nimage=flash:/pico_rd.img\r\n", "FORM RAMdisks: added ('%s')", slurp().c_str()); }
+      form(3, form::ACT_NEXT, "RAMdisk", "pico_rd", "enabled");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp() == "[sramdisk]\r\n[pico_mgr]\r\n[pico_rd]\r\nenabled=true\r\nimage=flash:/pico_rd.img\r\n", "FORM RAMdisk: added ('%s')", slurp().c_str()); }
       // refusals write nothing
       { rdpage::rd_sim_ram_free = 40 * 1024;
         const std::string before = slurp();
-        form(3, form::ACT_DEFAULT, "RAMdisks", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needs 64K of RAM, has 40K" && slurp() == before, "FORM RAMdisks: RAM that is not there ('%s')", r.size() ? str(r, 2).c_str() : ""); }
-        form(3, form::ACT_SET, "RAMdisks", "pico_rd", "image", "cloud:/x.img"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && slurp() == before, "FORM RAMdisks: no such volume ('%s')", r.size() ? str(r, 2).c_str() : ""); }
-        form(3, form::ACT_NEXT, "RAMdisks", "ramdisk", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM && slurp() == before, "FORM RAMdisks: no paged disk on Frugal"); }
-        form(3, form::ACT_NEXT, "RAMdisks", "fdc", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM RAMdisks: another device's section"); } }
+        form(3, form::ACT_DEFAULT, "RAMdisk", "pico_rd", "storage"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needs 64K of RAM, has 40K" && slurp() == before, "FORM RAMdisk: RAM that is not there ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+        form(3, form::ACT_SET, "RAMdisk", "pico_rd", "image", "cloud:/x.img"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && slurp() == before, "FORM RAMdisk: no such volume ('%s')", r.size() ? str(r, 2).c_str() : ""); }
+        form(3, form::ACT_NEXT, "RAMdisk", "ramdisk", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM && slurp() == before, "FORM RAMdisk: no paged disk on Frugal"); }
+        form(3, form::ACT_NEXT, "RAMdisk", "fdc", "enabled"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM RAMdisk: another device's section"); } }
       form(1, 0, "rdadv=fdc"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM rdadv= of another device"); }
       rdpage::rd_sim_ram_free = 0;
       writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
@@ -1333,7 +1333,7 @@ int main() {
       for (uint32_t kb : { 150, 70, 30 }) {
           rdpage::rd_sim_ram_free = kb * 1024;
           writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n[pico_rd]\r\nsize=64K\r\n");
-          cmd(uc::cmdX_FORM); wr(1); wr(0); wstr("RAMdisks"); wstr(""); wstr(""); wstr("");
+          cmd(uc::cmdX_FORM); wr(1); wr(0); wstr("RAMdisk"); wstr(""); wstr(""); wstr("");
           std::string fits;
           for (int guard = 0; guard < 40; guard++) {
               cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;

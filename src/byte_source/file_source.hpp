@@ -25,6 +25,7 @@ private:
     static int fetch(void *ctx, std::uint32_t index, std::uint8_t *buf, std::uint32_t size, std::uint32_t &read);
     static int store(void *ctx, std::uint32_t index, const std::uint8_t *buf, std::uint32_t size, std::uint32_t &written);
 
+    void grow_or_cut(const std::string& path, std::uint32_t new_size);
     void resize_file(std::uint32_t new_size);
 
     FIL file_{};

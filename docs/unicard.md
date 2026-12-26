@@ -47,7 +47,8 @@ design and the exact contract MZPico follows are in
   (e.g. `MZPico v0.7.0 Deluxe W`).
 - **Errors**: on an error MZPico puts its own error code into status byte 2
   (1 not implemented, 2 bad parameter, 3 overflow, 4 no file, 5 busy,
-  6 file system — the FatFS code in byte 3, 7 cloud — the cloud code in
+  6 file system — the FatFS code in byte 3, or 20 = `flash:/` is full,
+  21 = `sd:/` is full, 7 cloud — the cloud code in
   byte 3); a real Unicard leaves 0 there.
 - **Long-running commands** (cloud downloads, WiFi scans, NET joins) set
   status bit 6 (in progress); poll the status until it clears.

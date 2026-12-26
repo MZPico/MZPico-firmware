@@ -2,6 +2,7 @@
 // ini_move.hpp. The line rules (what a section header and a key line are)
 // are rewrite_ini's, so the two agree on every file.
 #include "ini_move.hpp"
+#include "ff_full.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -160,7 +161,7 @@ FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, Op op, con
     r = f_write(&f, out, o, &bw);
     const FRESULT rc = f_close(&f);
     free(out);
-    if (r != FR_OK || bw != o) { f_unlink(tmp); return r != FR_OK ? r : FR_DISK_ERR; }
+    if (r != FR_OK || bw != o) { f_unlink(tmp); return r != FR_OK ? r : ff_full(path); }
     if (rc != FR_OK) { f_unlink(tmp); return rc; }
     r = f_unlink(path);
     if (r != FR_OK && r != FR_NO_FILE) { f_unlink(tmp); return r; }

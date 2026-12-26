@@ -33,7 +33,7 @@ need:
 | [WiFi](#wifi) | Pico W boards |
 | [Sound](#sound) | Deluxe boards |
 | [Drives](#drives) | every board |
-| [RAM disks](#ram-disks) (`RAMdisks`) | every board |
+| [RAM disks](#ram-disks) (`RAMdisk`) | every board |
 | [Clock](#clock) | every board |
 | [Menu](#menu) | every board |
 | [Config](#config) | every board |
@@ -377,7 +377,7 @@ by then.
 The card's two RAM disks in plain words: the **MZPico RAM disk** (`pico_rd`,
 every board; BASIC and the PicoRD builds of programs use it) and the **paged
 RAM disk** (`ramdisk`, MZ-1R18 style, Deluxe boards). In the page list it is
-`RAMdisks`.
+`RAMdisk`.
 
 ```
 RAM disks (after a restart)
@@ -409,8 +409,11 @@ take the RAM a later device needs. So:
 
 - A change that surely does not fit is **refused**, with the numbers
   ("Needs 128K of RAM, has 100K", "flash:/ needs 960K, has 600K").
-- Near the limit (within 8 KB of RAM, 16 KB of disk space) the change is
-  saved and you are told: "Saved, but it may not fit".
+- Near the RAM limit (within 8 KB) the change is saved and you are told:
+  "Saved, but it may not fit".
+- 16 KB of the image's volume are always kept free, and "has" does not count
+  them: saving any setting needs room for a second copy of `mzpico.ini`. A
+  second image that is still to be created is taken into account too.
 - "RAM … has" is measured now: the free memory plus what the RAM disks hold
   at the moment. It is right as long as the rest of the configuration stays
   as it is — after switching other devices on, or mounting folders as

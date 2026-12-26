@@ -8,7 +8,7 @@ All notable changes to the MZPico firmware.
 
 - **Settings grows from an ini editor into pages for everything the card
   does.** The page list is Card, WiFi (Pico W), Sound (Deluxe), Drives,
-  RAMdisks, Clock, Menu, Config, Devices, Options: the everyday pages above
+  RAMdisk, Clock, Menu, Config, Devices, Options: the everyday pages above
   Config, the expert ones below. The pages are composed by the card (see
   "Settings runs on forms" below); the setup program on the Z80 has room for
   12 of them.
@@ -32,7 +32,7 @@ All notable changes to the MZPico firmware.
   (`tests/unicard_sim/drives_real.cpp`). On a
   drive's *Disk* row the footer says `DEL empty`; an empty drive whose ini
   names a disk says `Reset tries: <name>` instead of `Until reset`.
-- **Settings: RAM disks page** (issue #30, `RAMdisks` in the page list,
+- **Settings: RAM disks page** (issue #30, `RAMdisk` in the page list,
   before Clock). The MZPico RAM disk (`[pico_rd]`) and the paged RAM disk
   (`[ramdisk]`, Deluxe; "(Deluxe)" and locked on Frugal) in plain words:
   on/off (a disk that is not in the file is added - the PicoRD as a 64K
@@ -228,6 +228,17 @@ All notable changes to the MZPico firmware.
 
 ### Fixed
 
+- **A full `flash:/` could not be told from a broken card.** Saving a
+  setting writes a second copy of `mzpico.ini` first; without room for it
+  Settings said "Disk error", and the Sound page did not let go. It now says
+  "flash:/ is full" (or "sd:/ is full"), and a second `ESC` leaves the Sound
+  page without saving, back at the saved level.
+- **A RAM disk image that does not fit no longer fills the volume.** At the
+  card's start such an image was written until the volume was full, and
+  stayed: 0 KB free, nothing could be saved any more. The room is now checked
+  first, with 16 KB of `flash:/` kept free, and the device is skipped if it
+  is short. The RAM disks page keeps the same reserve, and counts a second
+  image that is still to be created. Host test: `tests/flash_full`.
 - **Stack depth of the storage paths** (#46). The two core stacks are
   4 KB each (the RP2040's two scratch RAM banks - not 2 KB, as the notes
   said), and by call-graph arithmetic v0.7.0 used all of core 1's on the

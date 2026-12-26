@@ -90,7 +90,7 @@ int RamDisk::readConfig(dictionary *ini) {
                                                      /* wrap= */ false, bs,
                                                      /* auto_increment= */ false);
         if (creating) boot_create_exwait(false);
-        if (ret != 0) {
+        if (ret != 0 || !bs->size()) {   // 0: no room for the image, see file_source.cpp
             bs.reset();
             return E_DEVICE_NO_MEMORY;
         }

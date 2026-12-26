@@ -28,12 +28,14 @@ using form::put;
 using form::two_col;
 using form::refuse;
 
-const char PAGE[] = "RAMdisks";
+const char PAGE[] = "RAMdisk";         // 7 characters: what the page list has room for
 static const char ADV[] = "rdadv=";           // + the section: the cow details
 static constexpr unsigned COL = 12;           // "  Read only " - the value column of a disk's rows
 static constexpr uint32_t K64 = 65536;
 static constexpr uint32_t COW_POOL_KB = 72;   // cow_disk.cpp COW_DEFAULT_POOL_KB
-static constexpr uint32_t DISK_MARGIN_KB = 16;   // FAT clusters, and the ini rewrite needs room too
+// Never given to an image: saving a setting writes a second copy of the ini
+// before the old one goes. A volume filled to the brim saves nothing any more
+static constexpr uint32_t DISK_RESERVE_KB = 16;
 
 // FatFS runs below these functions (the image's f_stat, f_getfree) on a bus
 // handler's stack (docs/design/core-stacks.md): the frames stay small and
@@ -183,7 +185,15 @@ NOINLINE static void judge(const Disk& d, const Disk& o, uint32_t ram, Verdict& 
     v.dneed = size > have ? (size - have + 1023) >> 10 : 0;
     if (!v.dneed) return;                 // the file is there, as long as the disk
     if (!rd_vol_free_kb(img, &v.dhas)) { v.why = "No such volume"; v.disk = FIT_NO; return; }
-    v.disk = v.dneed > v.dhas ? FIT_NO : v.dneed + DISK_MARGIN_KB > v.dhas ? FIT_MAYBE : FIT_YES;
+    // what is left for this image: the reserve and the other disk's image, if
+    // that one is still to be made on the same volume, come first
+    uint32_t taken = DISK_RESERVE_KB;
+    if (o.on() && o.backing() != B_RAM && !strncasecmp(o.image(), img, static_cast<size_t>(colon - img) + 1) && strcasecmp(o.image(), img)) {
+        const uint32_t osize = o.size(), ohave = o.st == ST_FILE ? o.fsize : 0;
+        if ((o.st == ST_FILE || o.st == ST_MISSING) && osize > ohave) taken += (osize - ohave + 1023) >> 10;
+    }
+    v.dhas = v.dhas > taken ? v.dhas - taken : 0;
+    v.disk = v.dneed > v.dhas ? FIT_NO : FIT_YES;
 }
 
 // -------------------- texts --------------------

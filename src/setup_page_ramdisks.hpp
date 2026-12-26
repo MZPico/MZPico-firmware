@@ -1,6 +1,6 @@
 #pragma once
 // Settings: the RAM disks page (issue #30), a form of the card
-// (setup_form.hpp). The page "RAMdisks" shows [pico_rd] and [ramdisk] in
+// (setup_form.hpp). The page "RAMdisk" shows [pico_rd] and [ramdisk] in
 // plain words - on/off, size, where the content is kept, the image, write
 // protect - and says whether the choice fits: in the RAM the card has for
 // them at the next boot, and on the volume that holds the image.
@@ -15,7 +15,7 @@ struct IniDiskRam;                     // ini_check.hpp
 
 namespace rdpage {
 
-extern const char PAGE[];              // "RAMdisks": the label in the page list is the page's name
+extern const char PAGE[];              // "RAMdisk": the label in the page list is the page's name
 bool is_page(const char* page);        // PAGE or "rdadv=<section>"
 bool build(const form::Ctx& c, const char* page, form::Header& h, form::Sink sink, void* user);
 bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* sec, const char* key, const char* value, form::Plan& p);

@@ -113,7 +113,8 @@ int PicoRD::readConfig(dictionary *ini) {
        const int ret = ByteSourceFactory::from_file(image, size, 128,
                                                     /* wrap =*/true, bs);
        if (creating) boot_create_exwait(false);
-       if (ret != 0) {
+       // (size 0 with size= given: no room for the image, see file_source.cpp)
+       if (ret != 0 || (size && !bs->size())) {
            bs.reset();
            return E_DEVICE_NO_MEMORY;
        }
