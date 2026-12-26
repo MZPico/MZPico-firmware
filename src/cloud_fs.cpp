@@ -501,7 +501,7 @@ int cloud_init(void) {
 
 // Context for accumulating HTTP response. Heap, for the listing's
 // duration only (16 KB idle in .bss was the biggest single static): it
-// must not live on a 2KB core stack, and it is freed only once
+// must not live on a 4 KB core stack, and it is freed only once
 // http_request_and_wait() has returned, i.e. with g_http_cb_armed false.
 // An abandoned request's late callbacks still receive the stale pointer as
 // their arg, but cloud_receive_fn tests g_http_cb_armed before touching

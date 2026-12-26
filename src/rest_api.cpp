@@ -40,7 +40,7 @@ static struct tcp_pcb *g_listen_pcb = nullptr;
 static bool g_started = false;
 static char g_last_cmd[REST_MAX_CMD_SIZE] = {0};
 static RestApiCommandHandler g_cmd_handler = nullptr;
-// Response body for /api/status and /api/heap. Static, not on the 2 KB
+// Response body for /api/status and /api/heap. Static, not on the 4 KB
 // core 0 stack the lwIP callbacks run on; tcp_write copies it out.
 static char g_json_buf[1280];   // /api/ramdisk with learn: ~1 KB
 

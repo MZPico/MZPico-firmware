@@ -23,7 +23,14 @@
 //  56 u8  clock source: 0 not set, 1 set by the Z80 (Unicard RTCSET), 2 NTP
 //  57 u32 seconds since the last NTP sync (0xFFFFFFFF = never)
 //  61 u8  1 = the [clock] timezone was not understood (the default applies)
-//  62..63 reserved (0)
+//  62 u8  core 1 stack high-water mark since the bus is served (boot's own
+//        depth is in /api/heap only), 63 u8 core 0 the same since start:
+//        bytes used of 4096, in 16-byte units rounded up (0xFE = 4064 or
+//        more); 0xFF = the canary at the low end is gone, the stack
+//        overflowed (core 1: at boot or since); 0 = not measured. Were
+//        "reserved (0)" before v0.7.1; the layout
+//        version stays 3 (src/core_stack.h; tests/make_stktest_mzf.py
+//        prints the two bytes on the MZ-800)
 // The date and time themselves: the Unicard RTCGETD/RTCGETT commands.
 // Free space comes from f_getfree: on a large FAT32 card without valid
 // FSInfo the first call scans the FAT (seconds); it runs under EXWAIT.

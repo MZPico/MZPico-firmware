@@ -27,6 +27,12 @@ void heap_diag_mark_wifi_up(void);
 // heap lock: callable from either core.
 uint32_t heap_diag_free(void);
 
+// Bytes between the heap break and the end of the heap region: memory that
+// malloc has never handed out (sbrk has not reached it). Takes the heap
+// lock on W builds - a bare sbrk(0) from one core can roll back the other
+// core's concurrent sbrk.
+uint32_t heap_diag_untouched(void);
+
 // Writes the heap object as JSON ("{...}") into buf, running the block
 // probe now. Returns the snprintf length.
 int heap_diag_json(char *buf, size_t len);

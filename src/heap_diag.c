@@ -14,6 +14,7 @@
 // through the (recursive) lock.
 
 #include "heap_diag.h"
+#include "core_stack.h"
 
 int ramdisk_cow_json(char *buf, size_t len);   // src/mz_devices/cow_disk.cpp
 
@@ -103,6 +104,14 @@ uint32_t heap_diag_free(void) {
     return h.total_free;
 }
 
+uint32_t heap_diag_untouched(void) {
+    heap_now_t h;
+    uint32_t irq = heap_lock();
+    heap_read_locked(&h);
+    heap_unlock(irq);
+    return h.tail;
+}
+
 void heap_diag_poll(void) {
     uint32_t now = to_ms_since_boot(get_absolute_time());
     if (g_samples && (int32_t)(now - g_next_sample_ms) < 0) return;
@@ -170,6 +179,11 @@ int heap_diag_json(char *buf, size_t len) {
         (unsigned long)g_samples, (unsigned long)probe_us);
     // The COW RAM disk's pool state rides along (src/mz_devices/ramdisk.cpp)
     if (n > 0 && (size_t)n < len) n += ramdisk_cow_json(buf + n, len - (size_t)n);
+    // Core stack high-water marks and overflow canaries (core_stack.h)
+    if (n > 0 && (size_t)n + 10 < len) {
+        n += snprintf(buf + n, len - (size_t)n, ",\"stack\":");
+        n += core_stack_json(buf + n, len - (size_t)n);
+    }
     if (n > 0 && (size_t)n + 1 < len) { buf[n++] = '}'; buf[n] = '\0'; }
     return n;
 }
@@ -187,5 +201,12 @@ uint32_t heap_diag_free(void) {
     char *brk = (char *)sbrk(0);
     uint32_t tail = (brk && brk < &__StackLimit) ? (uint32_t)(&__StackLimit - brk) : 0;
     return (uint32_t)mi.fordblks + tail;
+}
+// The caller is core 1 at boot (core_stack_call_borrowed), while core 0
+// waits for the devices or only renders audio: no malloc of its own, so
+// the unlocked sbrk(0) cannot race another sbrk here either.
+uint32_t heap_diag_untouched(void) {
+    char *brk = (char *)sbrk(0);
+    return (brk && brk != (char *)-1 && brk < &__StackLimit) ? (uint32_t)(&__StackLimit - brk) : 0;
 }
 #endif

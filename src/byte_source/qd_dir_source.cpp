@@ -111,6 +111,23 @@ namespace {
     }
 }
 
+// The one directory-scan scratch of this file. Static, not a local: a
+// FILINFO is ~280 bytes with LFN, and the scans run under the bus handlers
+// (mount, count-block rescan, save) on a 4 KB core stack - build_index()
+// alone had a 1080-byte frame with two of each and a FIL. One scan at a
+// time: build_index() and finalizeSave() never call each other, and both
+// run on core 1 only (mount, SIO events): the reset escape hatch's flush on
+// core 0 never gets here - QDDevice::flush only flushes the cache, and a
+// QDDirSource has no flush of its own. (The FDC folder source commits from
+// flush() and therefore keeps its scratch per object.)
+namespace {
+struct DirScan {
+    DIR     dir;
+    FILINFO fno;
+};
+DirScan g_scan;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //                                  CLASS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -248,14 +265,15 @@ void QDDirSource::finalizeSave() {
     // fail the verify pass ("hardware error").
     std::string target;
     for (std::size_t i = 0; i < files_count_; ++i) {
-        FIL f{};
-        if (f_open(&f, build_full_path(files_[i].filename), FA_READ) != FR_OK)
+        // cur_ (closed above) is the probe handle: no local FIL (~560 B)
+        FIL* f = nullptr;
+        if (ensure_open(files_[i].filename, f) != 0)
             continue;
         std::uint8_t probe[17] = {};
         UINT br = 0;
-        FRESULT fr = f_lseek(&f, 1); // Sharp name at header offset 1..17
-        if (fr == FR_OK) fr = f_read(&f, probe, sizeof(probe), &br);
-        f_close(&f);
+        FRESULT fr = f_lseek(f, 1); // Sharp name at header offset 1..17
+        if (fr == FR_OK) fr = f_read(f, probe, sizeof(probe), &br);
+        close_open();
         if (fr != FR_OK || br != sizeof(probe)) continue;
 
         bool same = true;
@@ -276,8 +294,8 @@ void QDDirSource::finalizeSave() {
         target = base + ".mzf";
         bool taken = false;
         {
-            DIR dir{};
-            FILINFO fno{};
+            DIR& dir = g_scan.dir;
+            FILINFO& fno = g_scan.fno;
             if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
                 int scan = 0; // bounded: corrupt media can loop the chain
             while (++scan <= 2048 && f_readdir(&dir, &fno) == FR_OK && fno.fname[0]) {
@@ -291,8 +309,7 @@ void QDDirSource::finalizeSave() {
             bool found = false;
             for (int k = 1; k < 100 && !found; ++k) {
                 std::string cand = base + "~" + std::to_string(k) + ".mzf";
-                FILINFO fno{};
-                if (f_stat(build_full_path(cand.c_str()), &fno) == FR_NO_FILE) {
+                if (f_stat(build_full_path(cand.c_str()), &g_scan.fno) == FR_NO_FILE) {
                     target = cand;
                     found = true;
                 }
@@ -427,8 +444,8 @@ void QDDirSource::build_index() {
 
     // Pass 1: count files (cap by block limit)
     {
-        DIR dir{};
-        FILINFO fno{};
+        DIR& dir = g_scan.dir;
+        FILINFO& fno = g_scan.fno;
         if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
             int scan = 0; // bounded: corrupt media can loop the chain
             while (++scan <= 2048 && f_readdir(&dir, &fno) == FR_OK && fno.fname[0]) {
@@ -460,8 +477,8 @@ void QDDirSource::build_index() {
 
     // Pass 2: fill arrays but stop if adding the next pair would exceed QD_MAX_SIZE
     if (files_count_ > 0) {
-        DIR dir{};
-        FILINFO fno{};
+        DIR& dir = g_scan.dir;
+        FILINFO& fno = g_scan.fno;
         if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
             std::size_t idx = 0;
             int scan = 0; // bounded: corrupt media can loop the chain
@@ -469,7 +486,11 @@ void QDDirSource::build_index() {
                 if (fno.fattrib & AM_DIR) continue;
                 if (!is_mzf_name(fno.fname)) continue;
 
-                FIL f{};
+                // The read cursor's FIL is the scan handle - cur_ is
+                // closed here (constructor; rebuild() closes it first) and
+                // stays marked closed: no local FIL (~560 B) on the core
+                // stack
+                FIL& f = cur_.f;
                 if (f_open(&f, build_full_path(fno.fname), FA_READ) != FR_OK) continue;
 
                 // Read only 2 bytes at offsets 18..19 to get body_size (LSB)

@@ -241,7 +241,7 @@ void debug_print_in_use() {
 }
 
 // Scratch for map-sector images and the erase-with-copy path. A 4KB stack
-// local would overflow the ~2KB core stacks; access is single-context (see
+// local would take a whole 4 KB core stack; access is single-context (see
 // the header comment), so one static buffer is safe.
 static uint8_t sector_scratch[FLASH_SECTOR_SIZE];
 
@@ -702,10 +702,23 @@ const uint8_t *flash_fs_xip_base(void)
 
 bool flash_fs_verify_FAT_sector(uint16_t fat_sector, const void *buffer)
 {
-    uint8_t read_buf[512];
-    flash_fs_read_FAT_sector(fat_sector, read_buf);
-    if (memcmp(buffer, read_buf, 512) == 0) return true;
-    return false;
+    // Compared in place against the XIP view, exactly what
+    // flash_fs_read_FAT_sector would return - without its 512-byte copy on
+    // the stack: this runs under every flash:/ write, at the bottom of the
+    // call chain (core stacks are 4 KB)
+    int mapEntry = 0;
+    if (fat_sector < flash_fs_num_fat_sectors())
+        mapEntry = fs_map.sectors[fat_sector];
+    if (mapEntry) {
+        const uint8_t *stored = (const uint8_t *)(XIP_BASE + HW_FLASH_STORAGE_BASE)
+            + (getMapSector(mapEntry) * FLASH_SECTOR_SIZE) + (getMapOffset(mapEntry) * 512);
+        return memcmp(buffer, stored, 512) == 0;
+    }
+    // Out of range or unmapped: reads as zeros
+    const uint8_t *b = (const uint8_t *)buffer;
+    for (int i = 0; i < 512; i++)
+        if (b[i]) return false;
+    return true;
 }
 
 /* Low level flash functions */
@@ -746,8 +759,8 @@ void flash_write_sector(uint16_t sector, uint8_t offset, const void *buffer, uin
 void flash_erase_with_copy_sector(uint16_t sector, uint8_t preserve_bitmap)
 {
 //  printf("[FS] ERASE with COPY: %d\n", sector);
-    // sector_scratch, not a stack local: 4KB would overflow the ~2KB core
-    // stacks (this path triggers on a well-filled volume)
+    // sector_scratch, not a stack local: 4 KB is a whole core stack
+    // (this path triggers on a well-filled volume)
     // One shutdown-protected operation on core 1: the reset escape hatch
     // waits until the preserved pages are back (flash_fs_quiesce_core1)
     const bool c1 = get_core_num() == 1;

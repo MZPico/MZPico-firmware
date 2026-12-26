@@ -10,6 +10,7 @@ User documentation starts at the [README](../../README.md).
 | [ramdisk-cow-learn.md](ramdisk-cow-learn.md) | COW RAM disk and learn in full detail: write-back, stalls, hot blocks, convergence, wear cap, counters |
 | [manager-cleanup-plan.md](manager-cleanup-plan.md) | Clean-up plan for the Z80 manager programs |
 | [settings-forms.md](settings-forms.md) | Settings pages as forms the card composes: the FORM command, records, how to add a page |
+| [core-stacks.md](core-stacks.md) | The two 4 KB core stacks: layout, what an overflow hits, the depth budget per path, how to measure it on the card, rules for new code |
 
 Screenshots used by the docs: [resources/screenshots/](../../resources/screenshots/README.md).
 
