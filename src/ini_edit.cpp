@@ -144,19 +144,74 @@ FRESULT load(FIL& f, FILINFO& fno, const char* path, char** text, size_t* len) {
     return FR_OK;
 }
 
-FRESULT store(FIL& f, const char* path, const char* text, size_t len) {
-    char tmp[48];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FRESULT r = f_open(&f, tmp, FA_WRITE | FA_CREATE_ALWAYS);
+// The whole text into a new file; anything but FR_OK leaves none behind
+static FRESULT put(FIL& f, const char* path, const char* text, size_t len) {
+    FRESULT r = f_open(&f, path, FA_WRITE | FA_CREATE_ALWAYS);
     if (r != FR_OK) return r;
     UINT bw = 0;
     r = f_write(&f, text, len, &bw);
     const FRESULT rc = f_close(&f);
-    if (r != FR_OK || bw != len) { f_unlink(tmp); return r != FR_OK ? r : ff_full(path); }
-    if (rc != FR_OK) { f_unlink(tmp); return rc; }
-    r = f_unlink(path);
-    if (r != FR_OK && r != FR_NO_FILE) { f_unlink(tmp); return r; }
-    return f_rename(tmp, path);
+    if (r == FR_OK) r = bw != len ? ff_full(path) : rc;
+    if (r != FR_OK) f_unlink(path);
+    return r;
+}
+
+// Is there room for len bytes once a file of `gone` bytes is deleted?
+static bool room_without(const char* path, size_t len, FSIZE_t gone) {
+    DWORD n = 0;
+    FATFS* fs = nullptr;
+    if (f_getfree(path, &n, &fs) != FR_OK || !fs) return false;
+    const uint32_t cl = fs->csize * 512u;
+    return n + (static_cast<uint32_t>(gone) + cl - 1) / cl >= (static_cast<uint32_t>(len) + cl - 1) / cl;
+}
+
+void bak_path(const char* path, char* out) {
+    const size_t n = strlen(path);
+    snprintf(out, PATH_MAX_LEN, "%.*s.bak", static_cast<int>(n > 4 ? n - 4 : n), path);
+}
+
+// path -> old; what has that name goes
+static FRESULT move_over(const char* path, const char* old) {
+    const FRESULT r = f_unlink(old);
+    return r != FR_OK && r != FR_NO_FILE ? r : f_rename(path, old);
+}
+
+FRESULT store(FIL& f, FILINFO& fno, const char* path, const char* text, size_t len, bool keep) {
+    char tmp[PATH_MAX_LEN], old[PATH_MAX_LEN];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    if (keep) bak_path(path, old); else snprintf(old, sizeof(old), "%s.old", path);
+    FRESULT r = f_stat(path, &fno);
+    if (r != FR_OK && r != FR_NO_FILE) return r;
+    // without the file the old copy stays as it is: after an attempt that
+    // broke off it is the only complete one
+    const bool had = r == FR_OK;
+    r = put(f, tmp, text, len);
+    if (r == ff_full(path) && had && f_stat(old, &fno) == FR_OK && room_without(path, len, fno.fsize)) {
+        // the old copy is replaced in a moment anyway: its room now
+        r = f_unlink(old);
+        if (r == FR_OK) r = put(f, tmp, text, len);
+    }
+    if (r != FR_OK) return r;
+    if (had) {
+        r = move_over(path, old);
+        if (r != FR_OK) { f_unlink(tmp); return r; }
+    }
+    r = f_rename(tmp, path);
+    if (r != FR_OK) {
+        // back to the old file; tmp stays if that fails as well
+        if (!had || f_rename(old, path) == FR_OK) f_unlink(tmp);
+        return r;
+    }
+    if (had && !keep) f_unlink(old);
+    return FR_OK;
+}
+
+FRESULT retire(FILINFO& fno, const char* path) {
+    const FRESULT r = f_stat(path, &fno);
+    if (r != FR_OK) return r == FR_NO_FILE ? FR_OK : r;
+    char old[PATH_MAX_LEN];
+    bak_path(path, old);
+    return move_over(path, old);
 }
 
 FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, const char* key, const char* val) {
@@ -168,7 +223,7 @@ FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, const char
     r = set(in, sec, key, val, &out, &len);
     free(in);
     if (r != FR_OK) return r;
-    r = len > MAX_FILE ? FR_DENIED : store(f, path, out, len);   // load() would refuse it from then on
+    r = len > MAX_FILE ? FR_DENIED : store(f, fno, path, out, len, false);   // load() would refuse it from then on
     free(out);
     return r;
 }

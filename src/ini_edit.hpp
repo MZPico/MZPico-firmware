@@ -21,12 +21,29 @@ FRESULT set(const char* in, const char* sec, const char* key, const char* val, c
 // The file as malloc'd, NUL-terminated text
 FRESULT load(FIL& f, FILINFO& fno, const char* path, char** text, size_t* len);
 
-// The whole text to path.tmp, then the old file goes and the new one gets its
-// name (FatFS cannot do that in one step). A failed or torn write leaves the
-// old file; stopped between the two last steps, only path.tmp is there. A full volume is FF_FLASH_FULL / FF_SD_FULL (ff_full.hpp)
-FRESULT store(FIL& f, const char* path, const char* text, size_t len);
+constexpr size_t PATH_MAX_LEN = 48;    // "flash:/mzpico.ini.tmp" and the like
+// "sd:/mzpico.ini" -> "sd:/mzpico.bak"; out holds PATH_MAX_LEN
+void bak_path(const char* path, char* out);
 
-// load, set, store
+// The file replaced by the text. FatFS cannot swap two files in one step:
+//   1 write path.tmp    2 delete the old copy    3 path -> old copy
+//   4 path.tmp -> path
+// A step that fails is undone and the error returned; from step 3 to 4 the
+// complete file is the old copy, else it is path. So at any moment - power
+// off included - one of the two is whole, and calling again works from there.
+// The old copy is mzpico.bak and stays (keep: Setup's Save, "previous
+// settings"), or path.old, which goes at the end (a single key written by
+// the explorer must not push the previous settings out).
+// Room: only path.tmp needs any, a rename none. If it does not fit and
+// deleting the old copy makes it fit, that is done first. A full volume is
+// FF_FLASH_FULL / FF_SD_FULL (ff_full.hpp).
+FRESULT store(FIL& f, FILINFO& fno, const char* path, const char* text, size_t len, bool keep);
+
+// path becomes its .bak (replacing one); no such file is fine. On an error the
+// file is still there
+FRESULT retire(FILINFO& fno, const char* path);
+
+// load, set, store (the previous settings stay what they are)
 FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, const char* key, const char* val);
 
 }  // namespace ini_edit

@@ -935,10 +935,7 @@ int main() {
           form(3, form::ACT_SET, "menu=key_e", "", "Key", "x"); st4(s4);
           const bool err2 = (s4[0] & 0x80) && s4[2] == uc::errFATFS;
           ffstub_fault = 0;
-          // fault 5 (the rename of the finished .tmp fails after the old file is gone) is rewrite_ini's
-          // window too: the new text is whole in mzpico.ini.tmp
-          if (fault == 5) { std::ifstream t(root + "/mzpico.ini.tmp", std::ios::binary); std::string tmp((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>()); CHECK(err1 && tmp.find("key_e = \"Ex;plorer|@explorer\" ; quoted\r\nkey_b=Basic|@basic\r\n") != std::string::npos && ram() == rb, "write fault 5: the new file is whole in .tmp, the copy unchanged"); writefile(root + "/mzpico.ini", before); remove((root + "/mzpico.ini.tmp").c_str()); }
-          else CHECK(err1 && err2 && slurp() == before && ram() == rb, "write fault %d: an error, file and copy unchanged (%d %d)", fault, err1, err2);
+          CHECK(err1 && err2 && slurp() == before && ram() == rb, "write fault %d: an error, file and copy unchanged (%d %d)", fault, err1, err2);
         }
         { auto r = move("key_e", true); CHECK(r.size() && r[0] == 0 && keys(ram()) == "ebg" && ram() == filed(), "after the faults a move works"); }
         // no loaded ini: the FatFS error, as SETCONFIG

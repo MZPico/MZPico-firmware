@@ -144,7 +144,7 @@ FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, Op op, con
     const bool unchanged = r == FR_OK && o == sz && memcmp(in, out, sz) == 0;
     free(in);
     if (r != FR_OK) return r;
-    if (!unchanged) r = ini_edit::store(f, path, out, o);
+    if (!unchanged) r = ini_edit::store(f, fno, path, out, o, false);
     free(out);
     return r;
 }

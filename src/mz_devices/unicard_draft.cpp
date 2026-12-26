@@ -137,7 +137,7 @@ static void menus_from(const char* ini) {
 // room and save again
 FRESULT UnicardDevice::draftSave() {
     if (!draft_) return FR_OK;
-    const FRESULT r = ini_edit::store(fil_, picoConfigPath.c_str(), draft_, strlen(draft_));
+    const FRESULT r = ini_edit::store(fil_, fno_, picoConfigPath.c_str(), draft_, strlen(draft_), true);
     if (r != FR_OK) return r;
     menus_from(draft_);
     drives::saved(draft_);
