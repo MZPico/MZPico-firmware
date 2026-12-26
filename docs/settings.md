@@ -667,6 +667,10 @@ change with a restart.
 | **Discard changes** | Back to what `mzpico.ini` says, after `Y`; Setup stays open |
 | **Exit, do not save** | Drops the changes, goes to the boot menu |
 
+After *Save* and *Discard changes* the cursor is back in the page list, and
+the page says what was done; the same after a save that failed. A question
+answered with `N` stays on the page.
+
 Without unsaved changes there are two rows: **Exit to the boot menu** and
 **Restart the card** (which checks the configuration first).
 
