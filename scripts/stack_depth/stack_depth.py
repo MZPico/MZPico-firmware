@@ -26,9 +26,13 @@ deepest path from a root is the sum of the frames along it.
 
 Limits: a sum over the static graph, not a measurement - a path may be
 impossible at run time (over-estimate), a missing rule hides a callee
-(under-estimate; --unres lists the candidates), recursion is cut at the
-first repeat, interrupt frames are not added, and alloca/VLA frames are
-only flagged ([dyn]). The on-card measurement is src/core_stack.c.
+(under-estimate; --unres lists the candidates), interrupt frames are not
+added, and alloca/VLA frames are only flagged ([dyn]). Recursion: a path
+never holds the same function twice, and the deepest such path is searched
+exhaustively through the call cycles; where that search is too large
+(--budget steps, the lwIP callback graph of core 0) the row is an upper
+bound instead - every function of a cycle group counted once - and
+marked. The on-card measurement is src/core_stack.c.
 """
 import sys, re, subprocess, collections, os, glob
 
@@ -43,6 +47,7 @@ def opt(name, default=None):
 DETAIL = opt('--detail')
 ONLY = opt('--only')
 SU = opt('--su')
+BUDGET = int(opt('--budget', '400000'))
 FRAMES = opt('--frames')
 UNRES = '--unres' in args
 
@@ -243,24 +248,98 @@ def analyse(chain, ignore=(), cut=(), stop=()):
             for dn in findall(d): cuts.add((cn, dn))
     stops = set()
     for x in stop: stops.update(findall(x))
-    memo = {}; onstack = []; cycles = set()
+    def succ(n):
+        if n in stops or n not in funcs: return []
+        return [c for c in sorted(calls[n]) if c in funcs and c not in ign and (n, c) not in cuts]
+
+    # Longest path on which no function appears twice (recursion is cut at
+    # the first repeat). A depth found below a cut is only valid for the
+    # call stack it was found under: `low` is the shallowest stack position
+    # of a function that a cut below n ran into, and the depth is cached only
+    # when that is not above n - i.e. when no ancestor shaped it. Inside a
+    # strongly connected component this is an exhaustive search (the problem
+    # is NP-hard); past BUDGET steps the search stops and the caller falls
+    # back to bound(), an upper bound.
+    memo = {}; pos = {}; cycles = set(); steps = [0]
+    class Budget(Exception): pass
     def depth(n):
-        if n in memo: return memo[n]
-        if n in onstack: cycles.add(n); return (0, [])
-        if n not in funcs: return (0, [])
-        onstack.append(n)
-        best = (0, [])
-        if n not in stops:
-            for c in sorted(calls[n]):
-                if c in ign or (n, c) in cuts: continue
-                d = depth(c)
-                if d[0] > best[0]: best = d
-        onstack.pop()
+        # a cached depth is the best with nothing above it; it also holds
+        # here unless its path runs through a function that is on the stack
+        if n in memo and not any(x in pos for x in memo[n][1]):
+            return memo[n] + (len(pos) + 1,)
+        steps[0] += 1
+        if steps[0] > BUDGET: raise Budget()
+        pos[n] = len(pos)
+        best = (0, []); low = len(pos) + 1
+        for c in succ(n):
+            if c in pos:                      # recursion: cut here
+                cycles.add(c); low = min(low, pos[c]); continue
+            d, p, l = depth(c)
+            low = min(low, l)
+            if d > best[0]: best = (d, p)
+        del pos[n]
         r = (funcs[n]['frame'] + best[0], [n] + best[1])
-        memo[n] = r
-        return r
+        if low >= len(pos) and n not in memo: memo[n] = r   # nothing above n was involved
+        return r + (low,)
+
+    # Upper bound for when the search is too large: every function of a
+    # strongly connected component at most once (the sum of its frames),
+    # then the deepest way out of it.
+    def bound(root):
+        index = {}; lowl = {}; st = []; on = set(); comp = {}; comps = []
+        def strong(v):                         # Tarjan, iterative
+            work = [(v, iter(succ(v)))]
+            index[v] = lowl[v] = len(index); st.append(v); on.add(v)
+            while work:
+                u, it = work[-1]
+                for w in it:
+                    if w not in index:
+                        index[w] = lowl[w] = len(index); st.append(w); on.add(w)
+                        work.append((w, iter(succ(w)))); break
+                    elif w in on: lowl[u] = min(lowl[u], index[w])
+                else:
+                    work.pop()
+                    if work: lowl[work[-1][0]] = min(lowl[work[-1][0]], lowl[u])
+                    if lowl[u] == index[u]:
+                        c = []
+                        while True:
+                            w = st.pop(); on.discard(w); comp[w] = len(comps); c.append(w)
+                            if w == u: break
+                        comps.append(c)
+        strong(root)
+        val = {}
+        for ci, c in enumerate(comps):         # Tarjan emits callees' components first
+            out = 0
+            for u in c:
+                for w in succ(u):
+                    if comp[w] != ci: out = max(out, val[comp[w]])
+            val[ci] = sum(funcs[u]['frame'] for u in c) + out
+            if len(c) > 1: cycles.update(c)
+        return val[comp[root]]
     ch = [find(x) for x in chain.split('>')]
-    tot, path = depth(ch[-1])
+    found = None
+    try:
+        tot, path, _ = depth(ch[-1])
+    except Budget:
+        # too large: an upper bound, and one deep path actually found (the
+        # search cut wherever a cached path would repeat a function: a lower
+        # bound of the model's)
+        pos.clear()
+        gm = {}; gs = set()
+        def greedy(n):
+            if n in gs or (n in gm and any(x in gs for x in gm[n][1])): return (0, [])
+            if n in gm: return gm[n]
+            gs.add(n); best = (0, [])
+            for c in succ(n):
+                d = greedy(c)
+                if d[0] > best[0]: best = d
+            gs.discard(n)
+            gm[n] = (funcs[n]['frame'] + best[0], [n] + best[1])
+            return gm[n]
+        lo, path = greedy(ch[-1])
+        pre = sum(funcs[x]['frame'] for x in ch[:-1])
+        found = lo + pre
+        tot = bound(ch[-1])
     tot += sum(funcs[x]['frame'] for x in ch[:-1])
     path = ch[:-1] + path
     seen = set()
@@ -272,7 +351,7 @@ def analyse(chain, ignore=(), cut=(), stop=()):
             if c not in ign and (n, c) not in cuts: reach(c)
     reach(ch[-1])
     unres = sorted(dem[n][:90] for n in seen if indirect[n] and n not in modelled)
-    return tot, path, cycles, unres
+    return tot, path, cycles, unres, found
 
 if SU:
     def key(sig):
@@ -306,10 +385,10 @@ for item in cfg['PATHS']:
     kw = item[2] if len(item) > 2 else {}
     if ONLY and not re.search(ONLY, label): continue
     try:
-        tot, path, cycles, unres = analyse(chain, **kw)
+        tot, path, cycles, unres, found = analyse(chain, **kw)
     except SystemExit as e:
         print(f'     -  {label}   ({str(e)[:60]})'); continue
-    print(f'{tot:6d}  {label}')
+    print(f'{tot:6d}  {label}' + ('' if found is None else f'   [upper bound: the search through its call cycles is too large; a path of {found} was found]'))
     if DETAIL is not None:
         acc = 0
         for n in path:
