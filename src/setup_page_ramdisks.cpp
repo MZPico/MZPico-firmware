@@ -7,6 +7,7 @@
 // user, and the fit check sees the configuration the change would leave.
 #include "setup_page_ramdisks.hpp"
 #include "setup_form_int.hpp"
+#include "setup_page_sram.hpp"
 #include "ini_catalog.hpp"
 #include "ini_check.hpp"
 #include <stdio.h>
@@ -34,9 +35,9 @@ static constexpr uint32_t K64 = 65536;
 static constexpr uint32_t COW_POOL_KB = 72;   // cow_disk.cpp COW_DEFAULT_POOL_KB
 static constexpr uint32_t DISK_MARGIN_KB = 16;   // FAT clusters, and the ini rewrite needs room too
 
-// Core 1 has ~2 KB of stack and FatFS runs below these functions (the
-// image's f_stat, f_getfree): the frames stay small and apart, the working
-// set is on the heap (Work)
+// FatFS runs below these functions (the image's f_stat, f_getfree) on a bus
+// handler's stack (docs/design/core-stacks.md): the frames stay small and
+// apart, the working set is on the heap (Work)
 #define NOINLINE __attribute__((noinline))
 
 enum Backing : uint8_t { B_RAM = 0, B_FILE = 1, B_COW = 2 };
@@ -217,6 +218,18 @@ NOINLINE static void disk_line(const Verdict& v, char* o) {    // o[29]
     else snprintf(o, 29, "%s needs %s, has %s", v.vol, kb_text(v.dneed).c_str(), kb_text(v.dhas).c_str());
 }
 
+void ram_refusal(uint32_t need, uint32_t has, char* o) {       // o[29]
+    snprintf(o, 29, "Needs %s of RAM, has %s", kb_text((need + 512) >> 10).c_str(), kb_text(has >> 10).c_str());
+}
+
+void ram_text(uint32_t need, uint32_t has, bool known, char* o) {   // o[29]
+    Verdict v;
+    v.need = need;
+    v.has = has;
+    v.ram = known ? FIT_YES : FIT_UNKNOWN;
+    ram_line(v, o);
+}
+
 static const char* backing_name(Backing b) {
     return b == B_RAM ? "RAM" : b == B_FILE ? "a file" : "image+RAM (cow)";
 }
@@ -234,7 +247,9 @@ static const IniKey* cat_key(const char* type, const char* key) {
 struct Work {
     Disk d[2], n, t;
     std::string a, v;
-    uint32_t ram = 0;                 // rd_ram_free()
+    srpage::RamCopy copy;             // the SRAM card's copy in RAM (in_ram=true)
+    uint32_t all = 0;                 // the heap of the next boot for the disks and that copy; 0 = not known
+    uint32_t ram = 0;                 // ... and what the copy leaves for the disks; 0 = not known
 };
 
 // [0] the MZPico RAM disk, [1] the paged one: the first section of each type
@@ -269,7 +284,10 @@ NOINLINE static void load(const char* ini, Work& w) {
         p = nl + 1;
     }
     for (int i = 0; i < 2; i++) if (d[i].usable && d[i].there) d[i].probe();
-    w.ram = rd_ram_free(ini, d[0].sec.c_str(), d[1].sec.c_str());
+    srpage::ram_copy(ini, w.copy);
+    w.all = rd_ram_free(ini, d[0].sec.c_str(), d[1].sec.c_str());
+    if (w.all) w.all += w.copy.held;
+    w.ram = w.all > w.copy.need ? w.all - w.copy.need : w.all ? 1 : 0;
 }
 
 static Work* work(const char* ini) {
@@ -278,24 +296,42 @@ static Work* work(const char* ini) {
     return w;
 }
 
-int ram_verdicts(const char* ini, uint32_t held, IniDiskRam out[2]) {
+// One record: need next to the needs of the others on this heap (all). one,
+// copy: what the other RAM disk and the SRAM card's copy take of it
+NOINLINE static void verdict(IniDiskRam& r, const char* sec, uint32_t need, uint32_t all, uint32_t one, uint32_t copy) {
+    const uint32_t others = one + copy;
+    put(r.sec, sec, sizeof(r.sec) - 1);
+    r.need = need;
+    r.all = all;
+    r.has = all > others ? all - others : 0;
+    r.fit = ram_fit(need, r.has);
+    // too big only together with the others: which one is in the way
+    r.with = INI_RAM_ALONE;
+    if (r.fit == FIT_NO && ram_fit(need, all) != FIT_NO)
+        r.with = copy && ram_fit(need, all > one ? all - one : 0) != FIT_NO ? INI_RAM_WITH_COPY : INI_RAM_WITH_DISK;
+}
+
+int ram_verdicts(const char* ini, uint32_t held, IniDiskRam out[INI_RAM_JUDGED]) {
     const std::unique_ptr<Work> w(work(ini));
-    if (!w || !w->ram) return 0;
-    const uint32_t ram = w->ram + held;
+    if (!w || !w->all) return 0;
+    const uint32_t all = w->all + held;
+    uint32_t need[2];
+    for (int i = 0; i < 2; i++) need[i] = w->d[i].on() ? need_of(w->d[i]) : 0;
     int n = 0;
-    for (int i = 0; i < 2; i++) {
-        const Disk& d = w->d[i];
-        if (!d.on()) continue;
-        Verdict v;
-        judge_ram(d, w->d[1 - i], ram, v);
-        IniDiskRam& r = out[n++];
-        put(r.sec, d.sec.c_str(), sizeof(r.sec) - 1);
-        r.fit = v.ram;
-        r.alone = ram_fit(v.need, ram) != FIT_NO;
-        r.need = v.need;
-        r.has = v.has;
-    }
+    for (int i = 0; i < 2; i++)
+        if (need[i]) verdict(out[n++], w->d[i].sec.c_str(), need[i], all, need[1 - i], w->copy.need);
+    if (w->copy.need) verdict(out[n++], w->copy.sec, w->copy.need, all, need[0] + need[1], 0);
     return n;
+}
+
+// For the SRAM card's own page: what the RAM disks that are on leave
+bool ram_beside_disks(const char* ini, uint32_t& has) {
+    const std::unique_ptr<Work> w(work(ini));
+    if (!w || !w->all) return false;
+    uint32_t need = 0;
+    for (int i = 0; i < 2; i++) if (w->d[i].on()) need += need_of(w->d[i]);
+    has = w->all > need ? w->all - need : 0;
+    return true;
 }
 
 static int find(const Disk d[2], const char* sec) {
@@ -510,7 +546,7 @@ NOINLINE static int check(const Disk& n, const Disk& o, uint32_t ram, char* msg)
     if (n.cow() && o.on() && o.cow()) { strcpy(msg, "Only one image+RAM disk"); return 2; }
     if (v.why) { put(msg, v.why, 28); return 2; }
     if (v.ram == FIT_NO) {
-        snprintf(msg, 29, "Needs %s of RAM, has %s", kb_text((v.need + 512) >> 10).c_str(), kb_text(v.has >> 10).c_str());
+        ram_refusal(v.need, v.has, msg);
         return 2;
     }
     if (v.disk == FIT_NO) { disk_line(v, msg); return 2; }

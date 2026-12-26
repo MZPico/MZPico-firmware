@@ -23,6 +23,7 @@
 #undef F_LOCK   // lockf() command in <unistd.h>; form::F_LOCK is ours
 
 namespace rdpage { extern uint32_t rd_sim_ram_free; }   // setup_page_ramdisks_env.cpp: the heap the RAM disks page sees
+namespace srpage { extern uint32_t sr_sim_ram_held; }   // setup_page_sram_env.cpp: the RAM copy the running SRAM card holds
 
 FDCDevice* fdc = nullptr; QDDevice* qd = nullptr;
 DEV_ENTRY devices[MAX_DEVICES]; uint8_t device_count = 0;
@@ -955,6 +956,88 @@ int main() {
       form(1, 0, "menu="); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "menu= without a key is no page"); }
       writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
       picoConfig.clear();
+      cmd(uc::cmdCLOSE);
+    }
+
+    // --- 12m. FORM: the SRAM card's rows on its Devices sub-page (setup_page_sram.hpp, issue #43).
+    // The rules per board class: forms_sram.cpp; here the page and its writes through
+    // the real FORM command (the harness's @menu is 428 bytes: 300 of body)
+    {
+      auto form = [&](uint8_t op, uint8_t n, const char* page, const char* sec = "", const char* key = "", const char* val = "") {
+        cmd(uc::cmdX_FORM); wr(op); wr(n); wstr(page); wstr(sec); wstr(key); wstr(val);
+      };
+      auto rows = [&](const char* page) {
+        std::vector<std::string> recs;
+        form(1, 0, page);
+        for (int guard = 0; guard < 200; guard++) {
+          cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+          std::vector<uint8_t> r(33); for (int i = 0; i < 33; i++) r[i] = rd();
+          recs.push_back(std::string((const char*)r.data() + 4));
+        }
+        return recs;
+      };
+      auto out = [&](int n) { std::vector<uint8_t> r(n); uint8_t s[4]; st4(s); if (s[0] & 0x80) { r.clear(); return r; } for (int i = 0; i < n; i++) r[i] = rd(); return r; };
+      auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
+      auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+      const char* PG = "dev=sramdisk";
+      rdpage::rd_sim_ram_free = 100 * 1024;
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\n[pico_mgr]\r\n");
+      auto pg = rows(PG);
+      CHECK(pg.size() == 8 && pg[0] == "[sramdisk] SRAM card (boot)" && pg[1] == "Switched on        yes" && pg[2] == "Base port          0xF8" && pg[3] == "Boots at start     yes"
+            && pg[4] == "Read only          yes" && pg[5] == "Copy into RAM      no" && pg[6] == "Size               300 B" && pg[7] == "All its settings...", "FORM dev=sramdisk rows (%zu)", pg.size());
+      form(2, 2, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_TOGGLE && f[2] == 1 && str(f, 8) == "sramdisk" && str(f, 40) == "allow_boot" && str(f, 136) == "Needed for the menu and EB", "FORM field: Boots at start ('%s')", f.size() ? str(f, 136).c_str() : ""); }
+      form(2, 3, PG); { auto f = out(194); CHECK(f.size() && (f[1] & form::F_LOCK) && str(f, 40) == "read_only" && str(f, 72) == "First: Copy into RAM = yes", "FORM field: Read only, locked"); }
+      form(2, 4, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_TOGGLE && f[2] == 0 && str(f, 40) == "in_ram" && str(f, 136) == "RAM: needs 0K, has 100K", "FORM field: Copy into RAM ('%s')", f.size() ? str(f, 136).c_str() : ""); }
+      form(2, 5, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_NUMBER && (f[1] & form::F_LOCK) && str(f, 40) == "size" && str(f, 72) == "The image sets the size", "FORM field: Size, locked"); }
+      form(2, 6, PG); { auto f = out(194); CHECK(f.size() && f[0] == form::W_LINK && str(f, 40) == "=sramdisk", "FORM field: the link is last"); }
+      form(2, 7, PG); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM, "FORM field: no eighth row"); }
+      // the RAM copy, then writable: two keys, each lands on its row
+      form(3, form::ACT_NEXT, PG, "sramdisk", "in_ram");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 4 && str(r, 2) == "Saved. Next: Read only = no" && slurp() == "[sramdisk]\r\nin_ram=true\r\n[pico_mgr]\r\n", "FORM sramdisk: in_ram ('%s')", slurp().c_str()); }
+      form(3, form::ACT_NEXT, PG, "sramdisk", "read_only");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 3 && str(r, 2) == "Saved: restart on Config" && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: read_only ('%s')", slurp().c_str()); }
+      { auto l = rows(PG); CHECK(l.size() == 8 && l[4] == "Read only          no" && l[5] == "Copy into RAM      yes", "FORM sramdisk: the rows after"); }
+      // the card that runs holds its copy: it counts as free for the next boot
+      srpage::sr_sim_ram_held = 436;
+      form(2, 4, PG); { auto f = out(194); CHECK(f.size() && f[2] == 1 && (f[1] & form::F_SET) && str(f, 136) == "RAM: needs 0K, has 100K" && str(f, 165) == "Applies after a restart", "FORM field: Copy into RAM, on ('%s')", f.size() ? str(f, 136).c_str() : ""); }
+      srpage::sr_sim_ram_held = 0;
+      // not booting would lock the user out of the menu: refused, nothing written
+      { const std::string before = slurp();
+        form(3, form::ACT_NEXT, PG, "sramdisk", "allow_boot");
+        { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Without it: no menu, no EB" && slurp() == before, "FORM sramdisk: allow_boot off refused ('%s')", r.size() ? str(r, 2).c_str() : ""); } }
+      // an ini that has it (edited by hand): shown, and CR or DEL switches it back on
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\nallow_boot=false\r\n[pico_mgr]\r\n");
+      { auto l = rows(PG); CHECK(l.size() == 8 && l[3] == "Boots at start     no", "FORM sramdisk: allow_boot=false shown"); }
+      form(2, 2, PG); { auto f = out(194); CHECK(f.size() && f[2] == 0 && (f[1] & form::F_SET) && str(f, 136) == "OFF: no menu, no EB!" && str(f, 165) == "CR switches it back on", "FORM field: Boots at start, off"); }
+      form(3, form::ACT_NEXT, PG, "sramdisk", "allow_boot");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && str(r, 2) == "Saved: restart on Config" && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: CR switches it back on ('%s')", slurp().c_str()); }
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\nallow_boot=false\r\n[pico_mgr]\r\n");
+      form(3, form::ACT_DEFAULT, PG, "sramdisk", "allow_boot");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 2 && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: DEL switches it back on ('%s')", slurp().c_str()); }
+      // Options stays the override: it writes the key
+      form(3, form::ACT_NEXT, "=sramdisk", "sramdisk", "allow_boot");
+      { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp().find("allow_boot=false") != std::string::npos, "FORM =sramdisk: Options still writes allow_boot"); }
+      form(3, form::ACT_DEFAULT, PG, "sramdisk", "allow_boot"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && slurp() == "[sramdisk]\r\nin_ram=true\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: and back"); }
+      // refusals write nothing
+      { const std::string before = slurp();
+        form(3, form::ACT_SET, PG, "sramdisk", "size", "32768"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "The image sets the size" && slurp() == before, "FORM sramdisk: no size"); }
+        form(3, form::ACT_NEXT, PG, "sramdisk", "enabled"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Needed for the menu" && slurp() == before, "FORM sramdisk: its switch is still the Devices page's"); }
+        form(3, form::ACT_NEXT, PG, "sramdisk", "image"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM && slurp() == before, "FORM sramdisk: no image row here"); }
+        form(3, form::ACT_NEXT, "dev=pico_mgr", "pico_mgr", "in_ram"); { uint8_t s4[4]; st4(s4); CHECK((s4[0] & 0x80) && s4[2] == uc::errBAD_PARAM && slurp() == before, "FORM: in_ram on another device's page"); } }
+      // the copy goes: read_only=false stays in the file, counts for nothing, and DEL takes it out
+      form(3, form::ACT_NEXT, PG, "sramdisk", "in_ram"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 4 && slurp() == "[sramdisk]\r\nread_only=false\r\n[pico_mgr]\r\n", "FORM sramdisk: in_ram off ('%s')", slurp().c_str()); }
+      { auto l = rows(PG); CHECK(l.size() == 8 && l[4] == "Read only          yes" && l[5] == "Copy into RAM      no", "FORM sramdisk: read only again"); }
+      form(3, form::ACT_NEXT, PG, "sramdisk", "read_only"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "First: Copy into RAM = yes", "FORM sramdisk: read_only does nothing without the copy"); }
+      form(3, form::ACT_DEFAULT, PG, "sramdisk", "read_only"); { auto r = out(63); CHECK(r.size() && r[0] == 0 && r[1] == 3 && slurp() == "[sramdisk]\r\n[pico_mgr]\r\n", "FORM sramdisk: DEL read_only ('%s')", slurp().c_str()); }
+      // an image file on the card: its length is the size
+      writefile(root + "/game.mzf", std::string(128 + 5000, '\0'));
+      writefile(root + "/mzpico.ini", "[sramdisk]\r\nimage=sd:/game.mzf\r\n[pico_mgr]\r\n");
+      { auto l = rows(PG); CHECK(l.size() == 8 && l[4] == "Read only          yes" && l[5] == "Copy into RAM      no" && l[6] == "Size               5000 B", "FORM sramdisk: a file image ('%s')", l.size() > 6 ? l[6].c_str() : ""); }
+      form(3, form::ACT_NEXT, PG, "sramdisk", "in_ram"); { auto r = out(63); CHECK(r.size() && r[0] == 1 && str(r, 2) == "Only for @menu and @explorer", "FORM sramdisk: no RAM copy of a file"); }
+      // the other devices' pages are as they were
+      { auto l = rows("dev=pico_mgr"); CHECK(l.size() == 4 && l[3] == "All its settings...", "FORM dev=pico_mgr: three rows (%zu)", l.size()); }
+      rdpage::rd_sim_ram_free = 0;
+      writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
       cmd(uc::cmdCLOSE);
     }
 

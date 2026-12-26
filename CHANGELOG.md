@@ -60,6 +60,25 @@ All notable changes to the MZPico firmware.
   Z80 setup program did not change. Host tests: the page through
   `unicard.cpp` (sim.cpp 12k) and against the real `fdc.cpp`/`qd.cpp`
   (`tests/unicard_sim/drives_real.cpp`).
+- **Settings: the SRAM card's rows** (issue #43). Devices -> SRAM card
+  (boot) now has **Boots at start** (`allow_boot`), **Read only**
+  (`read_only`), **Copy into RAM** (`in_ram`) and **Size** between "Base
+  port" and "All its settings...". The rows show what the firmware does
+  with the keys: "Boots at start" cannot be switched off while the image
+  is `@menu` or `@explorer` ("Without it: no menu, no EB") - the ROM asks
+  the card before every use, the monitor's `EB` included, so nothing would
+  start the menu or Settings again and the way back would be `mzpico.ini`
+  on a PC; an ini that has `allow_boot=false` shows it and `CR`/`DEL`
+  switch it back on; Options still writes the key; "Copy into RAM" shows its cost ("RAM: needs
+  12K, has 149K") and runs the RAM disks page's fit check - a sure "no" is
+  refused with the numbers, a close one saved with "Saved, but it may not
+  fit"; "Read only" is locked until the copy is on (served from flash the
+  card is read only anyway), both are locked for an image file; "Size"
+  shows the image's length and takes no value, because `size` is not used
+  while the card has an image. `DEL` puts a row's default back and takes
+  out a key that has no effect. No change on the Z80
+  (`src/setup_page_sram.cpp`). New host test `tests/sram_probe`: the ROM's
+  SRAM probe, load and save against the real `sramdisk.cpp`.
 - **Settings: RAM disks page** (issue #30, `RAMdisks` in the page list,
   before Clock). The MZPico RAM disk (`[pico_rd]`) and the paged RAM disk
   (`[ramdisk]`, Deluxe; "(Deluxe)" and locked on Frugal) in plain words:

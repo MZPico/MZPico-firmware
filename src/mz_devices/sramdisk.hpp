@@ -27,6 +27,10 @@ public:
     RAM_FUNC static int writePort(MZDevice* self, uint8_t port, uint8_t dt, uint8_t high_addr);
     RAM_FUNC static int resetPort(MZDevice* self, uint8_t port, uint8_t* dt, uint8_t high_addr);
 
+    // Heap the RAM copy of the image holds (in_ram): free again for the next
+    // boot's configuration (the Settings fit check, setup_page_sram.hpp)
+    uint32_t heapHeld() const { return held; }
+
     void softReset() override { // mounted boot image persists
         firstByte = -1;
         if (bs) bs->seek(0);
@@ -38,6 +42,7 @@ private:
     bool allowBoot;
     bool readOnly;
     uint16_t size;
+    uint32_t held = 0;
     int loadMzf(const uint8_t* src, size_t src_size, bool in_ram);
     std::unique_ptr<ByteSource> bs;
 };

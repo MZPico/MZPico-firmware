@@ -174,6 +174,8 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/setup_page_ramdisks_env.cpp
     ${SRC_ROOT}/setup_page_menu.cpp
     ${SRC_ROOT}/ini_move.cpp
+    ${SRC_ROOT}/setup_page_sram.cpp
+    ${SRC_ROOT}/setup_page_sram_env.cpp
     ${SRC_ROOT}/dev_ports.cpp
     ${SRC_ROOT}/dev_ports_check.cpp
     ${SRC_ROOT}/mz_devices/setup_drives_live.cpp
@@ -258,6 +260,7 @@ set_source_files_properties(
     ${SRC_ROOT}/setup_page_ramdisks.cpp
     ${SRC_ROOT}/setup_page_menu.cpp
     ${SRC_ROOT}/ini_move.cpp
+    ${SRC_ROOT}/setup_page_sram.cpp
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 

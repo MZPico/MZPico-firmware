@@ -26,11 +26,13 @@ bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* sec, co
 // find_page/find_key for its own
 bool plan_new(const form::Ctx& c, uint8_t act, const char* sec, form::Plan& p);
 
-// What the page's "Fits?" says about the RAM of its disks that are switched
-// on, for the ini check (INICHECK, ini_check_run.cpp): one verdict, one
-// source. held: heap the caller took that the page would not see taken.
-// Returns how many (0-2; 0 too when the free heap is not known).
-int ram_verdicts(const char* ini, uint32_t held, IniDiskRam out[2]);
+// What the pages say about RAM - "Fits?" of the disks that are switched on,
+// "Copy into RAM" of the SRAM card - for the ini check (INICHECK,
+// ini_check_run.cpp): one heap figure, one verdict, one source. Each is
+// judged beside all the others. held: heap the caller took that the pages
+// would not see taken. out has INI_RAM_JUDGED records (ini_check.hpp);
+// returns how many (0-3; 0 too when the free heap is not known).
+int ram_verdicts(const char* ini, uint32_t held, IniDiskRam* out);
 
 // ---- what the page asks the card ----
 
@@ -55,6 +57,17 @@ constexpr uint32_t RAM_MARGIN = 8 * 1024;
 Fit ram_fit(uint32_t need, uint32_t has);
 // The heap a RAM disk takes at boot. backing: 0 RAM, 1 file, 2 cow
 uint32_t ram_need(uint8_t backing, uint32_t size, uint32_t pool_kb);
+
+// ---- for the pages of other devices that take RAM (setup_page_sram.cpp) ----
+
+// The heap the next boot has for the SRAM card's copy beside the RAM disks
+// that are on: rd_ram_free(), plus the copy the card holds now, minus what
+// they take. false = not known.
+bool ram_beside_disks(const char* ini, uint32_t& has);
+// The page's sentences about RAM, o[29]: "RAM: needs 8K, has 143K" (known:
+// has is) and the refusal "Needs 8K of RAM, has 2K"
+void ram_text(uint32_t need, uint32_t has, bool known, char* o);
+void ram_refusal(uint32_t need, uint32_t has, char* o);
 
 }  // namespace rdpage
 

@@ -10,6 +10,7 @@
 #include "setup_page_drives.hpp"
 #include "setup_page_ramdisks.hpp"
 #include "setup_page_menu.hpp"
+#include "setup_page_sram.hpp"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1000,6 +1001,7 @@ bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     if (rd) return rdpage::build(c, page, h, sink, user);
     if (drv) return drives::build(c, page, h, sink, user);
     if (menu) return menu_page::build(c, page, h, sink, user);
+    if (srpage::is_page(page)) return srpage::build(c, page, h, sink, user, build_here);   // the SRAM card's own rows
     return build_here(c, page, h, sink, user);
 }
 
@@ -1012,6 +1014,7 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
         if (!p.code) { p.find_page = page; p.find_key = "enabled"; }
         return true;
     }
+    if (srpage::is_page(page) && srpage::is_key(key)) return srpage::plan(c, page, act, key, value, p);
     if (drives::is_page(page)) return drives::plan(c, page, act, key, value, p);
     if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
     return plan_here(c, page, act, sec, key, value, p);

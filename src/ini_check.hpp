@@ -4,8 +4,8 @@
 // the Z80 can show - without creating a device or touching a running one.
 //
 // ini_check.cpp is pure C++ (no Pico SDK, no FatFS, no iniparser: the real
-// iniparser_load keeps ~6 KB of line buffers on the stack, far beyond the
-// ~2 KB of core 1 inside a bus handler). It follows device.cpp's
+// iniparser_load keeps ~6 KB of line buffers on the stack, core 1 has 4 KB:
+// docs/design/core-stacks.md). It follows device.cpp's
 // device_main1 and the devices' readConfig step by step; the rules they
 // share (dev_ports.hpp: the port table, dev_parse_ports; ini_parse_size
 // here) are called by boot too.
@@ -56,14 +56,18 @@ constexpr uint32_t INI_CHECK_MAX_FILE = 16384;   // as rewrite_ini / INI (unicar
 
 enum { INI_STAT_NO_VOLUME = -2, INI_STAT_NO_DIR = -1, INI_STAT_MISSING = 0, INI_STAT_FILE = 1, INI_STAT_DIR = 2 };
 
-// The RAM disks page's verdict on a disk that is switched on ("Fits?"),
-// from the heap measured on the running card
+// The Settings pages' verdict on something that takes a big piece of RAM -
+// a RAM disk that is switched on ("Fits?"), the SRAM card's copy ("Copy
+// into RAM") - from the heap measured on the running card
 // (rdpage::ram_verdicts, setup_page_ramdisks.cpp)
+constexpr int INI_RAM_JUDGED = 3;       // [pico_rd], [ramdisk], [sramdisk]
+enum : uint8_t { INI_RAM_ALONE = 0, INI_RAM_WITH_DISK = 1, INI_RAM_WITH_COPY = 2 };
 struct IniDiskRam {
     char sec[32];
     uint8_t fit;                        // rdpage::Fit: 0 yes, 1 maybe, 2 no
-    bool alone;                         // it would fit without the other RAM disk
-    uint32_t need, has;                 // bytes; has: with the other disk's need taken off
+    uint8_t with;                       // "no" only beside: a RAM disk / the SRAM card's copy (ALONE: not at all)
+    uint32_t need, has;                 // bytes; has: with the others' needs taken off
+    uint32_t all;                       // the heap for all of them
 };
 
 // What the checker needs to know about the build and the card
@@ -75,9 +79,9 @@ struct IniCheckEnv {
     uint32_t heap_fixed = 0;            // taken before the first device (snoop rings)
     uint16_t obj_size[INIDEV_COUNT] = {};   // sizeof the device classes
     uint16_t file_source_size = 0;      // sizeof(FileSource), without its cache
-    // The disks the RAM disks page judges, with its verdicts: they go
-    // before the model, so that the page and the check say the same
-    IniDiskRam disk[2] = {};
+    // What the RAM disks and SRAM card pages judge, with their verdicts: they
+    // go before the model, so that the pages and the check say the same
+    IniDiskRam disk[INI_RAM_JUDGED] = {};
     uint8_t ndisk = 0;
     uint32_t menu_size = 0, explorer_size = 0;   // sramdisk in_ram=true copies
     // INI_STAT_* for an sd:/ or flash:/ path; *size for a file
