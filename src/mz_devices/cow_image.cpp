@@ -191,6 +191,16 @@ static bool create_blank(const char* path, uint32_t size, const CowTrailer& t, c
     return true;
 }
 
+// f_stat in a function of its own, never inlined: the FILINFO (~280 bytes
+// with LFN) stays out of open()'s frame, which lies under the image
+// creation and the table build. *size is 0 when the file does not exist.
+static bool __attribute__((noinline)) stat_size(const char* path, uint32_t* size) {
+    FILINFO fno;
+    const bool exists = f_stat(path, &fno) == FR_OK;
+    *size = exists ? (uint32_t)fno.fsize : 0;
+    return exists;
+}
+
 int CowImage::open(const CowImageCfg& cfg, CowStore& store, char* err, size_t err_len,
                    uint64_t (*now_us)(void*), void* now_ctx) {
     close();
@@ -208,9 +218,8 @@ int CowImage::open(const CowImageCfg& cfg, CowStore& store, char* err, size_t er
     zero_entry_ = (uint16_t)(zoff >> COW_SECT_SHIFT);
     base_ = (uint32_t)(boff >> COW_SECT_SHIFT);
 
-    FILINFO fno;
-    const bool exists = f_stat(cfg.path, &fno) == FR_OK;
-    const uint32_t fsize0 = exists ? (uint32_t)fno.fsize : 0;
+    uint32_t fsize0 = 0;
+    const bool exists = stat_size(cfg.path, &fsize0);
     uint32_t size = cfg.size ? cfg.size : (exists ? (fsize0 & 0xffff0000u) : cfg.default_size);
     if (!size) { snprintf(err, err_len, "image shorter than one 64 KB page"); return -1; }
     nsect_ = size >> COW_SECT_SHIFT;

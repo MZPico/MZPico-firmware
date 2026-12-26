@@ -22,8 +22,12 @@ Every device setting is on the Settings program's **Options** page:
 3. Pick the setting, press `CR`, change it, `CR` again.
 4. `ESC` back to the page list, go to **Config**, choose **Restart the card**.
 
-To switch a device off, set its `enabled` to off; to add one, choose
-**Add a section…**. Details: [Settings → Options](settings.md#options).
+To switch a device on or off, or to move it to other I/O ports, use the
+**Devices** page instead: it lists every device with its state and port and
+refuses a port another device already uses
+([Settings → Devices](settings.md#devices)). A second device of a type is
+added with Options → **Add a section…**
+([Settings → Options](settings.md#options)).
 (Or edit `mzpico.ini` on a PC — all keys are in [Configuration](configuration.md).)
 
 Images can live on `sd:/` or `flash:/`. For disks you write to often, prefer
@@ -40,9 +44,10 @@ reset.
 
 ### Keep a disk in a drive
 
-In **Settings → Options → fdc**, set `image_disk1` … `image_disk4` to the
-image's path (for example `sd:/cpm.dsk`), then restart the card. `F` in the
-boot menu boots drive 1.
+In **[Settings → Drives](settings.md#drives)**, open a drive and pick the
+image: it is in the drive at once and stays there (the page writes
+`image_disk1` … `image_disk4` of `[fdc]`). `F` in the boot menu boots
+drive 1.
 
 - Only *extended* DSK images are supported — the common format of MZ-800
   disk images. The older standard DSK variant is not.
@@ -84,7 +89,8 @@ for CP/M. Format a directory disk only with its own system.
 The Quick Disk takes an `.MZQ` image or a **directory of `.mzf` files**.
 Mount an `.MZQ` now with the explorer (select it: `CR` boots it, `F3` →
 `Q` mounts it), or keep an image or directory in the drive with
-**Settings → Options → qd → image**.
+**[Settings → Drives](settings.md#drives) → Quick Disk** (at once, and it
+stays).
 
 - With a directory, its `.mzf` files are the disk's content, in the order
   of the directory; booting from the Quick Disk loads the first one. Saving from the
@@ -109,18 +115,46 @@ which the machine then boots directly — but the menu, explorer and Settings
 start from `@menu`, so keep it unless you really want something else.
 Settings does not let you remove or switch off this device.
 
+**[Settings → Devices](settings.md#the-sram-cards-own-rows)** → SRAM card
+has its other options:
+
+- **Boots at start** (`allow_boot`). Off, the card does not answer the
+  ROM's SRAM card probe any more. The ROM asks before every use — at
+  power-on, at reset and for the monitor's `EB` and `ES` commands — so
+  nothing starts the menu then, and Settings cannot be reached to undo it:
+  remove `allow_boot=false` from `mzpico.ini` on a PC. Settings → Devices
+  therefore refuses to switch it off while the image is `@menu` or
+  `@explorer`; the Options page does not. (A program that
+  reads the card's ports without asking still gets the data.)
+- **Copy into RAM** (`in_ram`) and **Read only** (`read_only`). Normally the
+  menu is served straight from the firmware and cannot be written. With a
+  copy in RAM (12 KB for `@menu`, 22 KB for `@explorer`) and Read only
+  "no", the MZ-800 can write the card like a real SRAM card: the monitor's
+  `ES` copies a program from tape to it, and that program boots at the next
+  reset. The
+  room is the image's length. The menu returns when the card itself
+  restarts (power-on). `read_only` counts only together with `in_ram`; an
+  image file (`image=sd:/program.mzf`) is always read only and never
+  copied.
+- `size` is not used while the card has an image — the card is as long as
+  the image.
+
 ## PicoRD RAM disk
 
 MZPico's own RAM disk. It works on **every board**, and the bundled BASIC
 (`@basic`, with Quick Disk and PicoRD support) has a driver for it, so it is
 ready to use from BASIC. The PicoRD build of Prince of Persia uses it.
 
-- By default it is backed by the file `flash:/pico_rd.img`: it keeps its
-  content when switched off and costs almost no RAM.
-- With an empty `image`, it lives in the Pico's RAM and is empty after
-  power-up.
-- `mode` = `cow` gives a large, fast disk from an image in the internal
-  flash — see [COW RAM disk](ramdisk-cow.md).
+Set it up in **[Settings → RAM disks](settings.md#ram-disks)**: size, where
+the content is kept, write protect — the page also says whether the choice
+fits the card's memory.
+
+- By default it is kept in the file `flash:/pico_rd.img` (**Storage: a
+  file**): it keeps its content when switched off and costs almost no RAM.
+- **Storage: RAM** (an empty `image`): it lives in the Pico's RAM and is
+  empty after power-up.
+- **Storage: image+RAM** (`mode` = `cow`) gives a large, fast disk from an
+  image in the internal flash — see [COW RAM disk](ramdisk-cow.md).
 
 Programmers: its port interface is described in
 [design/picord-ports.md](design/picord-ports.md).
@@ -128,13 +162,15 @@ Programmers: its port interface is described in
 ## Paged RAM disk
 
 *(Deluxe board)* An MZ-1R18-style RAM disk with 64 KB pages, as MZ-1R18
-software expects. Add it with **Settings → Options → Add a section… →
-ramdisk**.
+software expects. Switch it on in **[Settings → RAM disks](settings.md#ram-disks)**
+(`CR` on *Paged RAM disk*).
 
-- Set `size` to `131072` or more for software that switches pages — with
-  one page (the default 65536) every page select lands on page 0.
-- Backed by RAM (lost at power-off), or by a file through `image`.
-- `mode` = `cow` gives a large, fast disk from a flash image — see
+- Set **Size** to 128K or more (`size` = `131072`) for software that
+  switches pages — with one page (the default 64K) every page select lands
+  on page 0. The page says whether the size fits in RAM; in a file or as
+  image+RAM it costs little RAM.
+- **Storage**: RAM (lost at power-off), or a file (`image`).
+- **Storage: image+RAM** (`mode` = `cow`) gives a large, fast disk from a flash image — see
   [COW RAM disk](ramdisk-cow.md). The MZ-1R18 build of Prince of Persia
   runs this way (its PicoRD build uses the PicoRD disk, on any board).
 - The card has one COW disk: if both `ramdisk` and `pico_rd` use

@@ -174,6 +174,8 @@ const char* FDCDirSource::fullPath(const std::string& filename) {
 FDCDirSource::Fs FDCDirSource::detectFs(const std::string& path) {
     std::string d(path);
     while (!d.empty() && d.back() == '/') d.pop_back();
+    // Locals: this runs once per mount, before the source exists, on a
+    // shallow path (not under the model build or a commit)
     DIR dir{};
     FILINFO fno{};
     bool mzf = false;
@@ -202,8 +204,8 @@ void FDCDirSource::buildBasic() {
     std::uint16_t next_block = kBasFarea;
     std::uint8_t  slot = 1;
 
-    DIR dir{};
-    FILINFO fno{};
+    DIR& dir = scan_.dir;
+    FILINFO& fno = scan_.fno;
     if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
         int scanned = 0;
         while (next_dir_entry(&dir, &fno, scanned)) {
@@ -211,8 +213,8 @@ void FDCDirSource::buildBasic() {
             if (!is_mzf_name(fno.fname)) continue;
             if (slot > kBasMaxFiles) { printf("fdcdir: >63 files, rest skipped\n"); break; }
 
-            // cur_ doubles as the scan handle: a local FIL (~560 B) would
-            // not fit the ~2 KB core stack next to DIR + FILINFO
+            // cur_ doubles as the scan handle: no local FIL (~560 B) on
+            // the core stack
             FIL* f = nullptr;
             std::uint8_t hdr[24];
             UINT br = 0;
@@ -302,8 +304,8 @@ void FDCDirSource::buildCpm() {
     std::uint8_t  ent = 0;          // next free directory slot
     cpm_file_count_ = 0;
 
-    DIR dir{};
-    FILINFO fno{};
+    DIR& dir = scan_.dir;
+    FILINFO& fno = scan_.fno;
     if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
         int scanned = 0;
         while (next_dir_entry(&dir, &fno, scanned)) {
@@ -1029,12 +1031,21 @@ void FDCDirSource::commit() {
 // A FAT container name that does not collide (case-insensitively) with any
 // existing directory entry: "base.ext", then "base~k.ext"
 std::string FDCDirSource::uniqueFatName(const std::string& base, const std::string& ext) {
-    std::string cand = base + ext;
+    // Built by appending, with the scan scratch a member: this runs at the
+    // bottom of the commit path (was a 736-byte frame)
+    std::string cand;
+    cand.reserve(base.size() + ext.size() + 4);
+    DIR& dir = scan_.dir;
+    FILINFO& fno = scan_.fno;
     for (int round = 0; round < 100; ++round) {
-        if (round > 0) cand = base + "~" + std::to_string(round) + ext;
+        cand = base;
+        if (round > 0) {
+            cand += '~';
+            if (round >= 10) cand += static_cast<char>('0' + round / 10);
+            cand += static_cast<char>('0' + round % 10);
+        }
+        cand += ext;
         bool taken = false;
-        DIR dir{};
-        FILINFO fno{};
         if (f_opendir(&dir, dir_.c_str()) == FR_OK) {
             int scanned = 0;
         while (next_dir_entry(&dir, &fno, scanned)) {
@@ -1293,7 +1304,7 @@ inline int cpm_id_blocks(const std::uint8_t* img, const CpmId& id,
 void FDCDirSource::commitCpm() {
     // Identities touched by this directory rewrite (from both images); a
     // format wipe touches every entry, so size for the full directory -
-    // and keep it off the ~2 KB core stack
+    // and keep it off the 4 KB core stack
     constexpr int kMaxAffected = 2 * kCpmMaxEnts;
     CpmId* affected = new (std::nothrow) CpmId[kMaxAffected];
     if (!affected) {
@@ -1349,8 +1360,15 @@ void FDCDirSource::commitCpm() {
             ext.push_back(c);
         }
         if (base.empty()) base = "NONAME";
-        if (id.user != 0) base = "u" + std::to_string(id.user) + "_" + base;
-        return uniqueFatName(base, ext.empty() ? std::string() : "." + ext);
+        if (id.user != 0) { // "u<user>_" prefix; user is 1..15 here
+            std::string pre(1, 'u');
+            if (id.user >= 10) pre += '1';
+            pre += static_cast<char>('0' + id.user % 10);
+            pre += '_';
+            base.insert(0, pre);
+        }
+        if (!ext.empty()) ext.insert(0, 1, '.');
+        return uniqueFatName(base, ext);
     };
 
     // Renames first: identity fully gone + fully new identity with the same

@@ -32,6 +32,46 @@ wifi_password=YourPassword
 The icon in the explorer's top right corner blinks while connecting and
 stays on when connected.
 
+### The password in `mzpico.ini`
+
+A password entered on the MZ-800 (Settings → WiFi, or the `wifi_password`
+row of Options) is not written in plain text. The card stores it as
+
+```ini
+wifi_password_enc=v1:Y_AMqLcJa_cqpp7QWFXadOL_wv77kes...
+```
+
+scrambled with a key made from this Pico's unique ID. A plain
+`wifi_password=` line that you typed on a PC keeps working, and is replaced
+by the scrambled one the next time you open Settings (or save a network on
+the WiFi page). If both lines are present, the plain one is used — you just
+edited the file. Settings shows the password as `********` and never sends
+the stored one to the MZ-800.
+
+What this is for, and what it is not:
+
+- **It protects the file.** An `mzpico.ini`, an SD card or a screenshot of
+  Settings that you share, post in a forum or attach to a bug report no
+  longer contains your WiFi password in readable form.
+- **It does not protect against someone who holds the card.** The firmware
+  is open source and the Pico's ID can be read from the Pico, so whoever has
+  both the card and its ini can decode the password. The ID is also shown on
+  the Settings **Card** page ("Pico ID"): an ini *together with* that ID (for
+  example a Card-page screenshot of the same card) is enough. Share one or
+  the other, not both — or remove the `wifi_password_enc` line first.
+- **It belongs to one card.** An SD card moved to another MZPico, or an ini
+  copied from one, carries a password the other card cannot read. That card
+  does not connect; its WiFi page says "Stored password unreadable" — press
+  `CR`, pick the network and enter the password once more.
+- **Older firmware ignores it.** After a downgrade to v0.7.0 or older the
+  card does not connect until the password is entered again (those versions
+  store it as plain `wifi_password`).
+
+For the curious: the value is the password padded to a fixed length,
+encrypted with ChaCha20 and authenticated with keyed BLAKE2s; the keys are
+BLAKE2s hashes of a firmware constant and the Pico's 64-bit ID
+(`src/wifi_secret.hpp`).
+
 ## Run software from the cloud
 
 In the [file explorer](explorer.md) press `F2` until the device is
@@ -64,7 +104,7 @@ The card answers simple HTTP requests on port **8080** of its IP address
 |---------|--------|
 | `GET /api/ping` | `{"status":"ok"}` |
 | `GET /api/status` | Uptime, the last MZ-800 reset's timing, memory use |
-| `GET /api/heap` | Memory use in detail |
+| `GET /api/heap` | Memory use in detail; `"stack"`: how deep each core's 4 KB stack has been used, and whether one overflowed |
 | `GET /api/ramdisk` | The [COW RAM disk](ramdisk-cow.md)'s state: pool, learn, counters |
 | `GET /api/ramdisk/clear` | Empty the COW pool at the next MZ-800 reset |
 | `POST /api/ramdisk/relearn` | Blank the image and learn it again, at the next reset |

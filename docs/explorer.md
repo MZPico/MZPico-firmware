@@ -90,7 +90,8 @@ starts one again.
 asks for a key (`A`–`Z`, `0`–`9`; not the built-in `F`, `Q`, `C`, `M`, `S`) and a description,
 then writes `key_<x>=<description>|<path>` into `[menu]` of the
 `mzpico.ini` the card booted from. The path may be at most 40 characters.
-The menu shows the entry at its next start.
+The menu shows the entry at its next start. To change or remove entries:
+[Settings → Menu](settings.md#menu).
 
 ## Text entry
 

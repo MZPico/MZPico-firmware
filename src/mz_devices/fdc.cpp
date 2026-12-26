@@ -175,6 +175,23 @@ int FDCDevice::isInterrupt() {
 
 // -------------------- Public helper --------------------
 
+// Is the path a directory? In a function of its own, never inlined: the
+// FILINFO (~280 bytes with LFN) must not sit in setDriveContent's frame,
+// under the whole mount (and the old folder's commit) on a 4 KB core stack
+static bool __attribute__((noinline)) path_is_dir(const char* path) {
+    FILINFO fno{};
+    return f_stat(path, &fno) == FR_OK && (fno.fattrib & AM_DIR);
+}
+
+// The Unicard's "fd0disabled" probe, asked once (TRACK register read while
+// it holds 0x5a): is there such a file? Never inlined, and by f_stat: the
+// f_open it used to be kept a FIL (~600 bytes) in the frame of fdcRead,
+// under every floppy read
+static bool __attribute__((noinline)) fd0disabled_cfg_exists() {
+    FILINFO fno{};
+    return f_stat("/unicard/fd0disabled.cfg", &fno) == FR_OK && !(fno.fattrib & AM_DIR);
+}
+
 int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
     if (drive_id >= FDC_NUM_DRIVES || !file_path) return -1;
 
@@ -192,8 +209,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
     std::string path(file_path);
     while (path.size() > 1 && path.back() == '/' && path[path.size() - 2] != ':')
         path.pop_back();
-    FILINFO fno{};
-    if (f_stat(path.c_str(), &fno) == FR_OK && (fno.fattrib & AM_DIR)) {
+    if (path_is_dir(path.c_str())) {
         // One directory, one drive: two mounts would fight over the staging
         // temp file and commit conflicting models onto the same FAT dir
         for (int j = 0; j < FDC_NUM_DRIVES; j++) {
@@ -203,6 +219,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
                 other.pop_back();
             if (other == path) {
                 printf("fdc: %s already dir-mounted on drive %d\n", path.c_str(), j + 1);
+                cur_image[drive_id].clear();   // the drive is empty now
                 return -1;
             }
         }
@@ -215,6 +232,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
             // The constructor only fails on allocation failure, so this is
             // the out-of-RAM degrade path: drive stays empty, boot continues
             printf("fdc: dir mount %s failed: out of RAM\n", path.c_str());
+            cur_image[drive_id].clear();
             return -1;
         }
         d.dirsrc = static_cast<FDCDirSource*>(d.bs.get());
@@ -226,6 +244,7 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
         // remapped page program
         if (ByteSourceFactory::from_file(file_path, 0, 512, /* wrap = */false, d.bs) != 0) {
             d.bs.reset();
+            cur_image[drive_id].clear();
             return -1;
         }
     }
@@ -233,6 +252,25 @@ int FDCDevice::setDriveContent(uint8_t drive_id, const char* file_path) {
     d.track_offset = getTrackOffset(drive_id, d.TRACK, d.SIDE);
     cur_image[drive_id] = file_path;
     return 1;
+}
+
+FDCDevice::DriveStatus FDCDevice::driveStatus(uint8_t drive_id) const {
+    DriveStatus st{false, false, false, false, 0};
+    if (drive_id >= FDC_NUM_DRIVES) return st;
+    const FDDrive& d = drive[drive_id];
+    st.mounted = d.bs != nullptr;
+    st.dir = d.dirsrc != nullptr;
+    st.read_only = d.bs && d.bs->readOnly();
+    st.protect = d.wp != 0;
+    if (d.dirsrc) st.fs = d.dirsrc->fsType() == FDCDirSource::Fs::BASIC ? 1 : 2;
+    return st;
+}
+
+void FDCDevice::setDriveConfig(uint8_t drive_id, const char* image, uint8_t fs_cfg, bool wp) {
+    if (drive_id >= FDC_NUM_DRIVES) return;
+    cfg_image[drive_id] = image ? image : "";
+    drive[drive_id].fs_cfg = fs_cfg <= 2 ? fs_cfg : 0;
+    drive[drive_id].wp = wp ? 1 : 0;
 }
 
 // -------------------- Static thunks --------------------
@@ -896,12 +934,8 @@ int FDCDevice::fdcRead(uint8_t port, uint8_t* dt, uint8_t /*high_addr*/) {
     case 1: { // TRACK
         if (regTRACK == 0x5a) {
             if (!drive[0].bs) { *dt = 0xFF; return 0; }
-            if (fd0disabled < 0) {
-                FIL tmp{};
-                if (FR_OK == f_open(&tmp, "/unicard/fd0disabled.cfg", FA_READ)) {
-                    f_close(&tmp); fd0disabled = 1;
-                } else fd0disabled = 0;
-            }
+            if (fd0disabled < 0)
+                fd0disabled = fd0disabled_cfg_exists() ? 1 : 0;
             if (fd0disabled) { *dt = 0xFF; return 0; }
         }
         *dt = static_cast<uint8_t>(~regTRACK);

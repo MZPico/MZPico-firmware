@@ -37,10 +37,13 @@
 #include "embedded_mzf.hpp"
 #include "card_info.hpp"
 #include "clock.hpp"
+#include "dev_ports.hpp"
+#include "core_stack.h"
 #ifdef USE_PICO_W
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
 #include "heap_diag.h"
+#include "wifi_secret.hpp"
 #include "pico/cyw43_arch.h"
 #endif
 
@@ -348,25 +351,16 @@ std::string stripTrailingNumbers(const std::string& s) {
     return s.substr(0, end);
 }
 
-// Comma-separated port list: "0xD8, 0xD9" or decimal. No <sstream>: it
-// drags libstdc++'s whole locale/iostream machinery (wchar_t time_get...,
-// ~100 KB) into an image that must stay below the 1 MB flash_fs boundary.
+// Comma-separated port list: "0xD8, 0xD9" or decimal. The parsing is
+// dev_parse_ports (dev_ports.cpp), shared with the Settings pages and the
+// INICHECK test-parse so the three cannot disagree. No <sstream>: it drags libstdc++'s whole
+// locale/iostream machinery (wchar_t time_get..., ~100 KB) into an image
+// that must stay below the flash_fs boundary.
 static std::vector<uint8_t> parsePortsList(const char* s) {
-    std::vector<uint8_t> out;
-    if (!s) return out;
-    while (*s) {
-        const char* end = std::strchr(s, ',');
-        if (!end) end = s + std::strlen(s);
-        while (s < end && std::isspace(static_cast<unsigned char>(*s))) ++s;
-        if (s < end) {
-            // strtoul base 0 takes 0x.. hex and plain decimal; it stops at
-            // trailing blanks and at the comma
-            unsigned long num = std::strtoul(s, nullptr, 0);
-            if (num <= 0xFF) out.push_back(static_cast<uint8_t>(num));
-        }
-        s = *end ? end + 1 : end;
-    }
-    return out;
+    uint8_t ports[32];   // a device has at most MAX_DEVICE_PORTS (16)
+    int n = dev_parse_ports(s, ports, sizeof(ports));
+    if (n > (int)sizeof(ports)) n = sizeof(ports);   // too many either way: setPortsList refuses
+    return std::vector<uint8_t>(ports, ports + n);
 }
 
 // Helper to create consecutive port list from base_port and count
@@ -384,7 +378,32 @@ void halt(void) {
 }
 
 
-void device_main1(void) {
+// iniparser_load's frames come to ~8.2 KB (five 1 KB line buffers in
+// iniparser_load_file, a FIL, sscanf): twice the 4 KB core stack. It runs
+// on a stack borrowed from the still unused top of the heap (core_stack.h)
+static void *ini_load(void *path) {
+    return iniparser_load(static_cast<const char *>(path));
+}
+static dictionary *ini_load_big_stack(const char *path) {
+    const uint32_t denied = core_stack_borrow_denied();
+    dictionary *ini = static_cast<dictionary *>(
+        core_stack_call_borrowed(ini_load, const_cast<char *>(path)));
+    // An ini larger than the heap: iniparser returns what it read so far
+    // as if it were all of it. Sections would be missing without a trace
+    // and no device would fit beside it - it counts as unreadable instead
+    // (the other ini is tried)
+    if (ini && core_stack_borrow_denied() != denied) {
+        iniparser_freedict(ini);
+        ini = nullptr;
+    }
+    return ini;
+}
+
+// Everything before the bus is served. A function of its own, never
+// inlined: its frame (strings, port vectors) is gone again when
+// device_main1 enters listen_loop, instead of lying under every bus
+// handler for good (it was 616 bytes of the core-1 stack).
+static void __attribute__((noinline)) boot_devices(void) {
     // Ensure this core can be safely locked out during flash operations
     multicore_lockout_victim_init();
     boot_after_restart = card_restart_marker_take();
@@ -392,13 +411,13 @@ void device_main1(void) {
     // Clean up temporary cloud files: purge flash:/tmp directory on startup
 
     dictionary *ini = nullptr;
-    FILINFO fno;
-    if (f_stat("sd:/mzpico.ini", &fno) == FR_OK) {
-        ini = iniparser_load("sd:/mzpico.ini");
+    // No FILINFO (~280 bytes with LFN): only the existence is asked
+    if (f_stat("sd:/mzpico.ini", nullptr) == FR_OK) {
+        ini = ini_load_big_stack("sd:/mzpico.ini");
         if (ini) picoConfigPath = "sd:/mzpico.ini";
     }
     if (!ini) {
-        ini = iniparser_load("flash:/mzpico.ini");
+        ini = ini_load_big_stack("flash:/mzpico.ini");
         if (ini) picoConfigPath = "flash:/mzpico.ini";
     }
     if (!ini) {
@@ -534,6 +553,9 @@ void device_main1(void) {
     // Read WiFi credentials from cloud section
     const char *ssid = iniparser_getstring(ini, "cloud:wifi_ssid", "");
     const char *pass = iniparser_getstring(ini, "cloud:wifi_password", "");
+    // A scrambled password is only remembered here (a copy): core 0 decodes
+    // it before its first join (wifi_secret.hpp). The plain key wins.
+    wifi_secret::boot(pass, iniparser_getstring(ini, "cloud:wifi_password_enc", ""));
     if (ssid && ssid[0]) {            // no password = an open network
         if (!pass) pass = "";
         CloudWifiConfig wifi_cfg{ssid, pass, static_cast<uint32_t>(pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN), 5};
@@ -545,7 +567,14 @@ void device_main1(void) {
     #endif
 
     iniparser_freedict(ini);
+}
 
+void device_main1(void) {
+    boot_devices();
+    // Boot's stack depth is noted and the stack painted afresh, so the
+    // high-water mark reported from here on is the bus handlers' own
+    // (core_stack.h; tens of microseconds, in /api/heap "boot_done_us")
+    core_stack_boot_done();
     listen_loop();
 }
 
@@ -563,6 +592,11 @@ void device_main() {
     #ifdef BOARD_DELUXE
     mem_snoop_alloc();  // first heap block: its alignment slack stays reusable
     #endif
+    // Both core stacks get a pattern for the high-water mark and the
+    // overflow canary (core_stack.h). ~8 KB of word stores, tens of
+    // microseconds (its own time is in /api/heap "paint_us"), before core 1
+    // exists.
+    core_stack_paint();
     multicore_launch_core1(device_main1);
 
     #ifdef BOARD_DELUXE

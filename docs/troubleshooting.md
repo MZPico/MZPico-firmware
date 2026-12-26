@@ -14,7 +14,9 @@
   card on USB (MZ-800 off) or take out the SD card, and fix or remove
   `mzpico.ini` on a PC — without one on the SD card, the one on the internal
   flash is used. A backup made by Settings is `mzpico.bak` next to it:
-  rename it to `mzpico.ini`.
+  rename it to `mzpico.ini`. After an edit on a PC, **Settings → Config →
+  Check the config** finds such mistakes before the card restarts — as long
+  as the card still runs with the old configuration.
 - **No `mzpico.ini` at all?** Without one on the SD card *and* on the
   internal flash, the card stops at boot. A blank flash is formatted (with
   a default file) the first time the card is used over USB, but flash that
@@ -82,6 +84,17 @@ Press RESET once: the card has restarted by then and the menu appears.
   networks are not supported.
 - A network whose name contains unusual control characters is not listed:
   choose **Other network…** and type it.
+- **"Stored password unreadable"** on the WiFi page (State: password
+  needed): the saved password was scrambled by another MZPico — the SD card
+  was moved from another card, or the `mzpico.ini` was copied from one. Each
+  card can only read what it wrote itself. Press `CR`, pick the network and
+  enter the password again. (The same message appears if the
+  `wifi_password_enc` line was damaged by hand-editing.)
+- **After a downgrade** to firmware v0.7.0 or older the card no longer
+  connects: those versions do not know `wifi_password_enc`. Enter the
+  password again on Settings → WiFi (or put `wifi_password=` into the ini).
+- Hand-edited ini: a non-empty `wifi_password=` line always wins over
+  `wifi_password_enc=`. To switch to an open network delete both lines.
 
 ## The time is wrong
 

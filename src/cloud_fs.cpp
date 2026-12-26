@@ -53,6 +53,7 @@ int cloud_wifi_scan_results(const CloudScanResult **out) { *out = nullptr; retur
 #include "file.hpp"
 #include "i2s_audio.hpp"
 #include "heap_diag.h"
+#include "wifi_secret.hpp"
 
 
 // ---- Default credentials (override via cloud_wifi_set_config before cloud_init) ----
@@ -175,6 +176,13 @@ static void wifi_start_connection_attempt(void) {
     if ((int32_t)(to_ms_since_boot(get_absolute_time()) - wifi_state.next_attempt_ms) < 0) {
         return;
     }
+
+    // A scrambled password of the ini is decoded here, once (core 0, long
+    // after core 1 read the ini). One this card cannot read is no password:
+    // no join with garbage - give up as after the last retry, and
+    // WIFISTATUS says why (wifi_secret.hpp)
+    if (wifi_secret::boot_resolve(g_wifi_pass, sizeof(g_wifi_pass))) g_cfg.auth = DEFAULT_AUTH;
+    if (wifi_secret::unreadable()) wifi_state.attempt = g_cfg.maxRetries;
 
     if (wifi_state.attempt >= g_cfg.maxRetries) {
         cyw43_arch_deinit();
@@ -501,7 +509,7 @@ int cloud_init(void) {
 
 // Context for accumulating HTTP response. Heap, for the listing's
 // duration only (16 KB idle in .bss was the biggest single static): it
-// must not live on a 2KB core stack, and it is freed only once
+// must not live on a 4 KB core stack, and it is freed only once
 // http_request_and_wait() has returned, i.e. with g_http_cb_armed false.
 // An abandoned request's late callbacks still receive the stale pointer as
 // their arg, but cloud_receive_fn tests g_http_cb_armed before touching

@@ -14,6 +14,10 @@
 #include "cloud_fs.hpp"
 #include "card_info.hpp"
 #include "ini_catalog.hpp"
+#include "setup_page_drives.hpp"
+#include "ini_check.hpp"
+#include "ini_move.hpp"
+#include "wifi_secret.hpp"
 #include <ctype.h>
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
@@ -188,6 +192,8 @@ void UnicardDevice::streamStop() {
     stream_ = Stream::NONE;
     rec_pos_ = rec_count_ = 0;
     if (!ini_rows_.empty()) std::vector<IniRow>().swap(ini_rows_);   // give the heap back
+    if (!form_recs_.empty()) std::vector<uint8_t>().swap(form_recs_);
+    if (chk_) { free(chk_); chk_ = nullptr; chk_n_ = chk_i_ = 0; }
 }
 
 bool UnicardDevice::fileEof() const {
@@ -316,6 +322,7 @@ void UnicardDevice::onParamsComplete() {
         break;
     }
     case uc::cmdX_INI:       cmdIni(); break;
+    case uc::cmdX_FORM:      cmdForm(); break;
     case uc::cmdX_INIDEFAULT:
         if (file_open_) { setError(uc::errBUSY); break; }
         ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_), fil_)));
@@ -410,11 +417,17 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         // state, then the IPv4 address (4 bytes, zero when not connected);
         // clients that read only the state byte are unaffected
         // then the configured SSID, NUL-terminated (for the WiFi dialog)
-        uint8_t s[5 + CLOUD_SSID_MAX + 1];
+        // then a flags byte: bit 0 = the stored password cannot be read by
+        // this card (wifi_secret.hpp), the WiFi page asks for it again
+        uint8_t s[5 + CLOUD_SSID_MAX + 1 + 1];
         s[0] = static_cast<uint8_t>(cloud_wifi_state());
         cloud_wifi_ip(s + 1);
         cloud_wifi_ssid(reinterpret_cast<char*>(s + 5), CLOUD_SSID_MAX + 1);
-        setOutput(s, static_cast<uint16_t>(5 + strlen(reinterpret_cast<char*>(s + 5)) + 1), false);
+        uint16_t sn = static_cast<uint16_t>(5 + strlen(reinterpret_cast<char*>(s + 5)) + 1);
+#ifdef MZPICO_WIFI_SECRET
+        s[sn++] = wifi_secret::unreadable() ? 1 : 0;
+#endif
+        setOutput(s, sn, false);
         break;
     }
     case uc::cmdX_CLOUDMAX: {
@@ -453,6 +466,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         break;
     case uc::cmdX_INIDEFAULT: beginParams("S"); break;
     case uc::cmdX_INI:        beginParams("BS"); break;
+    case uc::cmdX_INICHECK:   cmdIniCheck(); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
         uint8_t o[CARD_INFO_SIZE];
         card_info(o);
@@ -478,6 +492,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     case uc::cmdX_SETCONFIG:  beginParams("SSS"); break;
     case uc::cmdX_WIFISET:    beginParams("SS"); break;
     case uc::cmdX_AUDIOSET:   beginParams("SBB"); break;
+    case uc::cmdX_FORM:       beginParams("BBSSSS"); break;
     case uc::cmdX_COPY:       beginParams("SS"); break;
     default:
         if (UnicardNet::isCmd(cmd)) {
@@ -757,7 +772,18 @@ void UnicardDevice::streamNext() {
         memset(rec_, 0, 80);
         strncpy(reinterpret_cast<char*>(rec_), kv.first.c_str(), 15);
         strncpy(reinterpret_cast<char*>(rec_) + 16, kv.second.c_str(), 63);
+        // the stored password stays on the card (every board)
+        if (wifi_secret::is_key(it->first.c_str(), kv.first.c_str())) { memset(rec_ + 16, 0, 64); if (!kv.second.empty()) strcpy(reinterpret_cast<char*>(rec_) + 16, wifi_secret::MASK); }
         rec_count_ = 80;
+        setOk();
+        return;
+    }
+    case Stream::FORM: {
+        const size_t at = static_cast<size_t>(form_i_) * form_rec_size_;
+        if (at >= form_recs_.size()) { streamStop(); setOk(); return; }
+        memcpy(rec_, form_recs_.data() + at, form_rec_size_);
+        form_i_++;
+        rec_count_ = form_rec_size_;
         setOk();
         return;
     }
@@ -799,6 +825,15 @@ void UnicardDevice::streamNext() {
         setOk();
         return;
     }
+    case Stream::INI_CHECK: {
+        // one IniCheckRecord (96 bytes) per problem, errors first
+        if (!chk_ || chk_i_ >= chk_n_) { streamStop(); setOk(); return; }
+        static_assert(sizeof(IniCheckRecord) <= REC_BUFFER_SIZE, "rec_ holds one record");
+        memcpy(rec_, &chk_[chk_i_++], sizeof(IniCheckRecord));
+        rec_count_ = sizeof(IniCheckRecord);
+        setOk();
+        return;
+    }
     case Stream::WIFI_SCAN: {
         // ssid[33] NUL-padded, rssi (int8 dBm), auth bits (0 = open), channel
         const CloudScanResult* r;
@@ -825,7 +860,7 @@ void UnicardDevice::streamNext() {
 // section; a missing section is appended. Everything else is copied
 // verbatim (comments, order, other sections). Written to path.tmp and
 // swapped in, so a torn write cannot lose the file. Heap buffers only
-// (core-1 stack is ~2 KB); files above 16 KB are refused.
+// (docs/design/core-stacks.md); files above 16 KB are refused.
 // t starts a definition of exactly `key`: the name, optional blanks, '='
 // ("wifi_ssid backup=x" is another key to iniparser)
 static bool key_line(const char* t, const char* key, size_t keylen) {
@@ -836,7 +871,7 @@ static bool key_line(const char* t, const char* key, size_t keylen) {
 }
 
 static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char* key, const char* val) {
-    static FILINFO fno;   // ~280 bytes with LFN: never on the ~2 KB core-1 stack
+    static FILINFO fno;   // ~280 bytes with LFN: never on the core-1 stack
     FRESULT r = f_stat(path, &fno);
     if (r != FR_OK) return r;
     if (fno.fsize > 16384) return FR_DENIED;
@@ -975,10 +1010,26 @@ void UnicardDevice::cmdSetConfig() {
     const char* val = key + strlen(key) + 1;
     if (!*sec || !*key || strchr(sec, ']') || strchr(key, '=')) { setError(uc::errBAD_PARAM); return; }
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
+    ffDone(applyConfig(sec, key, val));
+}
+
+// One key into the loaded config and its file, with what follows from it
+FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char* val) {
+#ifdef MZPICO_WIFI_SECRET
+    // a password set as a key (Options, SETCONFIG) is stored scrambled
+    if (wifi_secret::is_key(sec, key) == 1) return storeWifiPassword(val);
+#else
+    // no WiFi on this board: removing the password (the masked Options row
+    // stands for both keys) removes the scrambled one too
+    if (wifi_secret::is_key(sec, key) == 1 && !*val) {
+        const FRESULT e = setConfigKey(sec, wifi_secret::KEY_ENC, "", "");
+        if (e != FR_OK) return e;
+    }
+#endif
     // the file gets the value as iniparser reads it back: quoted when it
     // holds ; # quotes or edge blanks (the editor sends values unquoted)
-    char* q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // core-1 stack is ~2 KB
-    if (!q) { ffDone(FR_NOT_ENOUGH_CORE); return; }
+    char* q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // not on the core-1 stack
+    if (!q) return FR_NOT_ENOUGH_CORE;
     ini_quote(q, val);
     FRESULT r = setConfigKey(sec, key, val, q);
     free(q);
@@ -986,7 +1037,7 @@ void UnicardDevice::cmdSetConfig() {
     // the zone applies at once (file dates, RTC commands, the next NTP sync)
     if (r == FR_OK && !strcasecmp(sec, "clock") && !strcasecmp(key, "timezone")) clock_set_tz(val);
 #endif
-    ffDone(r);
+    return r;
 }
 
 // One key of the loaded config: `val` into the in-memory copy GETCONFIG
@@ -1022,23 +1073,61 @@ static void ini_quote(char* out, const char* v) {
     *out = 0;
 }
 
+// A key line of the loaded ini moved without touching the rest of the file
+// (ini_move.hpp): op SWAP - the lines of keys a and b of sec trade places;
+// op RENAME - key a becomes key b where it stands, with its value (val
+// empty) or a new one. The file first, then the same change in the
+// in-memory copy GETCONFIG serves, which is in the file's order: a failed
+// write leaves both as they were.
+FRESULT UnicardDevice::moveConfig(const char* sec, uint8_t op, const char* a, const char* b, const char* val) {
+    if (picoConfigPath.empty()) return FR_NO_FILE;
+    char* q = nullptr;
+    if (*val) {
+        q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // not on the core-1 stack
+        if (!q) return FR_NOT_ENOUGH_CORE;
+        ini_quote(q, val);
+    }
+    const FRESULT r = ini_move::file(fil_, fno_, picoConfigPath.c_str(), sec, static_cast<ini_move::Op>(op), a, b, q);
+    free(q);
+    if (r != FR_OK) return r;
+    for (auto& s : picoConfig) {
+        if (s.first != sec) continue;
+        auto& kv = s.second;
+        size_t ia = kv.size(), ib = kv.size();
+        for (size_t k = 0; k < kv.size(); ++k) {
+            if (ia == kv.size() && !strcasecmp(kv[k].first.c_str(), a)) ia = k;
+            else if (ib == kv.size() && !strcasecmp(kv[k].first.c_str(), b)) ib = k;
+        }
+        if (ia == kv.size()) break;
+        if (op == ini_move::SWAP) { if (ib < kv.size()) std::swap(kv[ia], kv[ib]); }
+        else { kv[ia].first = b; if (*val) kv[ia].second = val; }
+        break;
+    }
+    return FR_OK;
+}
+
 // WIFISET ssid password (MZPico extension): connect to another network now
 // and keep it in [cloud] of the loaded ini. Empty password = open network
 // (its key is removed). The live change happens even when saving fails;
 // the result reports the save.
 void UnicardDevice::cmdWifiSet() {
-#ifdef USE_PICO_W
+#ifdef MZPICO_WIFI_SECRET
     const char* ssid = reinterpret_cast<char*>(buf_);
     const char* pass = ssid + strlen(ssid) + 1;
     const size_t sl = strlen(ssid), pl = strlen(pass);
     if (!sl || sl > CLOUD_SSID_MAX || (pl && pl < 8) || pl > CLOUD_PASS_MAX) { setError(uc::errBAD_PARAM); return; }
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
+    // these credentials replace what the ini gave; both before core 0 sees
+    // the change (an unreadable stored password stops its join attempts)
+    wifi_secret::cancel_boot();
+    wifi_secret::set_unreadable(false);
     if (!cloud_wifi_change(ssid, pass)) { setError(uc::errBUSY); return; }
-    char* q = static_cast<char*>(malloc(2 * CLOUD_PASS_MAX + 3));   // core-1 stack is ~2 KB
+    char* q = static_cast<char*>(malloc(2 * CLOUD_PASS_MAX + 3));   // not on the core-1 stack
     if (!q) { ffDone(FR_NOT_ENOUGH_CORE); return; }
     ini_quote(q, ssid);
     FRESULT r = setConfigKey("cloud", "wifi_ssid", ssid, q);
-    if (r == FR_OK) { ini_quote(q, pass); r = setConfigKey("cloud", "wifi_password", pass, q); }
+    // the password goes in scrambled, a plain line goes away (unicard_wifi.cpp)
+    if (r == FR_OK) r = storeWifiPassword(pass);
     free(q);
     ffDone(r);
 #else
@@ -1069,63 +1158,9 @@ void UnicardDevice::cmdWifiScan() {
 
 // ---- INI (0x9F): the settings editor's view of mzpico.ini ----
 
-static void trim(const char*& b, const char*& e) {
-    while (b < e && (*b == ' ' || *b == '\t')) b++;
-    while (e > b && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) e--;
-}
-
-static std::string lower(std::string v) {
-    for (auto& c : v) c = (char)tolower((unsigned char)c);
-    return v;
-}
-
-// The device type of a section: its name without trailing digits (device.cpp)
-static std::string section_type(const std::string& name) {
-    size_t n = name.size();
-    while (n && name[n - 1] >= '0' && name[n - 1] <= '9') n--;
-    return lower(name.substr(0, n));
-}
-
-// One ini line the way iniparser reads it: ";"/"#" comments, [section]
-// (blanks trimmed), key = value with a "..." or '...' value (backslash
-// escapes) or a bare one cut at ';'/'#'. Returns 1 section, 2 key, 0 other.
-static int ini_line(const char* b, const char* e, std::string& a, std::string& v) {
-    trim(b, e);
-    if (b == e || *b == ';' || *b == '#') return 0;
-    if (*b == '[') {
-        const char* c = static_cast<const char*>(memchr(b, ']', e - b));
-        if (!c) return 0;
-        const char* nb = b + 1;
-        trim(nb, c);
-        a.assign(nb, c - nb);
-        return 1;
-    }
-    const char* eq = static_cast<const char*>(memchr(b, '=', e - b));
-    if (!eq) return 0;
-    const char* kb = b; const char* ke = eq;
-    trim(kb, ke);
-    if (kb == ke) return 0;
-    a.assign(kb, ke - kb);
-    const char* vb = eq + 1; const char* ve = e;
-    trim(vb, ve);
-    v.clear();
-    if (vb < ve && (*vb == '"' || *vb == '\'')) {
-        const char q = *vb++;
-        bool esc = false;
-        for (; vb < ve; vb++) {
-            if (!esc && *vb == '\\') { esc = true; continue; }
-            if (!esc && *vb == q) break;
-            v += *vb;
-            esc = false;
-        }
-    } else {
-        const char* c = vb;
-        while (c < ve && *c != ';' && *c != '#') c++;
-        trim(vb, c);
-        v.assign(vb, c - vb);
-    }
-    return 2;
-}
+using form::ini_line;       // the ini line parser lives in setup_form.cpp
+using form::lower;
+using form::section_type;
 
 // INI mode string: mode 0 = known section types usable on this board,
 // 1 = the catalog keys of a type (string = type), 2 = the sections of the
@@ -1150,20 +1185,8 @@ void UnicardDevice::cmdIni() {
         streamNext();
         return;
     }
-    if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
-    if (picoConfigPath.empty()) { ffDone(FR_NO_FILE); return; }
-    FILINFO& fno = fno_;
-    FRESULT r = f_stat(picoConfigPath.c_str(), &fno);
-    if (r != FR_OK) { ffDone(r); return; }
-    if (fno.fsize > 16384) { ffDone(FR_DENIED); return; }   // as rewrite_ini
-    const size_t sz = static_cast<size_t>(fno.fsize);
-    char* in = static_cast<char*>(malloc(sz + 1));
-    if (!in) { ffDone(FR_NOT_ENOUGH_CORE); return; }
-    r = f_open(&fil_, picoConfigPath.c_str(), FA_READ);
-    UINT br = 0;
-    if (r == FR_OK) { r = f_read(&fil_, in, sz, &br); f_close(&fil_); }
-    if (r != FR_OK || br != sz) { free(in); ffDone(r != FR_OK ? r : FR_DISK_ERR); return; }
-    in[sz] = 0;
+    char* in = iniText();
+    if (!in) return;
     std::vector<IniRow>().swap(ini_rows_);
     const std::string want = lower(arg);
     std::string sec, a, v;
@@ -1198,6 +1221,8 @@ void UnicardDevice::cmdIni() {
                 const bool off = c0 == 'n' || c0 == 'N' || c0 == '0' || c0 == 'f' || c0 == 'F';
                 if (off) ini_rows_[sec_row].flags |= 4; else ini_rows_[sec_row].flags &= (uint8_t)~4;
             } else if (ini_mode_ == 3 && in_want) {
+                // the stored password stays on the card (every board)
+                if (wifi_secret::is_key(want.c_str(), a.c_str()) && !v.empty()) v = wifi_secret::MASK;
                 size_t i = 0;
                 for (; i < ini_rows_.size(); i++) if (lower(ini_rows_[i].a) == lower(a)) break;
                 if (i < ini_rows_.size()) ini_rows_[i].b = v;   // the last definition wins
@@ -1209,6 +1234,269 @@ void UnicardDevice::cmdIni() {
     }
     free(in);
     stream_ = Stream::INI;
+    ff_res_ = FR_OK;
+    streamNext();
+}
+
+// The loaded mzpico.ini as NUL-terminated text (malloc: the caller frees);
+// nullptr with the error status set
+char* UnicardDevice::iniText() {
+    if (file_open_) { setError(uc::errBUSY); return nullptr; }   // fil_ is reused
+    if (picoConfigPath.empty()) { ffDone(FR_NO_FILE); return nullptr; }
+    FILINFO& fno = fno_;
+    FRESULT r = f_stat(picoConfigPath.c_str(), &fno);
+    if (r != FR_OK) { ffDone(r); return nullptr; }
+    if (fno.fsize > 16384) { ffDone(FR_DENIED); return nullptr; }   // as rewrite_ini
+    const size_t sz = static_cast<size_t>(fno.fsize);
+    char* in = static_cast<char*>(malloc(sz + 1));
+    if (!in) { ffDone(FR_NOT_ENOUGH_CORE); return nullptr; }
+    r = f_open(&fil_, picoConfigPath.c_str(), FA_READ);
+    UINT br = 0;
+    if (r == FR_OK) { r = f_read(&fil_, in, sz, &br); f_close(&fil_); }
+    if (r != FR_OK || br != sz) { free(in); ffDone(r != FR_OK ? r : FR_DISK_ERR); return nullptr; }
+    in[sz] = 0;
+    return in;
+}
+
+// ---- FORM (0xB2): the Settings pages as rows (setup_form.hpp) ----
+
+void UnicardDevice::formSink(const form::Field& f, void* user) {
+    UnicardDevice* self = static_cast<UnicardDevice*>(user);
+    // OP_FIELD: form_i_ counts down to the wanted row, packed into buf_
+    if (self->form_rec_size_ != form::ROW_SIZE) {
+        if (self->form_rec_size_ == 0 && self->form_i_-- == 0) { form::pack_field(f, self->buf_); self->form_rec_size_ = 1; }
+        return;
+    }
+    const size_t at = self->form_recs_.size();
+    if (at >= (form::MAX_ROWS + 1) * form::ROW_SIZE) return;
+    self->form_recs_.resize(at + form::ROW_SIZE);
+    form::pack_row(f, self->form_recs_.data() + at);
+}
+
+void UnicardDevice::cmdForm() {
+    closeDir();
+    const uint8_t op = buf_[0], n = buf_[1];
+    // static (one context, core 1), like the plan below: a SET of the Drives
+    // page mounts from under this frame (drives::applied), as deep as
+    // FDDMOUNT goes from its own small one
+    static std::string page;
+    page = reinterpret_cast<char*>(buf_ + 2);
+    const char* sec = reinterpret_cast<char*>(buf_ + 2) + page.size() + 1;
+    const char* key = sec + strlen(sec) + 1;
+    const char* val = key + strlen(key) + 1;
+    form_i_ = 0;
+    ff_res_ = FR_OK;
+    if (op == form::OP_PAGES) {
+#ifdef MZPICO_WIFI_SECRET
+        // Settings starts with this, once: a plain WiFi password of the ini
+        // is scrambled now (unicard_wifi.cpp). Its outcome is not this
+        // command's: a failure leaves the plain line, which keeps working.
+        convertWifiPassword();
+        ff_res_ = FR_OK;
+#endif
+        form_recs_.assign(16 * form::PAGE_SIZE, 0);
+        form_recs_.resize(form::pages(form_recs_.data(), 16) * form::PAGE_SIZE);
+        form_rec_size_ = form::PAGE_SIZE;
+        stream_ = Stream::FORM;
+        streamNext();
+        return;
+    }
+    if (op == form::OP_DIR) { cmdFormDir(n, page.c_str(), sec, key); return; }
+    if (op > form::OP_SET) { setError(uc::errBAD_PARAM); return; }
+    // this runs on the 4 KB core-1 stack and SET ends in the ini rewrite: the card
+    // record goes into rec_ (free: no stream is running), the plan is static
+    form::Ctx c{nullptr, nullptr, MZPICO_VERSION};
+    if (form::needs_card(page.c_str())) { card_info(rec_); c.card = rec_; }
+    char* ini = nullptr;
+    if (form::needs_ini(page.c_str())) {
+        ini = iniText();
+        if (!ini) return;
+        c.ini = ini;
+    }
+    static form::Header h;
+    if (op == form::OP_ROWS) {
+        form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
+        form_rec_size_ = form::ROW_SIZE;
+        const bool ok = form::build(c, page.c_str(), h, formSink, this);
+        free(ini);
+        if (!ok) { std::vector<uint8_t>().swap(form_recs_); setError(uc::errBAD_PARAM); return; }
+        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), form_recs_.data());
+        stream_ = Stream::FORM;
+        streamNext();
+        return;
+    }
+    if (op == form::OP_FIELD) {
+        form_rec_size_ = 0;                            // formSink: pick row n
+        form_i_ = n;
+        const bool ok = form::build(c, page.c_str(), h, formSink, this);
+        free(ini);
+        const bool found = form_rec_size_ != 0;
+        form_i_ = 0;
+        if (!ok || !found) { setError(uc::errBAD_PARAM); return; }
+        setOutput(buf_, form::FIELD_SIZE, false);
+        return;
+    }
+    // OP_SET: what it means, the write, then where the row went
+    static form::Plan p;
+    p.reset();
+    const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
+    free(ini);
+    if (!ok) { setError(uc::errBAD_PARAM); return; }
+    if (p.write) {
+        // as SETCONFIG refuses them
+        if (p.wsec.empty() || p.wkey.empty() || p.wsec.find(']') != std::string::npos || p.wkey.find('=') != std::string::npos) { setError(uc::errBAD_PARAM); return; }
+        const FRESULT r = applyConfig(p.wsec.c_str(), p.wkey.c_str(), p.wval.c_str());
+        if (r != FR_OK) { ffDone(r); return; }
+        // a change of several keys (the RAM disks page): the rest, in order
+        for (const auto& m : p.more) {
+            const FRESULT rm = applyConfig(m.sec.c_str(), m.key.c_str(), m.val.c_str());
+            if (rm != FR_OK) { ffDone(rm); return; }
+        }
+    }
+    // a key line moved or renamed in place (ini_move.hpp)
+    if (p.move && !formMove(p)) return;
+    if (!p.find_page.empty()) {
+        ini = iniText();
+        // the edit is saved: a failed re-read must not report it as failed (the row stays where it is)
+        if (!ini) { if (p.write || p.move) { form::pack_result(p, buf_); setOutput(buf_, form::RESULT_SIZE, false); } return; }
+        c.ini = ini;
+        // the Drives page: the running drive follows the file at once
+        if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p);
+        p.row = form::find_row(c, p.find_page.c_str(), p.find_key.c_str());
+        free(ini);
+    }
+    form::pack_result(p, buf_);
+    setOutput(buf_, form::RESULT_SIZE, false);
+}
+
+// OP_SET's Plan::move, out of cmdForm so that its frame - which lies under
+// every form write - does not grow. false: the error status is set
+bool __attribute__((noinline)) UnicardDevice::formMove(const form::Plan& p) {
+    if (p.wsec.empty() || p.wsec.find(']') != std::string::npos) { setError(uc::errBAD_PARAM); return false; }
+    const FRESULT r = moveConfig(p.wsec.c_str(), p.move, p.wkey.c_str(), p.wval.c_str(), "");
+    if (r != FR_OK) { ffDone(r); return false; }
+    return true;
+}
+
+// ---- FORM op 4: one window of a directory for the Settings file picker
+// (setup_picker.hpp). A window is one pass over the directory (two for a
+// jump or a short "before"); nothing is kept between calls ----
+
+// Offers every usable entry of dir ("" = the volumes and the special values)
+FRESULT UnicardDevice::pickScan(const char* dir, uint8_t accept, pick::Window& w) {
+    const size_t dl = strlen(dir);
+    if (!dl) {
+        for (unsigned i = 0; ; i++) {
+            const char* s = pick::special(accept, i);
+            if (!s) break;
+            w.offer(pick::K_FILE, s, 0);
+        }
+        for (uint8_t i = 0; i < device_count; i++) {
+            char vol[MAX_DEV_NAME_LENGTH + 2];
+            snprintf(vol, sizeof(vol), "%s:", devices[i].name);
+            if (!isCloudPath(vol)) w.offer(pick::K_DIR, vol, 0);   // device images are local files
+        }
+        return FR_OK;
+    }
+    FRESULT r = f_opendir(&dir_, dir);
+    if (r != FR_OK) return r;
+    w.offer(pick::K_UP, "..", 0);              // from a volume's root: to the volumes
+    for (unsigned guard = 0; guard < pick::SCAN_MAX; guard++) {
+        r = f_readdir(&dir_, &fno_);
+        if (r != FR_OK || !fno_.fname[0]) break;
+        if (fno_.fattrib & (AM_HID | AM_SYS)) continue;
+        const bool is_dir = fno_.fattrib & AM_DIR;
+        if (!is_dir && !pick::accepts(accept, fno_.fname)) continue;
+        // dir ends in '/': the value would be dir + name
+        if (dl + strlen(fno_.fname) > pick::PATH_LEN) { w.hidden++; continue; }
+        w.offer(is_dir ? pick::K_DIR : pick::K_FILE, fno_.fname, static_cast<uint32_t>(fno_.fsize));
+    }
+    f_closedir(&dir_);
+    return r;
+}
+
+void UnicardDevice::cmdFormDir(uint8_t n, const char* path, const char* accept_s, const char* anchor_s) {
+    uint8_t mode = n & 0x0F, kind = n >> 4;
+    const uint8_t accept = accept_s[0] ? static_cast<uint8_t>(accept_s[0] - '0') : 0;
+    if (mode > pick::M_JUMP || kind > pick::K_AUTO || accept >= pick::A_COUNT) { setError(uc::errBAD_PARAM); return; }
+    // the directory with its slash ("sd:/games/"), as the values are built
+    // from it; "" = the volumes. The parameters sit in buf_: copied first
+    static char dir[pick::PATH_LEN + 2];
+    static pick::Window w;
+    char anchor[pick::NAME_LEN + 1];
+    size_t dl = strlen(path);
+    if (dl > pick::PATH_LEN - 1) { setError(uc::errBAD_PARAM); return; }
+    memcpy(dir, path, dl + 1);
+    if (dl && dir[dl - 1] != '/') { dir[dl++] = '/'; dir[dl] = 0; }
+    strncpy(anchor, anchor_s, pick::NAME_LEN);
+    anchor[pick::NAME_LEN] = 0;
+    if (kind == pick::K_AUTO) {
+        // an anchor from an ini value: a file or a directory?
+        kind = pick::K_FILE;
+        if (!dl) { if (strchr(anchor, ':')) kind = pick::K_DIR; }
+        else if (anchor[0] && dl + strlen(anchor) <= pick::PATH_LEN) {
+            char full[pick::PATH_LEN + 2];
+            snprintf(full, sizeof(full), "%s%s", dir, anchor);
+            if (f_stat(full, &fno_) == FR_OK && (fno_.fattrib & AM_DIR)) kind = pick::K_DIR;
+        }
+    }
+    form_recs_.assign((pick::WIN + 1) * pick::REC_SIZE, 0);
+    uint8_t* buf = form_recs_.data();
+    uint8_t sel = 0;
+    FRESULT r = FR_OK;
+    if (mode == pick::M_JUMP) {
+        w.start(buf, pick::M_FIND, 0, anchor);
+        r = pickScan(dir, accept, w);
+        if (r == FR_OK && w.count) {
+            kind = w.entry(0)[0];
+            memcpy(anchor, w.entry(0) + 7, pick::NAME_LEN + 1);
+            mode = pick::M_AT;
+        }
+    }
+    if (mode != pick::M_JUMP) {
+        w.start(buf, mode, kind, anchor);
+        r = pickScan(dir, accept, w);
+        if (r == FR_OK && ((mode == pick::M_BEFORE && w.count < pick::WIN) || (mode == pick::M_AT && !w.count))) {
+            // fewer than a window before the anchor: the first window, the
+            // cursor on the entry before the anchor. Nothing at the anchor
+            // (the ini names a file that is not there): the first window
+            if (mode == pick::M_BEFORE && w.before) sel = static_cast<uint8_t>(w.before - 1);
+            w.start(buf, pick::M_FIRST, 0, "");
+            r = pickScan(dir, accept, w);
+        } else if (mode == pick::M_BEFORE) sel = pick::WIN - 1;
+        else if (mode == pick::M_AT && w.count < pick::WIN && (w.flags & pick::H_PREV)) {
+            // the anchor is near the end: the last window, the cursor on it
+            const uint8_t tail = w.count;
+            w.start(buf, pick::M_LAST, 0, "");
+            r = pickScan(dir, accept, w);
+            if (w.count >= tail) sel = static_cast<uint8_t>(w.count - tail);
+        }
+    }
+    if (r != FR_OK) { std::vector<uint8_t>().swap(form_recs_); ffDone(r); return; }
+    w.finish(accept, sel);
+    form_recs_.resize((w.count + 1u) * pick::REC_SIZE);
+    form_rec_size_ = pick::REC_SIZE;
+    stream_ = Stream::FORM;
+    streamNext();
+}
+
+// INICHECK (0xB3, no parameters): test-parse the mzpico.ini the NEXT boot
+// loads (sd:/ first, then flash:/ - read from the card now, Settings may
+// just have rewritten it) and stream what is wrong with it, one 96-byte
+// record per STSR poll (ini_check.hpp IniCheckRecord): severity (1 warning,
+// 2 error), code, section[16], key[20], two text lines [29] each. No record
+// = the configuration is fine. Nothing is created and no running device is
+// touched; the Z80 is held by EXWAIT for the file read, as for INI.
+void UnicardDevice::cmdIniCheck() {
+    closeDir();                                          // ends a stream, frees an earlier list
+    if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
+    chk_ = static_cast<IniCheckRecord*>(malloc(sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS));
+    if (!chk_) { ffDone(FR_NOT_ENOUGH_CORE); return; }
+    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS, sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS + 8);
+    if (n < 0) { streamStop(); ffDone(FR_NOT_ENOUGH_CORE); return; }
+    chk_n_ = static_cast<uint8_t>(n);
+    chk_i_ = 0;
+    stream_ = Stream::INI_CHECK;
     ff_res_ = FR_OK;
     streamNext();
 }

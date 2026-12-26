@@ -1,5 +1,6 @@
 // See cow_disk.hpp
 #include "cow_disk.hpp"
+#include "ini_check.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -73,14 +74,9 @@ uint32_t cow_lendable(void) {
     return d && d->store.ready() ? d->store.lendable() : 0;
 }
 
+// ini_parse_size (ini_check.cpp): shared with the INICHECK test-parse
 uint32_t cow_parse_size(const char* s) {
-    if (!s || !*s) return 0;
-    char* end = nullptr;
-    unsigned long v = strtoul(s, &end, 0);
-    while (end && *end == ' ') end++;
-    if (end && (*end == 'k' || *end == 'K')) v <<= 10;
-    else if (end && (*end == 'm' || *end == 'M')) v <<= 20;
-    return (uint32_t)v;
+    return ini_parse_size(s);
 }
 
 // flash_fs moved a sector to a new page (a rewrite of the image file):
@@ -109,6 +105,13 @@ static int ini_int(dictionary* ini, const std::string& key, int dflt, int lo, in
 // The image file in the internal flash volume, read through XIP; see
 // cow_store.hpp, and cow_image.hpp for learn. Any failure skips the device
 // (boot continues, the reason is in /api/ramdisk) - never halts.
+// f_stat in a function of its own, never inlined: the FILINFO (~280 bytes
+// with LFN) stays out of open()'s frame, which lies under CowImage::open
+static bool __attribute__((noinline)) image_missing_or_short(const char* path, uint32_t size) {
+    FILINFO fno;
+    return f_stat(path, &fno) != FR_OK || (size && fno.fsize < size);
+}
+
 int CowDisk::open(dictionary* ini, const std::string& id, const std::string& image,
                   uint32_t size_given, uint32_t default_size, CowDisk** out) {
     *out = nullptr;
@@ -170,9 +173,7 @@ int CowDisk::open(dictionary* ini, const std::string& id, const std::string& ima
     // A missing or short image is created (blank) here: hold the Z80 in
     // EXWAIT meanwhile (cold-boot IPL race, see pico_rd.cpp). Creating is
     // cheap - clusters allocated, pages trimmed, no data written.
-    FILINFO fno;
-    const bool may_create = learn != 0 &&
-        (f_stat(image.c_str(), &fno) != FR_OK || (cfg.size && fno.fsize < cfg.size));
+    const bool may_create = learn != 0 && image_missing_or_short(image.c_str(), cfg.size);
     if (may_create) boot_create_exwait(true);
     char why[96];
     const int r = cowImage.open(cfg, cow, why, sizeof(why), cow_now_us, nullptr);

@@ -128,8 +128,17 @@ int QDDevice::flush() {
 
 // --------------------------------- Opening ---------------------------------
 
-void QDDevice::open(void) {
+// f_stat in a function of its own, never inlined: the FILINFO (~280 bytes
+// with LFN) must not sit in open()'s frame, under the whole folder mount on
+// a 4 KB core stack. Returns false when the path does not exist.
+static bool __attribute__((noinline)) path_stat(const char* path, bool& is_dir) {
     FILINFO fno;
+    if (f_stat(path, &fno) != FR_OK) return false;
+    is_dir = (fno.fattrib & AM_DIR) != 0;
+    return true;
+}
+
+void QDDevice::open(void) {
 
     if (connected != QDISK_CONNECTED) {
         status = QDSTS_NO_DISC;
@@ -147,13 +156,13 @@ void QDDevice::open(void) {
     if (stdPath.empty())
         return;
 
-    FRESULT fr = f_stat(stdPath.c_str(), &fno);
-    if (fr != FR_OK)
+    bool is_dir = false;
+    if (!path_stat(stdPath.c_str(), is_dir))
         return;
 
     int ret;
     dirsrc = nullptr;
-    if (fno.fattrib & AM_DIR) {
+    if (is_dir) {
         ret = ByteSourceFactory::from_qddir(stdPath, 128, bs);
         if (ret == 0) dirsrc = static_cast<QDDirSource*>(bs.get());
     } else {
@@ -175,7 +184,9 @@ void QDDevice::open(void) {
 void QDDevice::close() {
     if (connected == QDISK_CONNECTED && (status & QDSTS_IMG_READY)) {
         if (bs && bs->flush() != 0) {
-            std::fprintf(stderr, "QuickDisk: flush error\n");
+            // printf, not fprintf(stderr): newlib formats an unbuffered
+            // stream through a 1 KB buffer on the stack (__sbprintf)
+            printf("QuickDisk: flush error\n");
         }
         status &= ~QDSTS_IMG_READY;
     }
@@ -374,7 +385,7 @@ int QDDevice::writeByte(MZDevice* self_, uint8_t port, uint8_t dt, uint8_t /*hig
                             if (self->dirsrc) self->dirsrc->wrAbortEvent();
                             if (self->status & QDSTS_IMG_READY) {
                                 if (self->bs->seek(0) != 0) {
-                                    std::fprintf(stderr, "QuickDisk: fseek() error\n");
+                                    printf("QuickDisk: fseek() error\n");
                                 }
                                 self->bs->flush();
                             }

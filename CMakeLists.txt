@@ -139,6 +139,15 @@ target_compile_definitions(mzpico PRIVATE
     # booting) can ever run. A panic is invisible here anyway - device
     # mode has no console.
     PICO_MALLOC_PANIC=0
+    # The core stacks. Each core owns a whole 4 KB scratch bank (core 1
+    # SCRATCH_X, core 0 SCRATCH_Y): the SDK starts both stacks at the top of
+    # their bank whatever the size says, so 4 KB is what they always had -
+    # the SDK default of 0x800 only RESERVED half of each. Declared in
+    # full, the link fails if anything else is ever placed in a scratch
+    # bank, and __StackBottom/__StackOneBottom (src/core_stack.c) are the
+    # real low ends.
+    PICO_STACK_SIZE=0x1000
+    PICO_CORE1_STACK_SIZE=0x1000
 )
 
 # Generate PIO header from PIO source
@@ -153,10 +162,26 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/rest_api.cpp
     ${SRC_ROOT}/net_relay.cpp
     ${SRC_ROOT}/heap_diag.c
+    ${SRC_ROOT}/core_stack.c
     ${SRC_ROOT}/card_info.cpp
     ${SRC_ROOT}/clock.cpp
     ${SRC_ROOT}/tz.c
     ${SRC_ROOT}/ini_catalog.cpp
+    ${SRC_ROOT}/setup_form.cpp
+    ${SRC_ROOT}/setup_picker.cpp
+    ${SRC_ROOT}/setup_page_drives.cpp
+    ${SRC_ROOT}/setup_page_ramdisks.cpp
+    ${SRC_ROOT}/setup_page_ramdisks_env.cpp
+    ${SRC_ROOT}/setup_page_menu.cpp
+    ${SRC_ROOT}/ini_move.cpp
+    ${SRC_ROOT}/setup_page_sram.cpp
+    ${SRC_ROOT}/setup_page_sram_env.cpp
+    ${SRC_ROOT}/dev_ports.cpp
+    ${SRC_ROOT}/dev_ports_check.cpp
+    ${SRC_ROOT}/mz_devices/setup_drives_live.cpp
+    ${SRC_ROOT}/ini_check.cpp
+    ${SRC_ROOT}/ini_check_run.cpp
+    ${SRC_ROOT}/ini_check_env.cpp
     ${SRC_ROOT}/http_utils.c
     ${SRC_ROOT}/config.cpp
     ${SRC_ROOT}/i2s_audio.cpp
@@ -164,6 +189,8 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/mz_devices/qd.cpp
     ${SRC_ROOT}/mz_devices/unicard.cpp
     ${SRC_ROOT}/mz_devices/unicard_net.cpp
+    ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
+    ${SRC_ROOT}/wifi_secret.cpp
     ${SRC_ROOT}/mz_devices/fdc.cpp
     ${SRC_ROOT}/mz_devices/sramdisk.cpp
     ${SRC_ROOT}/mz_devices/ramdisk.cpp
@@ -187,6 +214,10 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/fatfs_glue.c
     ${BYTE_SOURCE_SOURCES}
 )
+
+# The INICHECK test-parse runs once per "Restart the card": size, not speed
+set_source_files_properties(${SRC_ROOT}/ini_check.cpp ${SRC_ROOT}/ini_check_run.cpp
+    PROPERTIES COMPILE_OPTIONS "-Os")
 
 target_include_directories(mzpico PUBLIC
     ${GENERATED_MZF_DIR}
@@ -214,11 +245,29 @@ if(USE_PICO_W)
     # Polling architecture (we will poll on core1)
     target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http pico_lwip_sntp)
     target_compile_definitions(mzpico PRIVATE USE_PICO_W PICO_CYW43_ARCH_POLL)
+    # the scrambled WiFi password (src/wifi_secret.cpp): board ID, nonce
+    target_link_libraries(mzpico pico_unique_id pico_rand)
 endif()
 
 set_source_files_properties(
     ${EXTERNAL_ROOT}/fatfs-sdk/src/src/glue.c
     PROPERTIES HEADER_FILE_ONLY TRUE
+)
+
+# The Settings forms run once per key press on the Z80: size matters, speed
+# does not (std::string/vector code is twice as big at the Release -O3)
+set_source_files_properties(
+    ${SRC_ROOT}/setup_form.cpp
+    ${SRC_ROOT}/setup_picker.cpp
+    ${SRC_ROOT}/setup_page_drives.cpp
+    ${SRC_ROOT}/mz_devices/setup_drives_live.cpp
+    ${SRC_ROOT}/setup_page_ramdisks.cpp
+    ${SRC_ROOT}/setup_page_menu.cpp
+    ${SRC_ROOT}/ini_move.cpp
+    ${SRC_ROOT}/setup_page_sram.cpp
+    ${SRC_ROOT}/wifi_secret.cpp
+    ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
+    PROPERTIES COMPILE_OPTIONS "-Os"
 )
 
 # Enable USB stdio

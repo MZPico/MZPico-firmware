@@ -7,6 +7,7 @@
 #include "hardware/clocks.h"
 #include "config.hpp"
 #include "heap_diag.h"
+#include "core_stack.h"
 #include "board.h"
 #include "clock.hpp"
 #include "hardware/watchdog.h"
@@ -29,7 +30,7 @@ static bool volume_kb(const char* vol, uint32_t* total, uint32_t* freek) {
     return true;
 }
 
-static FILINFO fno;   // shared, ~280 bytes with LFN: never on the ~2 KB core stack
+static FILINFO fno;   // shared, ~280 bytes with LFN: never on the 4 KB core stack
 
 // Watchdog scratch registers survive a watchdog reboot and are cleared at
 // power-on (the SDK and bootrom use 4-7)
@@ -84,6 +85,8 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
     out[56] = clock_source();
     put32(out + 57, clock_ntp_age());
     out[61] = clock_tz_bad() ? 1 : 0;
+    out[62] = core_stack_used16(1);
+    out[63] = core_stack_used16(0);
 }
 
 void card_restart(void) { request_card_restart(); }
