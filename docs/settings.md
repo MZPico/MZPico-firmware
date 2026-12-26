@@ -304,7 +304,30 @@ Actions (only the ones possible right now are listed; each asks `Y`/`N`):
 | Copy it to sd:/ (or flash:/) | Copies the file in use to the other volume; a file already there is kept as `mzpico.bak` |
 | Restore the backup | Swaps `mzpico.ini` and `mzpico.bak` in the volume in use — doing it again undoes it |
 | Default settings | Writes the built-in default configuration; the current file is kept as `mzpico.bak` |
-| Restart the card | Saves everything, restarts the card so it reads `mzpico.ini` again, and returns to the boot menu after a few seconds — no power cycle |
+| Check the config | Looks for mistakes in the `mzpico.ini` the card will load at its next start, without changing anything: a list of problems, or "No problems found" |
+| Restart the card | Checks the configuration, saves everything, restarts the card so it reads `mzpico.ini` again, and returns to the boot menu after a few seconds — no power cycle |
+
+### Problems in the configuration
+
+*Restart the card* shows the list by itself when there is something to say:
+
+- **ERROR** (red): the card will not start, or the boot menu — and with it
+  Settings — would be gone. The question is then "Restart anyway?" and `CR`
+  means **no**; only `Y` restarts.
+- The others are warnings: the card starts, but a device, an image or a
+  setting is skipped or ignored. `CR` or `Y` restarts, `N` or `ESC` does not.
+
+Each problem names the `[section]` and the key, and says in two lines what is
+wrong and what the card does about it. `Up`/`Down` scroll a longer list; at
+most 16 are listed, errors first. Under *Check the config* the same list has a
+cursor: `CR` opens that section's settings (as on [Options](#options)), and
+when you come back the check runs again.
+
+What it looks for: lines the card cannot read, wrong port lists, two devices
+on one port, unknown sections and keys, values out of range, images and
+folders that are not there, devices this board does not have, and devices that
+do not fit in RAM. For the RAM disks its answer is the same as *Fits?* on the
+[RAM disks](#ram-disks) page; for the other devices it is an estimate.
 
 If the screen freezes after *Restart the card*, press RESET: the card is up
 by then.

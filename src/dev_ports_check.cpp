@@ -1,6 +1,6 @@
 // Ties the port table in dev_ports.cpp to the device headers: a device that
 // moves or gains a port fails the build here instead of making the Settings
-// Devices page lie. Nothing but static_asserts (firmware build only).
+// Devices page and the ini check (INICHECK) lie. Nothing but static_asserts (firmware build only).
 #include "dev_ports.hpp"
 
 #include "sramdisk.hpp"
@@ -25,4 +25,4 @@ static_assert(SN76489_PORT == 0xF2, "dev_ports.cpp DEV[]: psg");
 #ifdef BOARD_DELUXE
 static_assert(CTC_PORT_BASE == 0xD0, "dev_ports.cpp DEV[]: ctc");
 #endif
-static_assert(MAX_DEVICES_PER_PORT == 2, "setup_form.cpp clash(): two listeners a port");
+static_assert(MAX_DEVICES_PER_PORT == 2, "setup_form.cpp clash(), ini_check.cpp listen(): two listeners a port");

@@ -11,6 +11,8 @@
 // (setup_page_ramdisks_env.cpp in the firmware, the tests bring their own).
 #include "setup_form.hpp"
 
+struct IniDiskRam;                     // ini_check.hpp
+
 namespace rdpage {
 
 extern const char PAGE[];              // "RAMdisks": the label in the page list is the page's name
@@ -23,6 +25,12 @@ bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* sec, co
 // Devices page does it its own way. p.row is this page's: the caller sets
 // find_page/find_key for its own
 bool plan_new(const form::Ctx& c, uint8_t act, const char* sec, form::Plan& p);
+
+// What the page's "Fits?" says about the RAM of its disks that are switched
+// on, for the ini check (INICHECK, ini_check_run.cpp): one verdict, one
+// source. held: heap the caller took that the page would not see taken.
+// Returns how many (0-2; 0 too when the free heap is not known).
+int ram_verdicts(const char* ini, uint32_t held, IniDiskRam out[2]);
 
 // ---- what the page asks the card ----
 

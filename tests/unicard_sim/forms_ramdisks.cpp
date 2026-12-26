@@ -5,6 +5,7 @@
 // (several keys in one SET) is in sim.cpp, section 12j.
 #include "setup_form.hpp"
 #include "setup_page_ramdisks.hpp"
+#include "ini_check.hpp"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -527,6 +528,56 @@ int main(int argc, char** argv) {
         card(0);
         CHECK(fits("[pico_rd]\r\nsize=128K\r\n", "pico_rd") == "  Fits?     not known" && !strcmp(row(page("[pico_rd]\r\nsize=128K\r\n"), "pico_rd", "")->line1, "RAM: needs 128K"), "unknown heap");
         WROTE(set("[pico_rd]\r\n", "pico_rd", NEXT, "size"), "size=128K");
+    }
+
+    // ---- one RAM verdict: "Fits?" and the ini check (INICHECK), over a
+    // matrix of disks and heaps - and a static model that would say "no"
+    {
+        static const char* const KIND[] = { nullptr, "size=64K\r\n", "size=128K\r\n", "size=1M\r\n",
+            "image=flash:/pico_rd.img\r\nsize=64K\r\n", "image=flash:/pico_rd.img\r\nmode=cow\r\n",
+            "image=flash:/pico_rd.img\r\nmode=cow\r\ncow_pool=20\r\n", "size=128K\r\nenabled=no\r\n" };
+        int no = 0, maybe = 0, yes = 0;
+        for (int swap = 0; swap < 2; swap++)
+        for (const char* a : KIND) for (const char* b : KIND) {
+            if (a && b && strstr(a, "cow") && strstr(b, "cow")) continue;   // the second one is refused as such (INICHK_COW)
+            if (!DELUXE && b) continue;
+            for (uint32_t kb : { 10, 60, 66, 70, 76, 100, 130, 140, 170, 210, 260 }) {
+                card(kb);
+                const std::string sa = a ? std::string("[pico_rd]\r\n") + a : "", sb = b ? std::string("[ramdisk]\r\n") + b : "";
+                std::string ini = "[sramdisk]\r\n[pico_mgr]\r\n" + (swap ? sb + sa : sa + sb);
+                const Page p = page(ini);
+                IniCheckEnv e;
+                e.deluxe = DELUXE;
+                e.heap_total = 20 * 1024;                // the model must not be asked about these two
+                e.ndisk = (uint8_t)rdpage::ram_verdicts(ini.c_str(), 0, e.disk);
+                std::vector<char> t(ini.begin(), ini.end()); t.push_back(0);
+                IniCheckRecord rec[INI_CHECK_MAX_RECORDS];
+                int bad; bool lng;
+                const int n = ini_check(t.data(), ini.size(), e, rec, INI_CHECK_MAX_RECORDS, &bad, &lng);
+                for (const char* sec : { "pico_rd", "ramdisk" }) {
+                    const char* k = *sec == 'p' ? a : b;
+                    if (!k || strstr(k, "enabled=no")) continue;
+                    const std::string fit = text(p, sec, "");
+                    const IniCheckRecord* r = nullptr;
+                    for (int i = 0; i < n; i++) if (rec[i].code == INICHK_RAM && !strcmp(rec[i].section, sec)) r = &rec[i];
+                    const std::string says = !r ? "yes" : strstr(r->line2, "may be") ? "maybe not" : "no: RAM is short";
+                    CHECK(fit == "  Fits?     " + says, "%uK, %s[%s]: the page '%s', the check '%s'", kb, ini.c_str(), sec, fit.c_str(), r ? r->line2 : "(no record)");
+                    !r ? yes++ : says[0] == 'm' ? maybe++ : no++;
+                }
+            }
+        }
+        CHECK(yes > 20 && maybe > 4 && no > 20, "the matrix has every verdict (%d yes, %d maybe, %d no)", yes, maybe, no);
+        // the texts: beside the other disk, and at all
+        if (DELUXE) {
+            card(150);
+            std::string ini = "[sramdisk]\n[pico_mgr]\n[pico_rd]\nsize=128K\n[ramdisk]\nsize=64K\n";
+            IniCheckEnv e; e.deluxe = true;
+            e.ndisk = (uint8_t)rdpage::ram_verdicts(ini.c_str(), 0, e.disk);
+            std::vector<char> t(ini.begin(), ini.end()); t.push_back(0);
+            IniCheckRecord rec[4]; int bad; bool lng;
+            const int n = ini_check(t.data(), ini.size(), e, rec, 4, &bad, &lng);
+            CHECK(n == 2 && !strcmp(rec[0].line1, "Needs 128 KB, 85 KB free") && !strcmp(rec[0].line2, "not with the other RAM disk") && !strcmp(rec[1].section, "ramdisk"), "two that do not fit together (%d '%s')", n, n > 0 ? rec[0].line1 : "");
+        }
     }
 
     printf("forms_ramdisks [%s]: %d checks, %d failures\n", FORMS_BOARD, checks, fails);

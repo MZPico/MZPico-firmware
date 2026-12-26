@@ -9,6 +9,8 @@
 #include "config.hpp"
 #include "sharpmz_ascii.h"
 #include "embedded_mzf.hpp"
+#include "ini_check.hpp"
+#include DEFAULT_INI_INC   // const char mzpico_default_ini[] (src/fatfs_disk.c)
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -16,6 +18,8 @@
 #include <fstream>
 #include <algorithm>
 #include <sys/stat.h>
+#include <unistd.h>
+#undef F_LOCK   // lockf() command in <unistd.h>; form::F_LOCK is ours
 
 namespace rdpage { extern uint32_t rd_sim_ram_free; }   // setup_page_ramdisks_env.cpp: the heap the RAM disks page sees
 
@@ -23,6 +27,10 @@ FDCDevice* fdc = nullptr; QDDevice* qd = nullptr;
 DEV_ENTRY devices[MAX_DEVICES]; uint8_t device_count = 0;
 std::vector<std::pair<std::string, SectionConfig>> picoConfig;
 std::string picoConfigPath;
+
+// INICHECK: the build the checker believes it runs on (ini_check_env.cpp)
+static IniCheckEnv g_chk_env;
+void ini_check_env(IniCheckEnv& e) { e = g_chk_env; }
 
 static UnicardDevice* dev;
 static int fails = 0, checks = 0;
@@ -1019,6 +1027,100 @@ int main() {
         CHECK(r.size() && r[0] == 0 && str(f, 136) == "= ..ame/another_one/disk.dsk", "Drives: a long path ('%s')", str(f, 136).c_str()); }
       fdcdev = FDCDevice(); qddev = QDDevice();
       writefile(root + "/mzpico.ini", "[menu]\r\nkey_b=x\r\n");
+    }
+
+    // --- 12i. INICHECK (0xB3): the ini the next boot loads, test-parsed
+    {
+      g_chk_env.deluxe = true; g_chk_env.heap_total = 176144; g_chk_env.heap_fixed = 16392;
+      const uint16_t sizes[INIDEV_COUNT] = { 308, 848, 392, 316, 324, 4512, 412, 6800 };   // deluxe 2M W
+      memcpy(g_chk_env.obj_size, sizes, sizeof(sizes));
+      g_chk_env.file_source_size = 664;
+      auto check = [&]() {
+          std::vector<IniCheckRecord> v;
+          cmd(uc::cmdX_INICHECK);
+          for (;;) {
+              cmd(uc::cmdSTSR); uint8_t s[4]; st4(s);
+              if (s[0] & 0x80) { CHECK(false, "INICHECK error %d/%d", s[2], s[3]); break; }
+              if (!(s[0] & 0x04)) break;
+              CHECK(s[1] == uc::cmdX_INICHECK && s[2] == 96, "INICHECK record status %02x %d", s[1], s[2]);
+              IniCheckRecord r; for (size_t i = 0; i < sizeof(r); i++) reinterpret_cast<uint8_t*>(&r)[i] = rd();
+              v.push_back(r);
+              if (v.size() > 40) { CHECK(false, "INICHECK stream does not end"); break; }
+          }
+          return v;
+      };
+      auto show = [](const std::vector<IniCheckRecord>& v) { if (getenv("INICHECK_SHOW")) for (auto& r : v) printf("    %d %d [%s] %s: %s / %s\n", r.severity, r.code, r.section, r.key, r.line1, r.line2); };
+      const std::string sd_ini = root + "/mzpico.ini", fl_ini = fl + "/mzpico.ini";
+      cmd(uc::cmdCLOSE);
+      // the default ini, with the image its pico_rd names: nothing to say
+      writefile(sd_ini, mzpico_default_ini); writefile(fl + "/pico_rd.img", std::string(65536, '\0'));
+      unlink(fl_ini.c_str());
+      { auto v = check(); CHECK(v.empty(), "INICHECK default ini is clean (%zu)", v.size()); show(v);
+        uint8_t s[4]; cmd(uc::cmdSTSR); st4(s); CHECK(s[0] == 0x00 && s[1] == uc::cmdX_INICHECK && s[2] == 0 && s[3] == 0, "INICHECK empty list status %02x %02x %02x %02x", s[0], s[1], s[2], s[3]); }
+      // it reads the file, not the configuration loaded at boot
+      picoConfigPath = "flash:/mzpico.ini";
+      writefile(sd_ini, "[sramdisk]\r\n[fdc]\r\n");
+      { auto v = check(); CHECK(v.size() == 1 && v[0].severity == INICHK_ERROR && v[0].code == INICHK_NO_MGR && !strcmp(v[0].section, "pico_mgr") &&
+                                !strcmp(v[0].line1, "No [pico_mgr] device") && !strcmp(v[0].line2, "no menu and no Settings"), "INICHECK no pico_mgr (%zu)", v.size()); show(v); }
+      picoConfigPath = "sd:/mzpico.ini";
+      // a port list of the wrong length halts boot; errors come first
+      writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n[floppy]\r\n[qd]\r\nimage=sd:/games/none.mzq\r\n[fdc]\r\nread_ports=0xD8\r\n");
+      { auto v = check(); CHECK(v.size() == 3 && v[0].code == INICHK_PORT_COUNT && v[0].severity == INICHK_ERROR && !strcmp(v[0].section, "fdc") && !strcmp(v[0].key, "read_ports") &&
+                                !strcmp(v[0].line1, "Needs 4 ports, has 1") && v[1].code == INICHK_UNKNOWN_TYPE && !strcmp(v[1].section, "floppy") &&
+                                v[2].code == INICHK_PATH && !strcmp(v[2].section, "qd") && !strcmp(v[2].line1, "Image not found"), "INICHECK port count, unknown type, missing image (%zu)", v.size()); show(v); }
+      // the card's files, through FatFS: an image that exists, a folder that does not
+      writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n[qd]\r\nimage=sd:/games/a.dsk\r\n[fdc]\r\nimage_disk1=sd:/games\r\nimage_disk2=sd:/nodir/x.dsk\r\nimage_disk3=sd:/games/new.dsk\r\n");
+      { auto v = check(); CHECK(v.size() == 1 && v[0].code == INICHK_PATH && !strcmp(v[0].key, "image_disk2") && !strcmp(v[0].line1, "Folder not found"), "INICHECK paths (%zu)", v.size()); show(v); }
+      // more than two devices on a port, and RAM that does not fit
+      writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n[qd]\r\n[qd2]\r\n[qd3]\r\n[pico_rd]\r\nsize=512K\r\n");
+      { auto v = check(); bool full = false, ram = false; for (auto& r : v) { full |= r.code == INICHK_PORT_FULL && !strcmp(r.section, "qd3"); ram |= r.code == INICHK_RAM && !strcmp(r.section, "pico_rd"); }
+        CHECK(full && ram, "INICHECK third listener and RAM (%zu)", v.size()); if (!(full && ram)) show(v); }
+      // the RAM disks page and the check: one figure (the measured heap; the
+      // model above, without one, has 170 KB for this disk)
+      for (uint32_t kb : { 150, 70, 30 }) {
+          rdpage::rd_sim_ram_free = kb * 1024;
+          writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n[pico_rd]\r\nsize=64K\r\n");
+          cmd(uc::cmdX_FORM); wr(1); wr(0); wstr("RAMdisks"); wstr(""); wstr(""); wstr("");
+          std::string fits;
+          for (int guard = 0; guard < 40; guard++) {
+              cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+              char t[34] = ""; for (int i = 0; i < 33; i++) t[i] = (char)rd();
+              if (!strncmp(t + 4, "  Fits?", 7)) fits = t + 4;
+          }
+          auto v = check();
+          const char* want = kb == 150 ? "  Fits?     yes" : kb == 70 ? "  Fits?     maybe not" : "  Fits?     no: RAM is short";
+          CHECK(fits == want && (kb == 150 ? v.empty() : v.size() == 1 && v[0].code == INICHK_RAM && !strcmp(v[0].line2, kb == 70 ? "it may be skipped (no RAM)" : "it will be skipped (no RAM)")),
+                "INICHECK and the RAM disks page agree at %u KB ('%s', %zu)", (unsigned)kb, fits.c_str(), v.size()); show(v);
+      }
+      rdpage::rd_sim_ram_free = 0;
+      // a line iniparser refuses: boot falls back to flash:/, or halts
+      writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\nnot a key\r\n");
+      { auto v = check(); CHECK(v.size() == 1 && v[0].code == INICHK_SYNTAX && v[0].severity == INICHK_ERROR && !strcmp(v[0].key, "sd:/mzpico.ini") &&
+                                !strcmp(v[0].line1, "Line 3 is not key=value") && !strcmp(v[0].line2, "the card will not start"), "INICHECK syntax, no flash ini (%zu)", v.size()); show(v); }
+      writefile(fl_ini, "[sramdisk]\r\n[pico_mgr]\r\n[psg]\r\nvolume=200\r\n");
+      { auto v = check(); CHECK(v.size() == 2 && v[0].code == INICHK_SYNTAX && !strcmp(v[0].line2, "flash:/mzpico.ini is used") &&
+                                v[1].code == INICHK_VALUE && !strcmp(v[1].section, "psg"), "INICHECK syntax: the flash ini is checked instead (%zu)", v.size()); show(v); }
+      writefile(fl_ini, "[sramdisk\r\n");
+      { auto v = check(); CHECK(v.size() == 2 && v[0].code == INICHK_SYNTAX && v[1].code == INICHK_SYNTAX && !strcmp(v[1].key, "flash:/mzpico.ini") &&
+                                !strcmp(v[0].line2, "the card will not start"), "INICHECK both files refused (%zu)", v.size()); show(v); }
+      // no sd:/ ini: flash:/ is the one; none at all halts
+      unlink(sd_ini.c_str()); writefile(fl_ini, "[pico_mgr]\r\n");
+      { auto v = check(); CHECK(v.size() == 1 && v[0].code == INICHK_NO_BOOT, "INICHECK reads flash:/ when sd:/ has none (%zu)", v.size()); show(v); }
+      unlink(fl_ini.c_str());
+      { auto v = check(); CHECK(v.size() == 1 && v[0].code == INICHK_NO_INI && v[0].severity == INICHK_ERROR, "INICHECK no ini at all (%zu)", v.size()); show(v); }
+      writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n;" + std::string(17000, 'x') + "\r\n");
+      { auto v = check(); CHECK(v.size() == 1 && v[0].code == INICHK_MORE && !strcmp(v[0].line1, "File above 16 KB"), "INICHECK file too big (%zu)", v.size()); show(v); }
+      // an open file owns the FIL: busy; a new command ends a half-read list
+      writefile(sd_ini, "[fdc]\r\n");
+      cmd(uc::cmdOPEN); wr(FA_READ); wstr("sd:/hello.txt");
+      cmd(uc::cmdX_INICHECK); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errBUSY, "INICHECK with a file open is busy"); }
+      cmd(uc::cmdCLOSE);
+      cmd(uc::cmdX_INICHECK); { uint8_t s[4]; st4(s); CHECK(s[0] == 0x04 && s[2] == 96, "INICHECK first record waits (%02x %d)", s[0], s[2]); }
+      for (int i = 0; i < 10; i++) rd();
+      cmd(uc::cmdX_INI); wr(0); wstr(""); { uint8_t s[4]; st4(s); CHECK(s[0] == 0x04 && s[2] == 112, "INI replaces a half-read INICHECK list"); }
+      { auto v = check(); CHECK(v.size() == 2 && v[0].code == INICHK_NO_MGR && v[1].code == INICHK_NO_BOOT, "INICHECK again after that (%zu)", v.size()); show(v); }
+      cmd(uc::cmdRESET);
+      unlink(sd_ini.c_str()); unlink((fl + "/pico_rd.img").c_str());
     }
 
     // --- 13. RESET closes everything and returns to the root
