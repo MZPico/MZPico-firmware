@@ -30,8 +30,9 @@ All notable changes to the MZPico firmware.
 ### Added
 
 - **Stack high-water marks.** Both core stacks are painted at start
-  (tens of microseconds) and the deepest use since is reported, with an
-  overflow flag: on Pico W in `GET /api/heap` (`"stack"`), on every board
+  (tens of microseconds) and the deepest use is reported - core 0's
+  since start, core 1's since the bus is served (boot's own depth
+  separately) - with an overflow flag: on Pico W in `GET /api/heap` (`"stack"`), on every board
   in `CARDINFO` bytes 62/63 - `tests/make_stktest_mzf.py` builds
   `stktest.mzf`, which prints them on the MZ-800 (four hex digits: core 1,
   core 0, in units of 16 bytes; `FF` = overflow). Details, the per-path
