@@ -10,7 +10,7 @@
 #include "file.hpp"
 #include "ini_check.hpp"
 #include "wifi_secret.hpp"
-#include DEFAULT_INI_INC   // const char mzpico_default_ini[] (src/fatfs_disk.c)
+#include "default_ini.h"   // mzpico_default_ini[] (src/fatfs_disk.c)
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -86,6 +86,7 @@ static std::string menu() {
 }
 static std::vector<Rec> inicheck() { cmd(uc::cmdX_INICHECK); return stream(sizeof(IniCheckRecord)); }
 
+extern int ffstub_fail_at, ffstub_step; extern bool ffstub_dead;   // ff_posix.cpp: the n-th FatFS call fails
 static const std::string root = "/tmp/unicard_draft_sd", fl = "/tmp/unicard_draft_flash";
 static const std::string INI = root + "/mzpico.ini";
 static void writefile(const std::string& p, const std::string& c) { std::ofstream f(p, std::ios::binary); f << c; }
@@ -425,7 +426,179 @@ int main() {
         CHECK(set("types", form::ACT_SET, "", "psg").find("!") != 0 && stars() == "Clock Devices", "a section added: '%s'", stars().c_str());
     }
 
-    // --- 15. the default ini: size of the draft
+    // --- 15. the Config page (issue #59)
+    {
+        const std::string SDI = root + "/mzpico.ini", SDB = root + "/mzpico.bak", FLI = fl + "/mzpico.ini", FLB = fl + "/mzpico.bak";
+        const auto rdf = [](const std::string& p) { std::ifstream i(p, std::ios::binary); return i ? std::string((std::istreambuf_iterator<char>(i)), std::istreambuf_iterator<char>()) : std::string("(none)"); };
+        const auto rm = [](const std::string& p) { unlink(p.c_str()); };
+        const std::string N = "(none)";
+        // Setup opened with these four files ("(none)" = not there) and the ini of that volume in use
+        const auto with = [&](bool sd, const std::string& si, const std::string& sb, const std::string& fi, const std::string& fb) {
+            dev->softReset();
+            const std::pair<std::string, std::string> all[] = {{SDI, si}, {SDB, sb}, {FLI, fi}, {FLB, fb}, {SDI + ".tmp", N}, {FLI + ".tmp", N}, {SDI + ".old", N}, {FLI + ".old", N}};
+            for (auto& e : all) if (e.second == N) rm(e.first); else writefile(e.first, e.second);
+            picoConfigPath = sd ? "sd:/mzpico.ini" : "flash:/mzpico.ini";
+            fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+        };
+        const auto field = [&](int i) { const St s = fcmd(form::OP_FIELD, (uint8_t)i, "Config"); Rec r(form::FIELD_SIZE); if (!s.ok()) return Rec(); for (auto& b : r) b = rd(); return r; };
+        const auto conf = [&]() { std::string s; for (auto& r : rows("Config")) s += str(r, 4) + "|"; return s; };
+        const auto act = [&](const char* key) { return set("Config", form::ACT_SET, "", key); };
+        const std::string A = BASE, B = "[menu]\r\nkey_z=Old|@basic\r\n[sramdisk]\r\n[pico_mgr]\r\n[fdc]\r\nimage_disk1=sd:/c.dsk\r\n[psg]\r\nvolume=77\r\n[clock]\r\ntimezone=JST-9\r\n[cloud]\r\nwifi_ssid=Cafe\r\n";
+
+        // the rows
+        with(true, A, N, N, N);
+        CHECK(conf() == "|Settings stored on      sd:/|Load previous settings|Load default settings|Check for problems|", "the page: '%s'", conf().c_str());
+        { auto r = field(1); CHECK((r[1] & form::F_LOCK) && str(r, 72) == "No mzpico.bak on sd:/", "no backup: locked ('%s')", str(r, 72).c_str()); }
+        CHECK(act("previous") == "#4" && !star(), "and refused");
+        for (int i = 0; i < 4; i++) { auto r = field(i); CHECK(str(r, 4).size() <= 28 && str(r, 136).size() <= 28 && str(r, 165).size() <= 28 && str(r, 72).size() <= 28, "row %d fits", i); }
+
+        // the place alone is a change, of Config
+        CHECK(act("place") == "Set: Save writes to flash:/" && stars() == "Config" && conf().find("on   flash:/|") != std::string::npos, "to flash:/: '%s' '%s'", stars().c_str(), conf().c_str());
+        CHECK(str(field(0), 136) == "Until you save: sd:/" && rdf(FLI) == N, "nothing written yet");
+        CHECK(act("place") == "They stay on sd:/" && stars() == "", "and back");
+        act("place"); { const St s = setconfig("qd", "enabled", "false"); CHECK(names(s.pages()) == "Config Devices", "with a setting: '%s'", names(s.pages()).c_str()); }
+        CHECK(names(setconfig("qd", "enabled", "").pages()) == "Config", "the setting back: the place is left");
+        discard(); CHECK(stars() == "" && conf().find("sd:/|") != std::string::npos, "discarded");
+        act("place"); dev->softReset(); CHECK(!discard().ok(), "a reset closes it");
+        with(true, A, N, N, N); CHECK(stars() == "" && conf().find("on      sd:/|") != std::string::npos, "and drops the place");
+
+        // saved there: sd:/ -> flash:/
+        act("place"); setconfig("menu", "key_n", "New|@basic");
+        { const St s = save(); CHECK(s.ok() && !s.unsaved(), "saved to flash:/"); }
+        CHECK(rdf(SDI) == N && rdf(SDB) == A && rdf(FLI).find("key_n=New") != std::string::npos && picoConfigPath == "flash:/mzpico.ini", "the ini on sd:/ is its .bak now, the card uses flash:/");
+        CHECK(menu().find("key_n") != std::string::npos && conf().find("flash:/|") != std::string::npos && stars() == "", "the menu and the page follow");
+        setconfig("qd", "enabled", "false"); save(); CHECK(rdf(FLI).find("enabled=false") != std::string::npos && rdf(SDI) == N, "the next Save goes there too");
+        discard(true); setconfig("menu", "key_o", "Out|@basic"); CHECK(rdf(FLI).find("key_o") != std::string::npos && rdf(FLB).find("key_o") == std::string::npos, "and the explorer's entry");
+        // flash:/ -> sd:/ leaves the one on flash:/
+        with(false, N, B, A, N);
+        CHECK(act("place") == "Set: Save writes to sd:/", "to sd:/"); save();
+        CHECK(rdf(SDI) == A && rdf(FLI) == A && rdf(SDB) == B && rdf(FLB) == N && picoConfigPath == "sd:/mzpico.ini", "both have it, the .bak there stays");
+        // an ini on sd:/ that boot refused: flash:/ is in use, the broken one becomes the .bak
+        with(false, "not an ini\r\n", N, A, N);
+        CHECK(conf().find("on   flash:/|") != std::string::npos, "flash:/ is shown"); act("place"); save();
+        CHECK(rdf(SDI) == A && rdf(SDB) == "not an ini\r\n", "replaced");
+        // no SD card
+        with(false, N, N, A, N); strcpy(devices[0].name, "flash"); device_count = 1;
+        { auto r = field(0); CHECK((r[1] & form::F_LOCK) && str(r, 72) == "No SD card" && act("place") == "!No SD card" && !star(), "no card: locked"); }
+        strcpy(devices[0].name, "sd"); device_count = 2;
+
+        // every step of a save fails once; then the card dies at it. A complete
+        // ini is there every time and saving again works
+        const struct { const char* name; bool sd, move; } ways[] = {{"on flash:/", false, false}, {"on sd:/", true, false}, {"sd:/ to flash:/", true, true}, {"flash:/ to sd:/", false, true}};
+        for (const auto& w : ways) for (int dead = 0; dead < 2; dead++) {
+            int broke = 0, n = 1;
+            for (; n < 60; n++) {
+                // the other volume has files of its own; a used flash:/ has none on sd:/ (that would be the one in use)
+                with(w.sd, w.sd ? A : N, B, w.sd ? B : A, B);
+                if (w.move) act("place");
+                setconfig("menu", "key_n", "New|@basic");
+                const std::string NEW = [&] { std::string t = A; return t.insert(t.find("\r\n[sramdisk]"), "key_n=New|@basic\r\n"); }();
+                ffstub_step = 0; ffstub_fail_at = n; ffstub_dead = dead;
+                const St s = save();
+                const bool hit = ffstub_step >= n;
+                ffstub_fail_at = 0;
+                const std::string si = rdf(SDI), sb = rdf(SDB), fi = rdf(FLI), fb = rdf(FLB), boot = si != N ? si : fi;
+                const auto whole = [&](const std::string& t) { return t == A || t == NEW; };
+                const std::string& ui = w.sd ? si : fi; const std::string& ub = w.sd ? sb : fb;
+                CHECK(whole(ui) || (ui == N && whole(ub)), "%s, step %d%s: a complete ini under one of its names", w.name, n, dead ? " and dead" : "");
+                if (s.ok()) CHECK(boot == NEW && !star(), "%s, step %d: said saved, and is", w.name, n);
+                else {
+                    broke++;
+                    CHECK(star(), "%s, step %d: still unsaved", w.name, n);
+                    if (!dead) CHECK(boot == A && picoConfigPath == (w.sd ? "sd:/mzpico.ini" : "flash:/mzpico.ini"), "%s, step %d: the card still starts with the old one", w.name, n);
+                    CHECK(save().ok() && !star(), "%s, step %d%s: saving again works", w.name, n, dead ? " and dead" : "");
+                    const std::string si2 = rdf(SDI), fi2 = rdf(FLI);
+                    CHECK((si2 != N ? si2 : fi2) == NEW && (w.move && w.sd ? rdf(SDB) : w.move ? fi2 : w.sd ? rdf(SDB) : rdf(FLB)) == A, "%s, step %d%s: new and old where they belong", w.name, n, dead ? " and dead" : "");
+                    if (w.move && w.sd) CHECK(rdf(FLB) == B, "%s, step %d%s: the .bak on flash:/ is what flash:/ had", w.name, n, dead ? " and dead" : "");
+                }
+                CHECK(rdf(SDI + ".tmp") == N && rdf(FLI + ".tmp") == N, "%s, step %d: no .tmp left at the end", w.name, n);
+                if (!hit) break;
+            }
+            CHECK(broke >= (w.move && w.sd ? 9 : 5) && n < 60, "%s: %d of %d steps broke the save", w.name, broke, n);
+        }
+        ffstub_dead = false;
+        { with(true, A, N, N, N); act("place"); int fault = 0; for (int n = 1; n < 30 && !fault; n++) { ffstub_step = 0; ffstub_fail_at = n; const St s = save(); ffstub_fail_at = 0; if (s.ff() == 22) fault = n; else if (s.ok()) { with(true, A, N, N, N); act("place"); } }
+          CHECK(fault && rdf(SDI) == A && rdf(FLI) == A && picoConfigPath == "sd:/mzpico.ini" && stars() == "Config", "the ini on sd:/ cannot be renamed: not saved, said so (step %d)", fault); }
+
+        // the explorer's writes keep the previous settings, and leave nothing behind
+        with(true, A, B, N, N); discard(true); setconfig("menu", "key_n", "New|@basic");
+        CHECK(rdf(SDB) == B && rdf(SDI + ".old") == N && rdf(SDI).find("key_n") != std::string::npos, "SETCONFIG leaves mzpico.bak");
+        for (int dead = 0; dead < 2; dead++) for (int n = 1; n < 30; n++) {
+            with(true, A, B, N, N); discard(true);
+            ffstub_dead = dead; ffstub_step = 0; ffstub_fail_at = n; const St s = setconfig("menu", "key_n", "New|@basic"); const bool hit = ffstub_step >= n; ffstub_fail_at = 0;
+            CHECK(rdf(SDB) == B && (s.ok() ? rdf(SDI) != A : rdf(SDI) == A || (dead && rdf(SDI + ".old") == A)), "SETCONFIG, step %d fails: ok %d, .bak '%.20s', ini '%.40s'", n, s.ok(), rdf(SDB).c_str(), rdf(SDI).c_str());
+            if (!hit) break;
+        }
+        ffstub_dead = false;
+
+        // previous settings, back and forth
+        with(true, A, B, N, N);
+        CHECK(str(field(1), 72).empty() && str(field(1), 136) == "From sd:/mzpico.bak", "there is one, nothing to ask");
+        CHECK(act("previous") == "Loaded: save+restart on Exit" && rdf(SDI) == A, "loaded, not written");
+        CHECK(stars() == "WiFi Sound Drives Clock Menu Devices", "the pages it changes: '%s'", stars().c_str());
+        CHECK(str(field(1), 72) == "Replace your changes? Y/N" && str(field(2), 72) == "Replace your changes? Y/N", "loading again would replace them: asked");
+        save(); CHECK(rdf(SDI) == B && rdf(SDB) == A && stars() == "", "saved: traded places");
+        act("previous"); save(); CHECK(rdf(SDI) == A && rdf(SDB) == B, "and once more");
+        with(true, A, A, N, N); CHECK(act("previous") == "The same as saved already" && stars() == "", "the same text: nothing unsaved");
+        with(true, A, B, N, N); act("place"); act("previous"); CHECK(names(save().pages()) == "" && rdf(FLI) == B && rdf(SDB) == A && rdf(SDI) == N, "with the place: both in one Save");
+        act("place"); CHECK(str(field(1), 72).find("No mzpico.bak on flash:/") == 0, "the volume in use counts, not the next one");
+        for (int n = 1; n < 40; n++) {          // no memory: refused as a whole
+            with(true, A, B, N, N); setconfig("qd", "enabled", "false");
+            g_mallocs = 0; g_fail_at = n; const std::string m = act(n & 1 ? "previous" : "default"); const bool hit = g_mallocs >= n; g_fail_at = 0;
+            CHECK(m == "Loaded: save+restart on Exit" || (m == "#17" && stars() == "Devices"), "malloc %d: '%s' '%s'", n, m.c_str(), stars().c_str());
+            if (!hit && n > 2) break;
+        }
+
+        // default settings, the WiFi network kept
+        {
+            char enc[wifi_secret::ENC_LEN + 1]; wifi_secret::encode("homepassword", enc);
+            const auto val = [&](const std::string& t, const char* key) { std::string v; form::ini_value(t.c_str(), "cloud", key, v); return v; };
+            const std::string home = A + "wifi_password_enc=" + enc + "\r\n";
+            with(true, home, N, N, N); seen.clear();
+            CHECK(act("default") == "Loaded: save+restart on Exit" && stars() == "Drives RAMdisk Clock Devices", "loaded: '%s'", stars().c_str());
+            save();
+            CHECK(rdf(SDI).find(mzpico_default_ini) == 0 && val(rdf(SDI), "wifi_ssid") == "Home" && val(rdf(SDI), "wifi_password_enc") == enc && val(rdf(SDI), "net_port").empty(), "the built-in text, the network, nothing else");
+            CHECK(rdf(SDB) == home && seen.find("homepassword") == std::string::npos && seen.find(std::string(enc).substr(3, 20)) == std::string::npos, "the old one is the previous one; the password was sent to nobody");
+            act("default"); CHECK(stars() == "", "again: the same");
+            with(true, home, N, N, N); wifiset("Other", "otherpassword"); act("default"); save();
+            CHECK(val(rdf(SDI), "wifi_ssid") == "Other", "an unsaved network is the current one");
+            with(true, "[menu]\r\nkey_b=Basic|@basic\r\n", N, N, N); act("default"); save(); CHECK(rdf(SDI) == mzpico_default_ini, "no network: the text as it is");
+            // plain passwords: of a backup, scrambled; the same password as now is no change
+            with(true, home, A + "wifi_password=homepassword\r\n", N, N); CHECK(act("previous") == "The same as saved already", "the same password in plain: no change ('%s')", stars().c_str());
+            with(true, home, A + "wifi_password=anotherone\r\n", N, N); act("previous"); CHECK(stars() == "WiFi", "another"); save();
+            CHECK(val(rdf(SDI), "wifi_password").empty() && wifi_secret::decode(val(rdf(SDI), "wifi_password_enc").c_str(), enc) == 0 && std::string(enc) == "anotherone", "scrambled");
+        }
+
+        // what was loaded waits for the restart; what was changed before can be taken back
+        boot_drives(); psg.v[0] = 20; g_sim_tz = "UTC0"; g_sim_tz_tried = false; g_sim_wifi_ssid = "Home"; g_sim_wifi_pass = "";
+        const auto running = [&](const char* d1, int vol, const char* tz) { return f.mounted[0] == d1 && psg.v[0] == vol && g_sim_tz == tz && g_sim_wifi_ssid == "Home"; };
+        with(true, A, B, N, N);
+        act("previous"); CHECK(running("sd:/a.dsk", 20, "UTC0"), "loaded: nothing in the card changes");
+        { const auto r = rows("drv=1fdc"); fcmd(form::OP_FIELD, 0, "drv=1fdc"); Rec q1(form::FIELD_SIZE); for (auto& b : q1) b = rd(); CHECK(str(q1, 165) == "After a restart: c.dsk" && str(r[1], 4).find("a.dsk") != std::string::npos, "Drives says so: '%s'", str(q1, 165).c_str()); }
+        discard(); CHECK(running("sd:/a.dsk", 20, "UTC0") && stars() == "", "discarded: neither");
+        audioset(0, 50); setconfig("psg", "volume", "50"); setconfig("clock", "timezone", "MSK-3"); set("drv=1fdc", form::ACT_SET, "", "image_disk1", "sd:/b.dsk");
+        act("previous"); CHECK(running("sd:/b.dsk", 50, "MSK-3"), "loaded over live changes: they go on");
+        discard(); CHECK(running("sd:/a.dsk", 20, "UTC0"), "and are taken back ('%s' %d %s)", f.mounted[0].c_str(), psg.v[0], g_sim_tz.c_str());
+        act("previous"); audioset(0, 60); setconfig("psg", "volume", "60"); set("drv=2fdc", form::ACT_SET, "", "image_disk2", "sd:/b.dsk");
+        CHECK(psg.v[0] == 60 && f.mounted[1] == "sd:/b.dsk" && f.cfg[1] == "sd:/dir", "changed after loading: at once, as ever");
+        save(); CHECK(f.cfg[1] == "sd:/b.dsk" && f.cfg[0] == "sd:/a.dsk" && f.mounted[0] == "sd:/a.dsk", "saved: a reset keeps the drive that was picked, and gives the loaded disk to nobody yet");
+        dev->softReset(); f.softReset(); CHECK(running("sd:/a.dsk", 60, "UTC0") && f.mounted[1] == "sd:/b.dsk", "a reset: the same");
+        with(true, rdf(SDI), N, N, N); setconfig("qd", "enabled", "false"); save(); CHECK(f.cfg[0] == "sd:/a.dsk", "nor at a later Save before the restart");
+        delete dev; dev = new UnicardDevice(); dev->init(); dev->readConfig(nullptr); boot_drives();   // the restart
+
+        // INICHECK judges what the save will leave
+        const std::string bad = "[menu]\r\n[sramdisk]\r\n[pico_mgr]\r\n[fdc]\r\nread_ports=1\r\n", good = "[menu]\r\n[sramdisk]\r\n[pico_mgr]\r\n";
+        with(true, good, N, bad, N); CHECK(inicheck().empty(), "sd:/ is read"); act("place"); CHECK(inicheck().empty(), "to flash:/: the good text replaces the bad one there");
+        setconfig("fdc", "read_ports", "1"); { auto r = inicheck(); CHECK(r.size() == 1 && str(r[0], 18) == "read_ports", "a problem of the unsaved text, not of the file on sd:/ (%zu)", r.size()); }
+        with(false, "not an ini\r\n", N, good, N); { auto r = inicheck(); CHECK(r.size() == 1 && r[0][1] == 1, "sd:/ is refused"); } act("place"); CHECK(inicheck().empty(), "to sd:/: it will be replaced");
+        CHECK(rdf(SDI) == "not an ini\r\n", "nothing written by a check");
+
+        CHECK(set("Config", form::ACT_SET, "", "check")[0] == '#', "the check is the Z80's");
+        dev->softReset(); rm(SDB); rm(FLB); rm(FLI); picoConfigPath = "sd:/mzpico.ini";
+        cmd(0x94); CHECK(st4().b[2] == uc::errNOT_IMPLEMENTED, "INIDEFAULT is gone");
+    }
+
+    // --- 16. the default ini: size of the draft
     open_with(mzpico_default_ini);
     set("dev=qd", form::ACT_NEXT, "qd", "enabled");
     CHECK(star(), "default ini");

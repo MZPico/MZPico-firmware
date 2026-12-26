@@ -149,15 +149,23 @@ int main() {
         }
         // Setup switched the controller off, it runs until the restart: what is saved counts for its resets
         {
-            drives::saved("[fdc]\r\nenabled=false\r\nimage_disk1=sd:/b.dsk\r\nimage_disk2=sd:/bas\r\n[qd]\r\nimage=sd:/q.mzq\r\n"); f.softReset();
+            drives::saved("[fdc]\r\nenabled=false\r\nimage_disk1=sd:/b.dsk\r\nimage_disk2=sd:/bas\r\n[qd]\r\nimage=sd:/q.mzq\r\n", false); f.softReset();
             CHECK(f.currentImage(0) == "sd:/b.dsk", "a controller switched off keeps its saved disks up to date ('%s')", f.currentImage(0).c_str());
-            drives::saved(ini().c_str()); f.softReset();
+            drives::saved(ini().c_str(), false); f.softReset();
         }
         // saved: from now on that is what a reset gives
         set("drv=1fdc", form::ACT_SET, "image_disk1", "sd:/b.dsk"); set("drv=2fdc", form::ACT_NEXT, "fs_disk2"); set("drv=2fdc", form::ACT_NEXT, "fs_disk2"); set("drv=0qd", form::ACT_NEXT, "write_protected");
-        drives::saved(ini().c_str());
+        drives::saved(ini().c_str(), false);
         f.setDriveContent(0, "sd:/a.dsk"); f.softReset(); q.softReset();
         CHECK(f.currentImage(0) == "sd:/b.dsk" && f.driveStatus(1).fs == 2 && q.isWriteProtected(), "saved: a reset gives the new configuration");
+        // settings loaded as a whole wait for the restart: only a drive the page
+        // itself changed is kept
+        set("drv=3fdc", form::ACT_SET, "image_disk3", "sd:/a.dsk"); set("drv=1fdc", form::ACT_NEXT, "write_protected1");
+        const std::string was = f.configImage(0);
+        drives::saved("[fdc]\r\nimage_disk1=sd:/none.dsk\r\nwrite_protected1=true\r\nimage_disk2=sd:/none.dsk\r\nimage_disk3=sd:/a.dsk\r\n[qd]\r\n", true);
+        f.softReset(); q.softReset();
+        CHECK(f.currentImage(0) == was && f.driveStatus(0).protect && f.driveStatus(1).dir && f.currentImage(2) == "sd:/a.dsk" && q.hasDisk(), "loaded and saved: a reset keeps what runs ('%s' '%s')", f.currentImage(0).c_str(), f.currentImage(1).c_str());
+        f.setDriveConfig(2, "", 0, false); f.ejectDrive(2);
         drives::discarded();
         CHECK(f.currentImage(0) == "sd:/b.dsk" && f.driveStatus(1).fs == 2 && q.isWriteProtected(), "and there is nothing left to take back");
         for (int d = 0; d < 4; d++) { f.setDriveConfig(d, "", 0, false); f.setDriveLive(d, 0, false); f.ejectDrive(d); }

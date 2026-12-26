@@ -9,6 +9,9 @@
 
 constexpr int FF_FLASH_FULL = 20;
 constexpr int FF_SD_FULL = 21;
+// Setup's file went to flash:/, but sd:/mzpico.ini could not be renamed: the
+// card would go on reading that one
+constexpr int FF_SD_INI_STAYS = 22;
 
 static inline FRESULT ff_full(const char* path) {
     return static_cast<FRESULT>(strncasecmp(path, "sd", 2) ? FF_FLASH_FULL : FF_SD_FULL);

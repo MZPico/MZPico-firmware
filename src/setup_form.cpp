@@ -9,6 +9,7 @@
 #include "dev_ports.hpp"
 #include "setup_page_drives.hpp"
 #include "setup_page_ramdisks.hpp"
+#include "setup_page_config.hpp"
 #include "setup_page_menu.hpp"
 #include "setup_page_sram.hpp"
 #include "wifi_secret.hpp"
@@ -783,7 +784,7 @@ static void build_card(const Ctx& c, Header& h, Sink sink, void* user) {
 // -------------------- the pages --------------------
 
 bool needs_ini(const char* page) {
-    return strcmp(page, "card") != 0;
+    return strcmp(page, "card") != 0 && strcmp(page, cfgpage::PAGE) != 0;
 }
 
 bool needs_card(const char* page) {
@@ -821,7 +822,7 @@ static const struct PageEntry { uint8_t kind; const char* label; uint8_t board; 
     { K_FORM, rdpage::PAGE, 0 },    // the RAM disks, in plain words (setup_page_ramdisks.cpp)
     { K_CLOCK, "Clock", 0 },
     { K_FORM, menu_page::LIST, 0 }, // the boot menu's entries, what starts at power-on
-    { K_CONFIG, "Config", 0 },      // the configuration files
+    { K_FORM, cfgpage::PAGE, 0 },   // where the ini is, whole settings loaded (setup_page_config.cpp)
     { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports, every key
     { K_EXIT, "Exit", 0 },          // last: save, restart, leave
 };
@@ -1047,6 +1048,7 @@ __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, 
 }
 
 bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
+    if (!strcmp(page, cfgpage::PAGE)) return cfgpage::build(h, sink, user);
     const bool rd = rdpage::is_page(page), drv = !rd && drives::is_page(page), menu = !rd && !drv && menu_page::is_page(page);
     if (rd || drv || menu) memset(&h, 0, sizeof(h));
     if (rd) return rdpage::build(c, page, h, sink, user);

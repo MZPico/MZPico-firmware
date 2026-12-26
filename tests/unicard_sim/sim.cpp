@@ -10,7 +10,7 @@
 #include "sharpmz_ascii.h"
 #include "embedded_mzf.hpp"
 #include "ini_check.hpp"
-#include DEFAULT_INI_INC   // const char mzpico_default_ini[] (src/fatfs_disk.c)
+#include "default_ini.h"   // mzpico_default_ini[] (src/fatfs_disk.c)
 #include "ini_move.hpp"
 #include <cstdio>
 #include <cstring>
@@ -312,12 +312,10 @@ int main() {
     cmd(uc::cmdRTCGETD); { uint8_t s[4]; st4(s); uint8_t d0 = rd(), d1 = rd(), d2 = rd(); CHECK(d0 == 20 && d1 == 12 && d2 == 46, "date kept after refusals (%d.%d.%d)", d0, d1, d2); }
     cmd(uc::cmdRTCSETD); wr(29); wr(2); wr(48); st_is(0x00, uc::cmdRTCSETD, 0x00, 0x00, "RTCSETD 29.2.2028 (leap year)");
     cmd(uc::cmdRTCGETT); { uint8_t s[4]; st4(s); uint8_t t0 = rd(), t1 = rd(); CHECK(t0 == 22 && t1 == 41, "a date alone keeps the time (%d:%d)", t0, t1); }
-    // --- 12f. RESTART flushes and reboots (stubbed); INIDEFAULT takes a volume
+    // --- 12f. RESTART flushes and reboots (stubbed)
     cmd(uc::cmdX_RESTART); CHECK(g_restarts == 0, "RESTART waits for its status read");
     st_is(0x00, uc::cmdX_RESTART, 0x00, 0x00, "RESTART answered"); CHECK(g_restarts == 1, "RESTART starts after the 4th status byte");
     cmd(uc::cmdX_RESTART); cmd(uc::cmdSTSR); st(); st(); cmd(uc::cmdX_INFO); CHECK(g_restarts == 1, "another command cancels an unread RESTART");
-    cmd(uc::cmdX_INIDEFAULT); wstr("sd:"); st_is(0x00, uc::cmdX_INIDEFAULT, 0x00, 0x00, "INIDEFAULT sd:");
-    cmd(uc::cmdX_INIDEFAULT); wstr("cloud:"); { uint8_t s[4]; st4(s); CHECK((s[0] & 0x80) && s[2] == uc::errFATFS, "INIDEFAULT refuses other volumes"); }
 
     // --- 12g. INI 0x9F: catalog (modes 0/1) and the loaded ini (modes 2/3)
     {
@@ -377,7 +375,7 @@ int main() {
       auto str = [](const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); };
       auto slurp = [&]() { std::ifstream f(root + "/mzpico.ini", std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
       auto pg = rows("", 10);
-      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Drives/6 RAMdisk/6 Clock/5 Menu/6 Config/3 Devices/6 Exit/7 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
+      { std::string l; for (auto& r : pg) l += str(r, 1) + "/" + std::to_string(r[0]) + " "; CHECK(l == "Card/0 Drives/6 RAMdisk/6 Clock/5 Menu/6 Config/6 Devices/6 Exit/7 ", "FORM pages (frugal, no W): '%s'", l.c_str()); }
       writefile(root + "/mzpico.ini", "; c\r\n[sramdisk]\r\nimage=@menu\r\n[fdc]\r\nimage_disk1 = sd:/a.dsk ; note\r\nFS_DISK1=cpm\r\nmy_key=7\r\n[qd]\r\nenabled=false\r\n[pico_mgr]\r\n[foo2]\r\nx=1\r\n");
       auto il = rows("ini");
       CHECK(il.size() == 7 && il[0][0] == form::VERSION && (il[0][1] & form::PF_LIST) && il[0][2] == 6 && str(il[0], 4) == "Sections of mzpico.ini:", "FORM ini: header, 5 sections + add (%zu)", il.size());

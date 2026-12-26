@@ -15,6 +15,7 @@
 #include "card_info.hpp"
 #include "ini_catalog.hpp"
 #include "setup_page_drives.hpp"
+#include "setup_page_config.hpp"
 #include "ini_check.hpp"
 #include "ini_edit.hpp"
 #include "ini_move.hpp"
@@ -332,10 +333,6 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdX_FORM:
         if (buf_[0] == form::OP_SAVE || buf_[0] == form::OP_DISCARD) cmdDraft(); else cmdForm();
         break;
-    case uc::cmdX_INIDEFAULT:
-        if (file_open_) { setError(uc::errBUSY); break; }
-        ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_), fil_)));
-        break;
     case uc::cmdX_COPY:      cmdCopy(); break;
     default:
         if (UnicardNet::isCmd(cmd_)) { netExec(); break; }
@@ -477,7 +474,6 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         setOk();
         restart_armed_ = true;
         break;
-    case uc::cmdX_INIDEFAULT: beginParams("S"); break;
     case uc::cmdX_INI:        beginParams("BS"); break;
     case uc::cmdX_INICHECK:   cmdIniCheck(); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
@@ -879,7 +875,7 @@ void UnicardDevice::cmdSetConfig() {
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
     draftBegin();
     ffDone(draftEnd(applyConfig(sec, key, val)));
-    sts_note_ = draft_pages_;
+    sts_note_ = draftPages();
 }
 
 // One key into the loaded config and its file, with what follows from it
@@ -1186,6 +1182,8 @@ void UnicardDevice::cmdForm() {
         if (!ini) return;
         c.ini = ini;
     }
+    const bool config = !strcmp(page.c_str(), cfgpage::PAGE);
+    if (config) configState();
     static form::Header h;
     if (op == form::OP_ROWS) {
         form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
@@ -1193,7 +1191,7 @@ void UnicardDevice::cmdForm() {
         const bool ok = form::build(c, page.c_str(), h, formSink, this);
         iniFree(ini);
         if (!ok) { std::vector<uint8_t>().swap(form_recs_); setError(uc::errBAD_PARAM); return; }
-        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), draft_pages_, form_recs_.data());
+        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), draftPages(), form_recs_.data());
         stream_ = Stream::FORM;
         streamNext();
         return;
@@ -1212,6 +1210,7 @@ void UnicardDevice::cmdForm() {
     // OP_SET: what it means, the write, then where the row went
     static form::Plan p;
     p.reset();
+    if (config) { draftConfig(key, p); return; }
     const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
     iniFree(ini);
     if (!ok) { setError(uc::errBAD_PARAM); return; }
@@ -1367,9 +1366,15 @@ void UnicardDevice::cmdIniCheck() {
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
     chk_ = static_cast<IniCheckRecord*>(malloc(sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS));
     if (!chk_) { ffDone(FR_NOT_ENOUGH_CORE); return; }
-    // the list and the draft are not there at the next boot
-    const uint32_t held = sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS + 8 + (draft_ ? strlen(draft_) + 9 : 0);
-    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS, held, picoConfigPath.c_str(), draft_);
+    // the unsaved changes as the file the next Save makes; moved to flash:/,
+    // the one on sd:/ will be gone
+    char* text = draft_;
+    if (!text && place_ && ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &text, nullptr) != FR_OK) text = nullptr;
+    // the list and this text are not there at the next boot
+    const uint32_t held = sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS + 8 + (text ? strlen(text) + 9 : 0);
+    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS, held, draftPath(), text,
+                                place_ == cfgpage::FLASH ? picoConfigPath.c_str() : nullptr);
+    iniFree(text);
     if (n < 0) { streamStop(); ffDone(FR_NOT_ENOUGH_CORE); return; }
     chk_n_ = static_cast<uint8_t>(n);
     chk_i_ = 0;

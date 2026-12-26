@@ -24,6 +24,7 @@ static uint32_t status() { uint32_t v = 0; for (int i = 0; i < 4; i++) { uint8_t
 static uint32_t fcmd(uint8_t op, uint8_t n) { cmd(uc::cmdX_FORM); wr(op); wr(n); for (int i = 0; i < 4; i++) wstr(""); return status(); }
 
 void draft_open(const char* path) {
+    if (!device_count) { strcpy(devices[0].name, "sd"); strcpy(devices[1].name, "flash"); device_count = 2; }
     if (!dev) { dev = new UnicardDevice(); dev->init(); }
     picoConfigPath = path;
     fcmd(form::OP_PAGES, 0);
@@ -32,6 +33,15 @@ bool draft_set(const char* sec, const char* key, const char* val) {
     cmd(uc::cmdX_SETCONFIG); wstr(sec); wstr(key); wstr(val);
     return (status() >> 24 & 0x80) == 0;
 }
+// The Config page: "place", "previous", "default"
+bool draft_config(const char* key) {
+    cmd(uc::cmdX_FORM); wr(form::OP_SET); wr(0); wstr("Config"); wstr(""); wstr(key); wstr("");
+    if (status() >> 24 & 0x80) return false;
+    uint8_t code = 1, b; for (unsigned i = 0; i < form::RESULT_SIZE; i++) { dev->getReadMappings()[1].fn(dev, 0x51, &b, 0); if (!i) code = b; }
+    return code == 0;
+}
+void draft_close() { fcmd(form::OP_DISCARD, 1); }
+const char* draft_file() { return picoConfigPath.c_str(); }
 // 0 = saved, else the FatFS code the Z80 is told
 int draft_save() { const uint32_t s = fcmd(form::OP_SAVE, 0); return s >> 24 & 0x80 ? (int)(s & 0xFF) : 0; }
 bool draft_unsaved() { cmd(uc::cmdX_FORM); wr(form::OP_ROWS); wr(0); wstr("ini"); for (int i = 0; i < 3; i++) wstr(""); status();

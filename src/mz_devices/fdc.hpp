@@ -50,6 +50,7 @@ public:
     int setDriveContent(uint8_t drive_id, const char* file_path);
     void ejectDrive(uint8_t drive_id); // leave the drive empty (session state)
     const std::string& currentImage(uint8_t drive_id) const { return cur_image[drive_id < FDC_NUM_DRIVES ? drive_id : 0]; }
+    const std::string& configImage(uint8_t drive_id) const { return cfg_image[drive_id < FDC_NUM_DRIVES ? drive_id : 0]; }
     // The Settings Drives page: what a drive holds right now, and a change
     // of its configuration while the device runs. setDriveLive: the write
     // protection acts at once, the folder format at the next directory mount.

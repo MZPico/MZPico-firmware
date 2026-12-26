@@ -169,6 +169,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/ini_catalog.cpp
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_changes.cpp
+    ${SRC_ROOT}/setup_page_config.cpp
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp
     ${SRC_ROOT}/setup_page_ramdisks.cpp
@@ -262,6 +263,7 @@ set_source_files_properties(
 set_source_files_properties(
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_changes.cpp
+    ${SRC_ROOT}/setup_page_config.cpp
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp
     ${SRC_ROOT}/mz_devices/setup_drives_live.cpp

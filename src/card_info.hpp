@@ -48,11 +48,3 @@ void card_info(uint8_t out[CARD_INFO_SIZE]);
 void card_restart(void);
 void card_restart_now(void);           // core 1, listen_loop idle branch; never returns
 bool card_restart_marker_take(void);   // at boot: was this a RESTART boot? (clears it)
-
-// INIDEFAULT (unicard 0x94): vol is "sd:" or "flash:". An existing
-// vol/mzpico.ini becomes vol/mzpico.bak (replacing an older backup), then
-// the built-in default configuration is written through f (the caller's
-// FIL: no ~600-byte static). Any failure after the rename puts the old
-// file back. Returns a FatFS result.
-#include "ff.h"
-int card_write_default_ini(const char* vol, FIL& f);

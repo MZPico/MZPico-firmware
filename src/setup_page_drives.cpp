@@ -176,6 +176,12 @@ static void path_line(const Drive& d, char* o) {      // o[29]
 static bool note_line(const Drive& d, char* o) {      // o[29]
     if (!d.running) { strcpy(o, "Not running: after a restart"); return true; }
     if (d.differs) {
+        // a reset puts something else into it than the ini says: settings
+        // that were loaded as a whole, or edited in All settings
+        if (!d.shown.empty() && !same_path(d.st.config, d.image)) {
+            snprintf(o, 29, "After a restart: %.11s", d.image.empty() ? "empty" : name_of(d.image, false).c_str());
+            return true;
+        }
         if (d.image.empty()) strcpy(o, "Until reset. ini: empty");
         // the configured disk is not in the drive: it did not mount (no
         // file, no RAM for a folder) or the explorer took it out - a reset
@@ -397,22 +403,30 @@ static void touch(const char* page, uint8_t what) {
     g_touched.push_back({page, what});
 }
 
-void saved(const char* ini) {
-    forget();
-    if (!live) return;
+static uint8_t touched_parts(const char* sec, unsigned n) {
+    for (const Touched& t : g_touched) if (t.page[4] == (char)('0' + n) && !strcasecmp(t.page.c_str() + 5, sec)) return t.what;
+    return 0;
+}
+
+void saved(const char* ini, bool restart) {
+    if (!live) { forget(); return; }
     std::vector<Sec> secs;
     scan(ini, secs);
     for (const Sec& s : secs) {
         for (unsigned n = s.qd ? 0 : 1; n <= (s.qd ? 0u : 4u); n++) {
             Drive& d = g_drive;
             describe(s, n, d);
-            const Want w{d.image.c_str(), d.fs_cfg, d.wp, CH_IMAGE, false};
+            const uint8_t what = restart ? touched_parts(s.name.c_str(), n) : CH_IMAGE;
+            if (!what) continue;
             // (d.running is false for a device the saved ini switches off: it
             // runs until the card restarts)
             static State now;
-            if (live->state(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, now)) live->keep(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, w);
+            if (!live->state(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, now)) continue;
+            const Want w{what & CH_IMAGE ? d.image.c_str() : now.config.c_str(), d.fs_cfg, d.wp, CH_IMAGE, false};
+            live->keep(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, w);
         }
     }
+    forget();
 }
 
 void discarded() {
