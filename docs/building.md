@@ -75,6 +75,12 @@ the protocol and storage logic:
 | `bash tests/core_stack/run.sh` | The stack marks and the borrowed boot stack (needs `qemu-system-arm`) |
 | `bash tests/wifi_secret/run.sh` | The scrambled WiFi password: the hash and cipher against their RFC vectors, round trips, another card, damage (also run by the unicard harness, which adds the Settings side: `tests/unicard_sim/wifi.cpp`) |
 
+On the MZ-800 itself, small programs written by the scripts in `tests/`:
+`make_stktest_mzf.py` (the depth both core stacks have reached,
+[core stacks](design/core-stacks.md#measuring-on-the-card)) and
+`make_srtest_mzf.py` (a refused write must leave no trace on the read-only
+SRAM card).
+
 ## See also
 
 - [Design notes](design/README.md) · [Release notes](../CHANGELOG.md)
