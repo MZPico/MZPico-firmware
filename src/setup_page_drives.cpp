@@ -20,7 +20,7 @@ static constexpr unsigned NAME_W = 12;        // an 8.3 name
 static constexpr unsigned SUB_W = 14;         // "Write protect" and a gap
 static const char PAGE[] = "Drives";          // the page's name is its label in the page list
 static const char SUB[] = "drv=";             // + drive digit + section: one drive
-static const char RESTART[] = "Saved: restart on Config";
+static const char RESTART[] = "Set: save+restart on Exit";
 
 // -------------------- the [fdc*] and [qd*] sections of the ini --------------------
 
@@ -179,8 +179,8 @@ static bool note_line(const Drive& d, char* o) {      // o[29]
         if (d.image.empty()) strcpy(o, "Until reset. ini: empty");
         // the configured disk is not in the drive: it did not mount (no
         // file, no RAM for a folder) or the explorer took it out - a reset
-        // does not end that state, it tries the disk again
-        else if (d.shown.empty()) snprintf(o, 29, "Reset tries: %.15s", name_of(d.image, false).c_str());
+        // does not end that state
+        else if (d.shown.empty()) snprintf(o, 29, "Not mounted. ini: %.10s", name_of(d.image, false).c_str());
         else snprintf(o, 29, "Until reset. ini: %.10s", name_of(d.image, false).c_str());
         return true;
     }
@@ -387,7 +387,51 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* key, const ch
     return true;
 }
 
-void applied(const Ctx& c, const char* page, Plan& p) {
+// The drives applied() changed while the change was not saved: page (names
+// the drive) and which parts (What bits)
+struct Touched { std::string page; uint8_t what; };
+static std::vector<Touched> g_touched;
+
+static void touch(const char* page, uint8_t what) {
+    for (Touched& t : g_touched) if (t.page == page) { t.what |= what; return; }
+    g_touched.push_back({page, what});
+}
+
+void saved(const char* ini) {
+    forget();
+    if (!live) return;
+    std::vector<Sec> secs;
+    scan(ini, secs);
+    for (const Sec& s : secs) {
+        for (unsigned n = s.qd ? 0 : 1; n <= (s.qd ? 0u : 4u); n++) {
+            Drive& d = g_drive;
+            describe(s, n, d);
+            const Want w{d.image.c_str(), d.fs_cfg, d.wp, CH_IMAGE, false};
+            // (d.running is false for a device the saved ini switches off: it
+            // runs until the card restarts)
+            static State now;
+            if (live->state(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, now)) live->keep(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, w);
+        }
+    }
+}
+
+void discarded() {
+    // first every disk out that has to go: two drives may have traded theirs,
+    // and an image or a folder is in one drive only
+    for (int mount = 0; live && mount < 2; mount++) {
+        for (const Touched& t : g_touched) {
+            const bool qd = t.page[4] == '0';
+            const unsigned unit = qd ? 0 : (unsigned)(t.page[4] - '1');
+            if (mount) live->revert(t.page.c_str() + 5, qd, unit, t.what & CH_IMAGE);
+            else if (t.what & CH_IMAGE) live->eject(t.page.c_str() + 5, qd, unit);
+        }
+    }
+    forget();
+}
+
+void forget() { std::vector<Touched>().swap(g_touched); }
+
+void applied(const Ctx& c, const char* page, Plan& p, bool draft) {
     if (!live || p.code || !p.write) return;
     std::vector<Sec> secs;
     scan(c.ini, secs);
@@ -398,20 +442,21 @@ void applied(const Ctx& c, const char* page, Plan& p) {
     describe(*s, n, d);
     if (!d.running) return;                   // the device starts with the next restart: RESTART stands
     const What what = !strcasecmp(p.wkey.c_str(), d.k_image) ? CH_IMAGE : !strcasecmp(p.wkey.c_str(), d.k_wp) ? CH_WP : CH_FS;
-    const Want w{d.image.c_str(), d.fs_cfg, d.wp, what};
+    const Want w{d.image.c_str(), d.fs_cfg, d.wp, what, draft};
+    if (draft) touch(page, what);
     const unsigned unit = s->qd ? 0 : n - 1;
     const int r = live->apply(s->name.c_str(), s->qd, unit, w);
     static State now;
     live->state(s->name.c_str(), s->qd, unit, now);
     if (what == CH_IMAGE) {
-        strcpy(p.msg, r == R_NO_RAM ? "Saved, no RAM to mount it" : r != R_OK ? "Saved, but it did not open"
-                    : d.image.empty() ? "Saved. The drive is empty" : "Saved. It is in the drive");
+        strcpy(p.msg, r == R_NO_RAM ? "Set, no RAM to mount it" : r != R_OK ? "Set, but it did not open"
+                    : d.image.empty() ? "The drive is empty now" : "It is in the drive now");
     } else if (what == CH_WP) {
-        strcpy(p.msg, d.wp ? "Saved. Protected now" : now.read_only ? "Saved. The file is read-only" : "Saved. Writable now");
+        strcpy(p.msg, d.wp ? "Protected now" : now.read_only ? "Set. The file is read-only" : "Writable now");
     } else {
-        if (r != R_OK) strcpy(p.msg, "Saved, no RAM to mount it");
-        else if (now.dir && now.fs) snprintf(p.msg, sizeof(p.msg), "Saved. Shown as %s now", fs_name(now.fs));
-        else strcpy(p.msg, "Saved. Used for a folder");
+        if (r != R_OK) strcpy(p.msg, "Set, no RAM to mount it");
+        else if (now.dir && now.fs) snprintf(p.msg, sizeof(p.msg), "Shown as %s now", fs_name(now.fs));
+        else strcpy(p.msg, "Set. Used for a folder");
     }
 }
 

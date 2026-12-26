@@ -530,7 +530,7 @@ NOINLINE static bool build_adv(const form::Ctx& c, const char* sec, form::Header
     put(f.sec, d[i].sec.c_str(), 31);
     snprintf(f.key, sizeof(f.key), "=%.30s", d[i].sec.c_str());
     strcpy(f.line1, "Fine tuning of learning");
-    strcpy(f.line2, "As on the Options page");
+    strcpy(f.line2, "Every key of the section");
     sink(f, user);
     return true;
 }
@@ -560,7 +560,7 @@ NOINLINE static int check(const Disk& n, const Disk& o, uint32_t ram, char* msg)
         return 2;
     }
     if (v.disk == FIT_NO) { disk_line(v, msg); return 2; }
-    if (v.ram == FIT_MAYBE || v.disk == FIT_MAYBE) { strcpy(msg, "Saved, but it may not fit"); return 1; }
+    if (v.ram == FIT_MAYBE || v.disk == FIT_MAYBE) { strcpy(msg, "Set, but it may not fit"); return 1; }
     return 0;
 }
 
@@ -693,7 +693,7 @@ NOINLINE static bool plan_main(const form::Ctx& c, uint8_t act, const char* sec,
             // an image that is there brings its size (a 512K image is a 512K disk)
             if (n.st == ST_FILE && n.fsize) {
                 const uint32_t s = n.paged() || n.cow() ? (n.fsize + 0xffff) & 0xffff0000u : n.fsize;
-                if (s != n.size_key()) { n.set("size", size_text(s)); note = "Saved: size is the image's"; }
+                if (s != n.size_key()) { n.set("size", size_text(s)); note = "Set: size is the image's"; }
             } else if (!n.size()) n.set("size", size_text(K64));
         }
     } else if (!strcasecmp(key, "read_only")) {
@@ -705,7 +705,7 @@ NOINLINE static bool plan_main(const form::Ctx& c, uint8_t act, const char* sec,
     } else return false;
 
     // back in RAM with a size only a file could hold: it was cut (to_backing)
-    if (n.backing() == B_RAM && old.backing() != B_RAM && strcmp(n.get("size"), old.get("size"))) note = "Saved: 64K is what RAM holds";
+    if (n.backing() == B_RAM && old.backing() != B_RAM && strcmp(n.get("size"), old.get("size"))) note = "Set: 64K is what RAM holds";
     const int r = sizing ? check(n, o, ram, why) : 0;
     if (r == 2) { refuse(p, why); return true; }
     std::vector<Change> ch;
@@ -723,12 +723,12 @@ NOINLINE static bool plan_main(const form::Ctx& c, uint8_t act, const char* sec,
     p.wkey = ch[0].key;
     p.wval = ch[0].val;
     for (size_t i = 1; i < ch.size(); i++) p.more.push_back({old.sec, ch[i].key, ch[i].val});
-    strcpy(p.msg, r == 1 ? why : note ? note : "Saved: restart on Config");
+    strcpy(p.msg, r == 1 ? why : note ? note : "Set: save+restart on Exit");
     return true;
 }
 
 // The cow details: plain keys of the section, with the catalog's ranges
-// and choices (as the Options page takes them), plus the RAM check for the
+// and choices (as "All settings" takes them), plus the RAM check for the
 // pool
 NOINLINE static bool plan_adv(const form::Ctx& c, const char* page, uint8_t act, const char* key, const char* value, Plan& p) {
     const std::unique_ptr<Work> wk(work(c.ini));
@@ -777,7 +777,7 @@ NOINLINE static bool plan_adv(const form::Ctx& c, const char* page, uint8_t act,
     p.wsec = d[w].sec;
     p.wkey = k->key;
     p.wval = n.get(k->key);
-    strcpy(p.msg, r == 1 ? why : "Saved: restart on Config");
+    strcpy(p.msg, r == 1 ? why : "Set: save+restart on Exit");
     return true;
 }
 

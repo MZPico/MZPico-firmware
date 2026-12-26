@@ -19,7 +19,7 @@ connects to your WiFi network and adds:
 
 The card joins at once and remembers the network: from now on it connects by
 itself at every start. The WiFi page shows the state and the card's IP
-address. Details: [Settings → WiFi](settings.md#wifi).
+address. Details: [Setup → WiFi](settings.md#wifi).
 
 Or put the credentials into `mzpico.ini`:
 
@@ -34,8 +34,8 @@ stays on when connected.
 
 ### The password in `mzpico.ini`
 
-A password entered on the MZ-800 (Settings → WiFi, or the `wifi_password`
-row of Options) is not written in plain text. The card stores it as
+A password entered on the MZ-800 (Setup → WiFi, or the `wifi_password`
+row of Devices → All settings) is not written in plain text. The card stores it as
 
 ```ini
 wifi_password_enc=v1:Y_AMqLcJa_cqpp7QWFXadOL_wv77kes...
@@ -43,20 +43,20 @@ wifi_password_enc=v1:Y_AMqLcJa_cqpp7QWFXadOL_wv77kes...
 
 scrambled with a key made from this Pico's unique ID. A plain
 `wifi_password=` line that you typed on a PC keeps working, and is replaced
-by the scrambled one the next time you open Settings (or save a network on
+by the scrambled one the next time you open Setup (or save a network on
 the WiFi page). If both lines are present, the plain one is used — you just
-edited the file. Settings shows the password as `********` and never sends
+edited the file. Setup shows the password as `********` and never sends
 the stored one to the MZ-800.
 
 What this is for, and what it is not:
 
 - **It protects the file.** An `mzpico.ini`, an SD card or a screenshot of
-  Settings that you share, post in a forum or attach to a bug report no
+  Setup that you share, post in a forum or attach to a bug report no
   longer contains your WiFi password in readable form.
 - **It does not protect against someone who holds the card.** The firmware
   is open source and the Pico's ID can be read from the Pico, so whoever has
   both the card and its ini can decode the password. The ID is also shown on
-  the Settings **Card** page ("Pico ID"): an ini *together with* that ID (for
+  the Setup **Card** page ("Pico ID"): an ini *together with* that ID (for
   example a Card-page screenshot of the same card) is enough. Share one or
   the other, not both — or remove the `wifi_password_enc` line first.
 - **It belongs to one card.** An SD card moved to another MZPico, or an ini
@@ -91,14 +91,14 @@ hours. Files the MZ-800 saves get the right date and time, and Unicard
 software reads the real time. Because the card has no battery for its clock,
 this is also how the time comes back after the card restarts.
 
-Choose your time zone in **Settings → Clock** (the default is Central
+Choose your time zone in **Setup → Clock** (the default is Central
 Europe, with summer time). The server can be changed there too; `off`
-disables network time. See [Settings → Clock](settings.md#clock).
+disables network time. See [Setup → Clock](settings.md#clock).
 
 ## REST API
 
 The card answers simple HTTP requests on port **8080** of its IP address
-(shown on Settings → WiFi), for example `http://192.168.1.50:8080/api/status`:
+(shown on Setup → WiFi), for example `http://192.168.1.50:8080/api/status`:
 
 | Request | Answer |
 |---------|--------|
@@ -122,4 +122,4 @@ game developers: [NET extension](design/net-extension.md).
 
 ## See also
 
-- [Settings → WiFi](settings.md#wifi) · [Configuration → `[cloud]`](configuration.md#cloud--wifi-pico-w) · [Troubleshooting](troubleshooting.md)
+- [Setup → WiFi](settings.md#wifi) · [Configuration → `[cloud]`](configuration.md#cloud--wifi-pico-w) · [Troubleshooting](troubleshooting.md)

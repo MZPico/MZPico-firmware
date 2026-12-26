@@ -15,6 +15,16 @@ cc -O1 -g -w $SAN -I $C/stubs -I $R $D -c $R/flash_fs.c -o $OUT/flash_fs.o &
 # (quoted includes look beside the source first: copies, so the stubs win)
 cp $R/byte_source/file_source.cpp $R/byte_source/file_source.hpp $R/byte_source/cached_source.cpp $R/byte_source/cached_source.hpp $R/byte_source/byte_source.hpp $OUT/
 wait
+# the unicard device with its harness' stubs, but the real ff.h
+mkdir $OUT/u
+for h in ../unicard_sim/stubs/*.h*; do [ "$(basename $h)" = ff.h ] || cp $h $OUT/u/; done
+sed -i "s,\.\./\.\./\.\./src/mzf_basic,mzf_basic," $OUT/u/embedded_mzf.hpp
+PAGES="$R/setup_changes.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp"
+for f in draft.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/ini_check.cpp $R/ini_check_run.cpp; do
+    g++ -std=c++17 -O1 -g -w $SAN -DUNICARD_HOST_SIM -I $OUT/u -I $R -I $R/mz_devices -I $R/byte_source -I $FF -c $f -o $OUT/u_$(basename $f .cpp).o &
+done
+cc -O1 -w -c $R/byte_source/sharpmz_ascii.c -o $OUT/sharpmz.o; cc -O1 -w -I $R -c $R/tz.c -o $OUT/tz.o
+wait
 g++ -std=c++17 -O1 -g -w $SAN $D -I stubs -I $C/stubs -I $OUT -I $R -I $FF \
-    test.cpp $OUT/file_source.cpp $OUT/cached_source.cpp $C/flash_sim.cpp $R/ini_move.cpp $OUT/*.o -o $OUT/t
+    test.cpp $OUT/file_source.cpp $OUT/cached_source.cpp $C/flash_sim.cpp $R/ini_edit.cpp $OUT/*.o -o $OUT/t
 $OUT/t

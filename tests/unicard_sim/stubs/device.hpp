@@ -12,8 +12,8 @@ struct FDCDevice {
     struct DriveStatus { bool mounted, dir, read_only, protect; uint8_t fs; };
     std::vector<std::string> mounted = std::vector<std::string>(4);
     std::vector<std::string> cfg = std::vector<std::string>(4);
-    uint8_t fs_cfg[4] = {0, 0, 0, 0}, fs_now[4] = {0, 0, 0, 0};
-    bool wp[4] = {false, false, false, false}, dir[4] = {false, false, false, false};
+    uint8_t fs_cfg[4] = {0, 0, 0, 0}, fs_now[4] = {0, 0, 0, 0}, cfg_fs[4] = {0, 0, 0, 0};
+    bool wp[4] = {false, false, false, false}, cfg_wp[4] = {false, false, false, false}, dir[4] = {false, false, false, false};
     int mounts = 0;
     std::string fail;
     int setDriveContent(uint8_t d, const char* p) {
@@ -30,26 +30,33 @@ struct FDCDevice {
     void ejectDrive(uint8_t d) { if (d <= 3) { mounted[d].clear(); dir[d] = false; fs_now[d] = 0; } }
     const std::string& currentImage(uint8_t d) const { return mounted[d]; }
     DriveStatus driveStatus(uint8_t d) const { return DriveStatus{!mounted[d].empty(), dir[d], false, wp[d], fs_now[d]}; }
-    void setDriveConfig(uint8_t d, const char* image, uint8_t fs, bool w) { cfg[d] = image; fs_cfg[d] = fs; wp[d] = w; }
+    void setDriveLive(uint8_t d, uint8_t fs, bool w) { fs_cfg[d] = fs; wp[d] = w; }
+    void setDriveConfig(uint8_t d, const char* image, uint8_t fs, bool w) { cfg[d] = image; cfg_fs[d] = fs; cfg_wp[d] = w; }
+    void revertDrive(uint8_t d, bool content) {
+        const bool again = dir[d] && fs_cfg[d] != cfg_fs[d];
+        fs_cfg[d] = cfg_fs[d]; wp[d] = cfg_wp[d];
+        if (content) { if (cfg[d].empty()) ejectDrive(d); else setDriveContent(d, cfg[d].c_str()); }
+        else if (again) { const std::string cur = mounted[d]; setDriveContent(d, cur.c_str()); }
+    }
     void softReset() {
         for (uint8_t d = 0; d < 4; d++) {
-            if (mounted[d] == cfg[d]) continue;
-            if (cfg[d].empty()) ejectDrive(d); else setDriveContent(d, cfg[d].c_str());
+            revertDrive(d, mounted[d] != cfg[d]);
         }
     }
 };
 struct QDDevice {
     std::string path, cfg, fail;
-    bool wp = false;
+    bool wp = false, cfg_wp = false;
     int opens = 0;
     void setDriveContent(const std::string& p) { path = p; opens++; }
     const std::string& currentImage() const { return path; }
     bool hasDisk() const { return !path.empty() && path != fail; }
-    void setConfigPath(const std::string& p) { cfg = p; }
+    void setConfig(const std::string& p, bool w) { cfg = p; cfg_wp = w; }
+    void revert(bool content) { wp = cfg_wp; if (content) setDriveContent(cfg); }
     bool isDirMount() const { return hasDisk() && stub_is_dir(path); }
     bool imageReadOnly() const { return false; }
     void setWriteProtected(bool on) { wp = on; if (hasDisk()) opens++; }
-    void softReset() { if (path != cfg) { path = cfg; opens++; } }
+    void softReset() { wp = cfg_wp; if (path != cfg) { path = cfg; opens++; } }
 };
 extern FDCDevice* fdc;
 extern QDDevice* qd;

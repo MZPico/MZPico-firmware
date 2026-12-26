@@ -102,11 +102,12 @@ The SD driver's error report is included (`error_message_printf` +
 | unicard FDDMOUNT, floppy, the old folder commits first | 4136 | 2384 |
 | unicard FDDMOUNT, floppy, mount only | 3312 | 2144 |
 | unicard FDDMOUNT, Quick Disk folder | 3728 | 2040 |
-| unicard SETCONFIG / WIFISET (ini rewrite) | 2672 | 2064 / 2040 |
+| unicard SETCONFIG / WIFISET (ini rewrite) | 2672 | 2056 / 2072 |
 | unicard INI / COPY / OPEN / READDIR | 2568 / 2360 / 2264 / 2096 | 1984 / 1752 / 1656 / 1488 |
 | unicard INICHECK (the check before a restart) | - | 1888 |
-| Settings, FORM: **a Drives change made at once, the old folder commits first** | - | **2544** |
-| Settings, FORM: a Drives change made at once, mount only | - | 2360 |
+| Settings, FORM: **a Drives change made at once, the old folder commits first** | - | **2592** |
+| Settings, FORM: a Drives change made at once, mount only | - | 2408 |
+| Settings, FORM: SAVE / DISCARD (disks mounted again, the old folder commits) | - | 2056 / 2488 |
 | Settings, FORM: page list, first opening (password scrambled, two ini rewrites; W) | - | 2200 |
 | Settings, FORM: a change written (ini rewrite) / a line moved | - | 2128 / 2064 |
 | Settings, FORM: deciding a change: RAM disks / power-on / SRAM card / built-in / Menu / Drives | - | 2032 / 1968 / 1904 / 1552 / 1128 / 928 |
@@ -116,13 +117,13 @@ The SD driver's error report is included (`error_message_printf` +
 | FDC write port (flush, a folder's commit) | 3696 | 2240 |
 | Quick Disk read / write (rescan, save engine) | 3352 / 3328 | 2224 / 2200 |
 | RAM disk / pico_rd / SRAM disk handlers | 1896 | 1288 |
-| Z80 reset: `flushAll` / `softResetAll` | 3544 / 4064 | 2088 / 2312 |
+| Z80 reset: `flushAll` / `softResetAll` / of it Settings' unsaved changes | 3544 / 4064 / - | 2088 / 2448 / 440 |
 | Settings restart (`card_restart_now`) | 3552 | 2096 |
-| **deepest after boot** | **4272** | **2604** |
+| **deepest after boot** | **4272** | **2652** |
 
 So v0.7.0 was at or just over the 4 KB on the commit paths (and 4.7 KB over - 5.4 KB
 when it reported a syntax error - during every boot's ini parse, into heap that is free at that moment);
-v0.8.0 leaves **~1490 bytes** under the deepest handler path and ~1080
+v0.8.0 leaves **~1440 bytes** under the deepest handler path and ~1080
 under the deepest boot path. Add ~64 bytes for the one interrupt core 1
 takes (the flash lockout request of the other core). (The deepest-after-boot
 row goes through the dispatch for shared ports, 60 bytes more than the

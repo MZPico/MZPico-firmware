@@ -3,7 +3,9 @@
 How the Settings program (`@setup`, `external/manager/setup.c`) gets its
 pages since issue #26. The user-facing description is
 [../settings.md](../settings.md); the record layouts are in
-`src/setup_form.hpp`.
+`src/setup_form.hpp`. The program is called **Setup** for the user since
+v0.8.0; this note, the code and the file names keep "Settings". What it calls
+the Options page or editor is Devices -> "All settings (expert)..." now.
 
 ## Why
 
@@ -18,7 +20,7 @@ keeps one generic renderer/editor.
 | compiled code | 32,467 B | 19,557 B |
 | constant data (texts) | 3,930 B | 2,958 B |
 | variables (BSS) | 8,113 B | 2,122 B |
-| end of the program (`__tail`) | 0xC650 | 0x7719 (0x97C3 with every page of v0.8.0) |
+| end of the program (`__tail`) | 0xC650 | 0x7719 (0xA043 with every page of v0.8.0) |
 | free below the stack | 2,480 B | 22,759 B |
 
 (The Devices page and the WiFi page's advanced form, issue #31, added 202
@@ -42,6 +44,8 @@ strings; the unused ones are sent empty).
 | 2 FIELD | Everything about row `n` of `page` | 194 bytes: widget, flags, num, aux[3], section[32], key[32], edit[64], line1[29], line2[29] |
 | 3 SET | Changes the row `key` of `section`; `n` = what to do (0 write `value` - an empty `value` removes the key, and key `*` with an empty `value` removes the whole section, as SETCONFIG does; 1 next/toggle; 2 back to the default; 3 "may this new key be added?") | 63 bytes: code (0 done, 1 refused), row to select, msg[29], name[32] |
 | 4 DIR | One window of the directory `page` for the file picker: `section` = what the row accepts, `n` = mode and anchor kind, `key` = the anchor name | 67-byte records: a header (version, flags, count, cursor, hint[29], msg[29]), then up to 14 entries: kind, size[6], name[60] |
+| 5 SAVE | Writes the draft to `mzpico.ini` | none; status bytes 2 and 3 = the pages that hold unsaved changes |
+| 6 DISCARD | Drops the draft; `n` = 1: and closes it (Settings is left) | as SAVE |
 
 Design points:
 
@@ -52,9 +56,10 @@ Design points:
   bytes. Section, key, the text an editor starts with and the two help
   lines arrive with FIELD when the cursor reaches a row (one round trip per
   cursor move).
-- **Nothing is cached on the card.** Every call reads the loaded
-  `mzpico.ini` again (it is at most 16 KB), so the rows always show the
-  file. After a SET the Z80 loads the rows again.
+- **Nothing is cached on the card** but the unsaved changes
+  ([the draft](#the-draft-issue-57)). Every call reads the loaded
+  `mzpico.ini` again (it is at most 16 KB), or the draft of it. After a SET
+  the Z80 loads the rows again.
 - **SET decides on the card**: toggling, stepping a choice (`auto` = the key
   omitted), number and port ranges, "Needed for the menu", naming a new
   section (`fdc2`…). The write itself is the SETCONFIG path
@@ -78,11 +83,10 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider (on a 
 |---|---|---|
 | `card` | info rows built from the CARDINFO record | Card |
 | `sound` | one slider per level of the psg/ctc sections this board runs (aux: AUDIOSET control, test channel, PSG port) | Sound |
-| `ini0` | the sections, as the Options page shows them before CR | Options |
-| `ini` | the sections with descriptions, "Add a section..." | Options, entered |
-| `types` | section types that can be added; SET adds one | Options → Add a section |
-| `=<section>` | the keys of a section: the catalog's (`src/ini_catalog.cpp`), then the file's own, "Add a key..." | Options → a section |
-| `Devices` | one link row per device: name, on/off, base port (issue #31) | Devices (a `K_FORM` page) |
+| `ini` | the sections with descriptions, "Add a section..." | Devices → All settings |
+| `types` | section types that can be added; SET adds one | All settings → Add a section |
+| `=<section>` | the keys of a section: the catalog's (`src/ini_catalog.cpp`), then the file's own, "Add a key..." | All settings → a section, a device's "All its settings..." |
+| `Devices` | one link row per device: name, on/off, base port (issue #31); the last row opens `ini` | Devices (a `K_FORM` page) |
 | `dev=<section>` | one device: its switch, its base port, a link to `=<section>`; an `sramdisk` section also "Boots at start", "Read only", "Copy into RAM", "Size" (issue #43) | Devices → a device |
 | `net` | `[cloud] net_relay`, `net_port` (Pico W) | WiFi → `A` |
 | `Drives` | one link row per floppy drive and Quick Disk: what is in it (issue #28) | Drives (a `K_FORM` page) |
@@ -93,7 +97,9 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider (on a 
 | `menu=<ini key>` | one entry: Key, Name, Starts, Move up, Move down | Menu → an entry |
 
 Hand-written on the Z80, on purpose: the WiFi scan and connect dialog, the
-Clock page and its dialogs, the Config actions and restart, and on the
+Clock page and its dialogs, the actions of the Config and Exit pages, the
+section list of `ini` (`all_settings`: DEL removes a section; `form_open`
+hands it over, so a link row is enough to get there), and on the
 Sound page the slider drawing, the live preview (AUDIOSET), the test tone
 and save-on-leave.
 
@@ -120,7 +126,7 @@ setup.c) and comes back to the row it left. `Devices` → `dev=<section>` →
   a word). Only the changed device is checked: a clash elsewhere in the file
   does not block an unrelated change.
 - **Refused or said.** `dev=<section>` refuses (code 1, nothing written).
-  For a device that is switched off, a new port is written with "Saved, but
+  For a device that is switched off, a new port is written with "Set, but
   … uses …"; switching it on is then refused. `=<section>` (Options) writes
   and says the same sentence: it stays the editor for everything the file
   allows.
@@ -145,10 +151,10 @@ did not change for it: link rows, a `W_FILE` row, a choice and a toggle.
   devices through `drives::live` — two function pointers (`state`, `apply`)
   that `src/mz_devices/setup_drives_live.cpp` installs at start. Without
   them (the per-board forms test) every drive is "not running" and a change
-  is the usual "Saved: restart on Config".
+  is the usual "Set: save+restart on Exit".
 - **A row shows what is in the drive**, not what the ini says, when the
   device runs; if the two differ the help line says `Until reset. ini:
-  <name>` (an explorer F3 mount) or `Reset tries: <name>` (the drive is
+  <name>` (an explorer F3 mount) or `Not mounted. ini: <name>` (the drive is
   empty: the configured disk did not mount or was taken out) and the
   picker row's edit text is empty, so that any pick is sent (the Z80 skips a
   SET whose value equals the edit text).
@@ -165,7 +171,7 @@ did not change for it: link rows, a `W_FILE` row, a choice and a toggle.
   EXWAIT). Write protection never remounts a floppy; the Quick Disk opens
   its image again (`setWriteProtected` always did).
 - **The write comes first.** A mount that fails afterwards (no RAM for a
-  folder's model, a file that does not open) leaves the setting saved and
+  folder's model, a file that does not open) leaves the setting changed and
   the drive empty, and the answer says so; the reset-revert image is the
   ini's, so a reset tries again, as a restart would.
 - **Off or absent controllers** are one link row to `dev=<section>`: the
@@ -256,7 +262,8 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
   `applyConfig` -> `setConfigKey` updates it with every write, in the
   file's order (a replaced key in place, a new one at the end), and
   `moveConfig` does the same for a move or a key change. So the page
-  needs nothing of its own for "the menu shows it at once"; the sim checks
+  needs nothing of its own for the menu program to show it (once it is saved:
+  a draft leaves the copy alone and SAVE fills it from the new text); the sim checks
   GETCONFIG after every kind of change. Keys are written lower case, as
   iniparser keeps them in RAM.
 - **The rules** are menu.c's, restated in `setup_page_menu.hpp`: the key is
@@ -266,7 +273,7 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
   (`MAX_MENU_ITEMS` 18 = F Q C M + 13 + Settings); 24 characters of name;
   name|target at most 63 (GETCONFIG's value field).
 - **The order** (issue #44): see [Moving a line](#moving-a-line-issue-44).
-- Known, not touched here: `rewrite_ini` appends a new key after a comment
+- Known, not touched here: `ini_edit::set` appends a new key after a comment
   block that follows the section's last key, even when that block belongs
   to the next section header (the default ini: a new `[menu]` entry lands
   under "; SRAM memory card ..."). The file still parses the same.
@@ -314,22 +321,22 @@ the card's, the list with a yes/no below it is the program's.
   (error 1) or a failed command must not keep anyone from restarting.
 ## Moving a line (issue #44)
 
-The boot menu shows the `[menu]` entries in file order, and `rewrite_ini`
+The boot menu shows the `[menu]` entries in file order, and `ini_edit::set`
 can replace, drop or append a key but not move one. `src/ini_move.{hpp,cpp}`
 adds the two operations that keep a line's place:
 
 - **SWAP** `a`, `b`: the lines of two keys of a section trade places.
 - **RENAME** `a` -> `b`: the line of key `a` gets the name `b` where it
   stands; its value stays (or, with a value given, is replaced - then the
-  line's trailing comment goes, as with `rewrite_ini`).
+  line's trailing comment goes, as with `ini_edit::set`).
 
 What moves is a line's text without its line end: indentation, spacing
 around `=`, quoting and trailing comment travel with it, the line ends
 (CRLF, LF, none on a last line) stay in place, and every other byte of the
 file is copied as it is - comments between entries do not move with them. A
-key written twice is treated as iniparser reads it and as `rewrite_ini`
+key written twice is treated as iniparser reads it and as `ini_edit::set`
 leaves it: the first line's place, the last line's text, the others go.
-Section headers and key lines are recognised by `rewrite_ini`'s rules. The
+Section headers and key lines are recognised by `ini_edit::set`'s rules. The
 file is written the same way too (the whole text to `mzpico.ini.tmp`, the
 old file removed, the new one renamed - the same short window between
 remove and rename), with heap buffers and the device's `fno_`; a file above
@@ -369,7 +376,7 @@ On the page:
   own (56 bytes, no copy of the menu, no printf) that is never on the stack
   together with `load` (216). The write is `cmdForm` -> `formMove` 24 ->
   `moveConfig` 72 -> `ini_move::file` 136 -> FatFS, 56 bytes less under
-  FatFS than `applyConfig` -> `setConfigKey` -> `rewrite_ini`.
+  FatFS than `applyConfig` -> `setConfigKey` -> `ini_edit::set`.
 - Not done: after a move, back in the list the cursor is on the row the
   entry had when it was opened, not on the entry (`form_link` restores the
   row number). Following it needs the Z80 to look the row up again.
@@ -450,7 +457,7 @@ settings...": `src/setup_page_sram.cpp`. No Z80 change.
    the heap, and reset them in place: `x = X()` builds a second one on the
    stack.
 3. Handle its rows in its `plan()`; several keys in one change go into
-   `Plan::more` (written in order after the first, one ini rewrite each).
+   `Plan::more` (made in order after the first; all or none in the draft).
 4. Add checks to `tests/unicard_sim/sim.cpp` (section 12h).
 
 The Z80 already shows such a page in the page list, draws it, and runs
@@ -461,9 +468,10 @@ for the pages to come:
   `W_FILE` row sets `aux[0]` to what it accepts and `form_edit()` does the
   rest.
 - **Applies at once vs after restart (#28)**: the message comes from the
-  card ("Saved: restart on Config" today); a live row does its work in the
+  card ("Set: save+restart on Exit" today); a live row does its work in the
   SET handler in `unicard.cpp` after `applyConfig` (as the time zone does)
-  and answers "Saved". `F_LIVE` marks such rows.
+  and says what happened. `F_LIVE` marks such rows. What it changes in the
+  running card must come back in `draftDrop()`, from RAM.
 - **Board-dependent pages**: the page list comes from the card.
 - **Advanced rows (#30)**: `F_ADV` is in the row flags; the Z80 can skip
   such rows until asked (row numbers for FIELD stay those of the full
@@ -473,6 +481,91 @@ for the pages to come:
 - **Sub-pages**: a `W_LINK` row whose key is a page name; `form_run` opens
   it (see Devices above). A hand-written page opens a form with
   `form_open(name)`.
+
+## The draft (issue #57)
+
+Settings keeps its changes in memory until they are saved
+(`src/mz_devices/unicard_draft.cpp`; the user's view:
+[Saving](../settings.md#saving)).
+
+**Life cycle.** PAGES opens the draft (after the conversion of a plain WiFi
+password, which is written at once); setup sends it once, at its start.
+DISCARD with `n` = 1 closes it, the last command before setup loads the menu
+(`to_menu()`, the only way out but a restart); a Z80 reset closes it in `softReset()`. While it is open,
+`iniText()` returns the draft and `setConfigKey` / `moveConfig` change it, so
+SET, SETCONFIG and WIFISET need no cases of their own. With no draft open
+nothing is different from before: the explorer's SETCONFIG writes the file.
+
+- **The text exists only while it says something else than the file**
+  (`draft_` = nullptr otherwise). After each change `draftSettle()` asks
+  `form::changed_pages()`; if it finds nothing, the text is freed. So "changed
+  back" is not unsaved, the line the user wrote keeps its spacing and
+  comment, and a session that changes nothing costs no heap and follows
+  Config's copy/swap/defaults by itself.
+- **A change is made as a whole or not at all**: `draftBegin()`, the keys,
+  `draftEnd(result)`. A failed allocation puts the text from before back.
+  Heap: the text (default ini 1.8 KB), during a change a second one, during
+  a change of several keys on top of a draft a third.
+- **RAM verdicts**: `rd_ram_free()` adds the length of the text a page is
+  built from, INICHECK's `held` the draft as well: neither is there at the
+  next boot.
+- **SAVE** is one `ini_edit::store` (temporary file, rename). On an error
+  file, draft and running card stay as they are. Then `picoConfig` is filled
+  from the text (a draft never touches it, so GETCONFIG needs no undo), and
+  the drives get the new configuration as what a reset reverts to - also for
+  keys changed on Options, which a reset then brings into effect.
+
+**Which page a change belongs to** (`src/setup_changes.cpp`): *a key belongs to
+the first page in the page list on which it can be changed; Devices, whose
+"All settings" has them all, comes last.* So a RAM disk's `enabled` is
+RAMdisk's although Devices has the switch too, `[sramdisk] image` is Menu's
+("At power-on"), and what a board has no page for (`[cloud]` without WiFi,
+sound levels on a Frugal) is Devices'. A section line counts as the device's
+`enabled`. RAMdisk and Menu work on the first section of a type; further ones
+are Devices'.
+
+One pass over each text gives a 64-bit sum per page. In `[menu]` and for the
+section lines the order counts, elsewhere not (a key that is removed and set
+again lands at the end of its section). Values are compared as the firmware
+reads them (`yes` = `true`, `0xD8` = `216`), and a key that spells out its
+default is the same as none: a slider moved and moved back must not leave a
+star, whether the file had the key or not. Not for a disk's `size` (without
+it the image's size holds) and not for keys whose default depends on another
+key (`write_protected1`).
+
+The result is a bit per place in the page list, kept as `draft_pages_` and
+sent with every answer that can change it, so the Z80 asks for nothing extra
+and a cursor move costs nothing: status bytes 2 and 3, and the ROWS header
+(12 bits, `form::MAX_PAGES`).
+
+**What acts at once, and how it comes back.** Every record is in RAM, because
+a reset must not touch storage - core 1 has to be serving before the Z80
+leaves the reset (`scripts/stack_depth` row "reset: the draft dropped": no
+FatFS below it).
+
+| | Record | DISCARD and reset |
+|---|---|---|
+| Sound | `levels_[]`: the level before the first AUDIOSET of each control | written back (atomics the mixer reads) |
+| Time zone | the parsed rule (`clock_try_tz`) | the rule goes back; the RTC holds UTC. If date or time were set by hand under the tried zone ("Keep the time it showed?"), the shown time is kept instead |
+| WiFi | network and password of the file, read and decoded at the first WIFISET (`cloud_wifi_remember`) | `cloud_wifi_revert` raises a flag, core 0 reconnects, stays put if it is on that network already, or leaves and idles when none was saved. A password the card cannot read is "unreadable" again |
+| Drives | the devices' own configuration (`cfg_image`, `cfg_fs`, `cfg_wp`; `cfgPath`, `cfgWriteProtected`), which changes on SAVE only | reset: their `softReset()`, as for F3 mounts. DISCARD: `drives::discarded()` for the drives the page changed (`g_touched`: which parts), so an F3 mount in another drive survives. Both empty all drives concerned before mounting: two may have traded disks |
+
+**On the Z80** (`setup.c`): `mark()` takes the page bits and draws the `*` in
+the title and before the pages' names. `save_all()` is INICHECK, its question,
+SAVE. The Exit page (`page_exit`, `act_focus`) is the only caller of
+`to_menu()`; ESC in the page list only moves the cursor to it, so ESC pressed
+once too often on the way out of a page does no harm. WIFISET with a draft
+cannot be "joined but not saved" any more: an error means nothing happened.
+
+Not covered: a reset while a drive's folder has to be mounted again takes as
+long as after an F3 mount. If the rename of a SAVE fails after the old file
+was removed, the file is missing until the next successful SAVE (as with
+every ini write before); the draft is still there for it.
+
+Tests: `tests/unicard_sim/draft.cpp` (every allocation of a change fails
+once), `drives_real.cpp` (discard and reset with the real devices),
+`tests/flash_full` (a SAVE on a full `flash:/`, real FatFS),
+`tests/clock_tz/clock.cpp`.
 
 ## The file picker
 
@@ -542,7 +635,7 @@ The FORM handler and everything it calls run on core 1 inside the unicard
 data-port handler: 4 KB for all of it. The layout, the budget, the depth of
 every Settings path and the tool are in [core-stacks.md](core-stacks.md);
 the deepest is a Drives change made at once while the folder that was in the
-drive still has files to write: 2544 bytes. What keeps it there:
+drive still has files to write: 2592 bytes. What keeps it there:
 
 - A page in a file of its own is called from the dispatchers
   `form::build()` / `form::plan()`, not from under `build_here()` /
@@ -560,8 +653,10 @@ drive still has files to write: 2544 bytes. What keeps it there:
 
 - `tests/unicard_sim/run.sh` — the protocol against the real `unicard.cpp`
   and `setup_form.cpp` on the PC (section 12h; the picker's windows: 12i;
-  the pages: 12j-12m), then `forms.cpp` once per
-  board class (Frugal, Deluxe, each with and without Pico W): the forms are
+  the pages: 12j-12m; these write at once, `draft.cpp` is the same with
+  Settings open), then `forms.cpp` once per
+  board class (Frugal, Deluxe, each with and without Pico W; also which page a
+  change belongs to): the forms are
   compiled for one board, so the Devices page of the default ini and the
   port rules are checked in four builds.
 - `forms_sram.cpp`, per board class: the SRAM card's rows (issue #43);

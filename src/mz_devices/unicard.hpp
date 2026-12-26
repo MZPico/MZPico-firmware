@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <vector>
 #include "mz_devices.hpp"
@@ -138,12 +139,28 @@ private:
     void cmdForm();
     void cmdFormDir(uint8_t n, const char* path, const char* accept, const char* anchor);   // the file picker
     FRESULT pickScan(const char* dir, uint8_t accept, pick::Window& w);
-    char* iniText();                   // the loaded ini (malloc), nullptr + status on failure
+    char* iniText();                   // the loaded ini or the draft of it, nullptr + status on failure
+    void iniFree(char* t) { if (t != draft_) free(t); }
+    static void iniQuote(char* out, const char* v);
     FRESULT applyConfig(const char* sec, const char* key, const char* val);
     void cmdIniCheck();
     // ini_move.hpp: op 1 swaps the lines of keys a and b of sec, op 2 renames a to b in place (val: a new value, or "")
     FRESULT moveConfig(const char* sec, uint8_t op, const char* a, const char* b, const char* val);
     bool formMove(const form::Plan& p);
+    // Settings' unsaved changes (unicard_draft.cpp)
+    void cmdDraft();                   // FORM ops SAVE and DISCARD
+    void draftBegin() { draft_keep_ = draft_; }
+    FRESULT draftEnd(FRESULT r);
+    FRESULT draftKey(const char* sec, const char* key, const char* fileval);
+    FRESULT draftMove(const char* sec, uint8_t op, const char* a, const char* b, const char* fileval);
+    FRESULT draftPut(FRESULT r, char* text, size_t len);
+    void draftSettle();
+    FRESULT draftSave();
+    void draftDrop(bool reset);
+    bool draftLevel(MZDevice* d, uint8_t ctrl);
+    void draftWifiSet(const char* ssid, const char* pass);   // these three: unicard_wifi.cpp
+    void draftWifiSaved(const char* ini);
+    void draftWifiRevert();
     // the scrambled WiFi password (unicard_wifi.cpp, wifi_secret.hpp)
     FRESULT storeWifiPassword(const char* pass);
     void convertWifiPassword();
@@ -170,6 +187,7 @@ private:
     uint8_t sts_pos_ = 0;              // 0..3, 4 = parked (reads 0x00)
     bool sts_err_ = false;
     uint8_t err_code_ = 0;
+    uint16_t sts_note_ = 0;            // status bytes 2 and 3 of a change, save or discard: draft_pages_
 
     const char* fmt_ = "";             // remaining parameter format ('B' byte, 'S' string)
     uint8_t buf_[PARAM_BUFFER_SIZE];   // parameter input / command output
@@ -253,6 +271,20 @@ private:
     bool segmented_ = false;
     bool abandoned_ = false;           // a reset ended the session of the async transfer
     std::string copy_dst_;             // COPY from cloud: written when the download lands
+
+    // The draft: open while Settings runs; the text only while it differs
+    // from the file (nullptr = the file is what counts)
+    bool draft_open_ = false;
+    char* draft_ = nullptr;
+    uint16_t draft_pages_ = 0;         // the pages it changes (form::changed_pages); 0 exactly when draft_ is nullptr
+    char* draft_keep_ = nullptr;       // during a change: the text to go back to if it fails
+    // the sound levels before Settings changed them
+    struct Level { MZDevice* dev; uint8_t ctrl, value; };
+    static constexpr uint8_t DRAFT_LEVELS = 12;
+    Level levels_[DRAFT_LEVELS] = {};
+    uint8_t levels_n_ = 0;
+    bool wifi_tried_ = false;          // the card joined an unsaved network ...
+    bool wifi_old_unreadable_ = false; // ... and the saved password was unreadable before
 
     uint8_t rtc_day_ = 1, rtc_month_ = 1, rtc_year_ = 0, rtc_h_ = 0, rtc_m_ = 0, rtc_s_ = 0;
 };

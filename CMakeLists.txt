@@ -168,11 +168,13 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/tz.c
     ${SRC_ROOT}/ini_catalog.cpp
     ${SRC_ROOT}/setup_form.cpp
+    ${SRC_ROOT}/setup_changes.cpp
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp
     ${SRC_ROOT}/setup_page_ramdisks.cpp
     ${SRC_ROOT}/setup_page_ramdisks_env.cpp
     ${SRC_ROOT}/setup_page_menu.cpp
+    ${SRC_ROOT}/ini_edit.cpp
     ${SRC_ROOT}/ini_move.cpp
     ${SRC_ROOT}/setup_page_sram.cpp
     ${SRC_ROOT}/setup_page_sram_env.cpp
@@ -189,6 +191,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/mz_devices/qd.cpp
     ${SRC_ROOT}/mz_devices/unicard.cpp
     ${SRC_ROOT}/mz_devices/unicard_net.cpp
+    ${SRC_ROOT}/mz_devices/unicard_draft.cpp
     ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
     ${SRC_ROOT}/wifi_secret.cpp
     ${SRC_ROOT}/mz_devices/fdc.cpp
@@ -258,14 +261,17 @@ set_source_files_properties(
 # does not (std::string/vector code is twice as big at the Release -O3)
 set_source_files_properties(
     ${SRC_ROOT}/setup_form.cpp
+    ${SRC_ROOT}/setup_changes.cpp
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp
     ${SRC_ROOT}/mz_devices/setup_drives_live.cpp
     ${SRC_ROOT}/setup_page_ramdisks.cpp
     ${SRC_ROOT}/setup_page_menu.cpp
+    ${SRC_ROOT}/ini_edit.cpp
     ${SRC_ROOT}/ini_move.cpp
     ${SRC_ROOT}/setup_page_sram.cpp
     ${SRC_ROOT}/wifi_secret.cpp
+    ${SRC_ROOT}/mz_devices/unicard_draft.cpp
     ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
     PROPERTIES COMPILE_OPTIONS "-Os"
 )

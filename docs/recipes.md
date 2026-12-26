@@ -1,6 +1,6 @@
 # Common setups
 
-Ready-made setups for typical uses. Each one is done in Settings on the
+Ready-made setups for typical uses. Each one is done in Setup on the
 MZ-800 (`S` in the boot menu); the matching `mzpico.ini` lines are shown for
 reference.
 
@@ -32,9 +32,9 @@ a folder on the SD card.
 
 1. Copy the CP/M boot disk (an extended `.DSK`) onto the SD card, and create
    a folder for your files, for example `sd:/cpm_files`.
-2. **Settings → Options → fdc**: set `image_disk1` to `sd:/cpm_boot.dsk`,
+2. **Setup → Devices → All settings → fdc**: set `image_disk1` to `sd:/cpm_boot.dsk`,
    `image_disk2` to `sd:/cpm_files` and `fs_disk2` to `cpm`.
-3. **Config → Restart the card**, then `F` in the boot menu boots CP/M.
+3. **Exit → Save and restart**, then `F` in the boot menu boots CP/M.
    Drive B shows the folder's files; what you save there appears in the
    folder on the PC.
 
@@ -55,8 +55,8 @@ is supported for folders.
 card.
 
 1. Create a folder, for example `sd:/qd`, and copy `.mzf` files into it.
-2. **Settings → Options → qd**: set `image` to `sd:/qd`.
-3. **Config → Restart the card.**
+2. **Setup → Devices → All settings → qd**: set `image` to `sd:/qd`.
+3. **Exit → Save and restart.**
 
 ```ini
 [qd]
@@ -74,12 +74,12 @@ in a `ramdisk` section.
 
 1. Copy the program's RAM-disk image onto the internal flash over USB (or
    let the card create one).
-2. **Settings → RAM disks**, under *MZPico RAM disk*: `CR` on **Storage**
+2. **Setup → RAM disks**, under *MZPico RAM disk*: `CR` on **Storage**
    until it says `image+RAM (cow)`; `CR` on **Image** and pick
    `POP800RD.IMG` on `flash:/` — the size follows the image (512K). Without
    a prepared image, leave the image as it is and step **Size** to 512K.
    **Fits?** should say yes.
-3. **Config → Restart the card.** The first start is slower while the card
+3. **Exit → Save and restart.** The first start is slower while the card
    learns the image; later starts are quick.
 
 ```ini
@@ -93,13 +93,14 @@ More in [COW RAM disk](ramdisk-cow.md).
 
 ## Sound levels *(Deluxe)*
 
-**Settings → Sound**: move the sliders with Left/Right, `T` plays a test
-sound. Changes are heard at once and saved.
+**Setup → Sound**: move the sliders with Left/Right, `T` plays a test
+sound. Changes are heard at once; **Exit → Save and
+exit** keeps them.
 
 ## WiFi and the clock *(Pico W)*
 
-**Settings → WiFi → `CR`**, pick the network, type the password. The card
-then sets its clock from the internet; pick your time zone in **Settings →
+**Setup → WiFi → `CR`**, pick the network, type the password. The card
+then sets its clock from the internet; pick your time zone in **Setup →
 Clock** if you are not in Central Europe.
 
 ## The smallest working configuration
@@ -118,4 +119,4 @@ key_e=Explorer|@explorer
 
 ## See also
 
-- [Settings](settings.md) · [Devices](devices.md) · [Configuration](configuration.md)
+- [Setup](settings.md) · [Devices](devices.md) · [Configuration](configuration.md)

@@ -125,7 +125,12 @@ static std::vector<uint8_t> out(int n) {
     return r;
 }
 static std::string str(const std::vector<uint8_t>& r, int off) { return std::string((const char*)r.data() + off); }
-static void settings_open() { fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE); }
+// Settings is opened; unless it stays open (a draft: draft.cpp), what follows
+// writes the file at once
+static void settings_open(bool stay = false) {
+    fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+    if (!stay) { fcmd(form::OP_DISCARD, 1, ""); uint8_t s[4]; st4(s); }
+}
 static std::vector<uint8_t> wifistatus() {
     cmd(uc::cmdX_WIFISTATUS);
     uint8_t s[4]; st4(s);
@@ -209,7 +214,7 @@ int main() {
             std::string text; std::vector<uint8_t> f;
             const int r = cloud_row("wifi_password", text, f);
             CHECK(r == 1 && text == "wifi_password      ********" && (f[1] & form::F_SET) && str(f, 72).empty() && str(f, 136) == "= ********", "no WiFi: the row is masked, its edit text empty: '%s'", text.c_str());
-            for (const char* pg : {"ini", "ini0", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
+            for (const char* pg : {"ini", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
             cmd(uc::cmdX_INI); wr(3); wstr("cloud");
             auto ini3 = stream(112);
             std::string kv;
@@ -398,7 +403,7 @@ int main() {
             CHECK(r == 1 && text == "wifi_password      ********" && (f[1] & form::F_SET) && !(f[1] & form::F_LOCK) && f[0] == form::W_TEXT, "the row: masked, set, editable: '%s'", text.c_str());
             CHECK(str(f, 72).empty() && str(f, 136) == "= ********", "FIELD: empty edit text, masked value line ('%s' / '%s')", str(f, 72).c_str(), str(f, 136).c_str());
             // the other form pages
-            for (const char* pg : {"ini", "ini0", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
+            for (const char* pg : {"ini", "Devices", "card", "sound", "types"}) { fcmd(form::OP_ROWS, 0, pg); stream(form::ROW_SIZE); }
             // INI 0x9F mode 3 (the Clock page still uses it) and mode 2
             cmd(uc::cmdX_INI); wr(3); wstr("cloud");
             auto ini3 = stream(112);
@@ -426,7 +431,7 @@ int main() {
         seen.clear();
         fcmd(form::OP_SET, form::ACT_SET, "=cloud", "cloud", "wifi_password", "typed in Options");
         auto r = out(form::RESULT_SIZE);
-        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Saved: restart on Config", "Options SET: saved, the row stays selected (%d '%s')", r.size() ? r[1] : -1, r.size() ? str(r, 2).c_str() : "");
+        CHECK(r.size() && r[0] == 0 && r[1] == 1 && str(r, 2) == "Set: save+restart on Exit", "Options SET: saved, the row stays selected (%d '%s')", r.size() ? r[1] : -1, r.size() ? str(r, 2).c_str() : "");
         const std::string e2 = in_file("wifi_password_enc");
         CHECK(slurp().find("wifi_password=") == std::string::npos && e2 != enc && wifi_secret::decode(e2.c_str(), pw) == 0 && !strcmp(pw, "typed in Options"), "stored scrambled, not plain: '%s'", slurp().c_str());
         CHECK(seen.find("typed in Options") == std::string::npos, "the answer does not echo it");
@@ -469,7 +474,7 @@ int main() {
         boot_ini("[menu]\r\nkey_b=Basic|@basic\r\nkey_e=Explorer|@explorer\r\n\r\n[sramdisk]\r\n[pico_mgr]\r\n[cloud]\r\nwifi_ssid=Home\r\nwifi_password=PlainSecretPass\r\n[pico_rd]\r\nimage=flash:/pico_rd.img\r\nsize=64K\r\n");
         picoConfig.emplace_back("menu", SectionConfig{{"key_b", "Basic|@basic"}, {"key_e", "Explorer|@explorer"}});
         seen.clear();
-        settings_open();
+        settings_open(true);
         const std::string enc = in_file("wifi_password_enc");
         CHECK(!enc.empty() && in_file("wifi_password").empty(), "combined: converted at the opening");
         struct { uint8_t act; const char *page, *sec, *key, *val; } const sets[] = {
@@ -480,9 +485,12 @@ int main() {
             fcmd(form::OP_SET, s.act, s.page, s.sec, s.key, s.val);
             const auto r = out(form::RESULT_SIZE);
             CHECK(r.size() && r[0] == 0, "combined: %s %s: '%s'", s.page, s.key, r.size() ? str(r, 2).c_str() : "(error)");
-            CHECK(in_file("wifi_password_enc") == enc && in_file("wifi_password").empty(), "combined: %s %s keeps the password", s.page, s.key);
+            CHECK(in_file("wifi_password_enc") == enc && in_file("wifi_password").empty() && in_file("net_port").empty(), "combined: %s %s leaves the file alone", s.page, s.key);
             for (const char* pg : {"Drives", "RAMdisk", "Menu", "dev=sramdisk", "Devices"}) { fcmd(form::OP_ROWS, 0, pg); CHECK(stream(form::ROW_SIZE).size() > 1, "combined: page %s", pg); }
         }
+        fcmd(form::OP_SAVE, 0, ""); { uint8_t s4[4]; st4(s4); CHECK(s4[0] == 0 && s4[2] == 0, "combined: saved"); }
+        CHECK(in_file("wifi_password_enc") == enc && in_file("wifi_password").empty() && in_file("net_port") == "8080", "combined: the password is kept");
+        fcmd(form::OP_DISCARD, 1, "");
         CHECK(slurp().find("[menu]\r\nkey_e=Explorer|@explorer\r\nkey_x=Basic|@basic\r\n") == 0, "combined: the menu's order: '%.80s'", slurp().c_str());
         CHECK(wifi_secret::decode(enc.c_str(), pw) == 0 && !strcmp(pw, "PlainSecretPass") && seen.find("SecretPass") == std::string::npos && seen.find(enc.substr(3, 12)) == std::string::npos, "combined: the password survives and was never sent");
     }

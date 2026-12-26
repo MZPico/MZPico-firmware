@@ -66,6 +66,9 @@ public:
     void renderSample(int16_t& left, int16_t& right) override;
     // ctrl 0 volume, 1 pan
     int setAudioLevel(uint8_t ctrl, uint8_t value) override;
+    int audioLevel(uint8_t ctrl) const override {
+        return ctrl == 0 ? volume.load(std::memory_order_relaxed) : ctrl == 1 ? pan : -1;
+    }
 
 private:
     // a is 0xD0-0xD7 (I/O port) or 0x04-0x08 (memory E00x low byte);

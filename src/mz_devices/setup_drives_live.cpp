@@ -63,7 +63,7 @@ int apply(const char* sec, bool is_qd, unsigned drive, const drives::Want& w) {
     if (is_qd) {
         QDDevice* q = qd_of(sec);
         if (!q) return drives::R_OK;
-        q->setConfigPath(w.image);                                // what a Z80 reset reverts to
+        if (!w.draft) q->setConfig(w.image, w.wp);                // what a Z80 reset reverts to
         if (w.what == drives::CH_WP) q->setWriteProtected(w.wp);  // opens the disk again with the new protection
         if (w.what != drives::CH_IMAGE) return drives::R_OK;
         q->setDriveContent(w.image);                              // "" = no disk; open() lets go of the old image first
@@ -72,9 +72,10 @@ int apply(const char* sec, bool is_qd, unsigned drive, const drives::Want& w) {
     FDCDevice* f = fdc_of(sec);
     if (!f || drive > 3) return drives::R_OK;
     const uint8_t d = static_cast<uint8_t>(drive);
-    // the reset-revert image, the format of the next folder mount, and the
-    // protection, which the controller reads at every command
-    f->setDriveConfig(d, w.image, w.fs_cfg, w.wp);
+    // the format of the next folder mount, the protection, which the
+    // controller reads at every command, and (saved) the reset-revert image
+    f->setDriveLive(d, w.fs_cfg, w.wp);
+    if (!w.draft) f->setDriveConfig(d, w.image, w.fs_cfg, w.wp);
     if (w.what == drives::CH_WP) return drives::R_OK;
     if (w.what == drives::CH_FS) {
         // a folder in the drive is shown in the new format: mounted again
@@ -88,7 +89,22 @@ int apply(const char* sec, bool is_qd, unsigned drive, const drives::Want& w) {
     return mount_result(f->setDriveContent(d, w.image) >= 0, w.image);
 }
 
-const drives::Live impl = { state, apply };
+void keep(const char* sec, bool is_qd, unsigned drive, const drives::Want& w) {
+    if (is_qd) { if (QDDevice* q = qd_of(sec)) q->setConfig(w.image, w.wp); return; }
+    if (FDCDevice* f = fdc_of(sec)) f->setDriveConfig(static_cast<uint8_t>(drive), w.image, w.fs_cfg, w.wp);
+}
+
+void eject(const char* sec, bool is_qd, unsigned drive) {
+    if (is_qd) { if (QDDevice* q = qd_of(sec)) q->setDriveContent(""); return; }
+    if (FDCDevice* f = fdc_of(sec)) f->ejectDrive(static_cast<uint8_t>(drive));
+}
+
+void revert(const char* sec, bool is_qd, unsigned drive, bool content) {
+    if (is_qd) { if (QDDevice* q = qd_of(sec)) q->revert(content); return; }
+    if (FDCDevice* f = fdc_of(sec)) f->revertDrive(static_cast<uint8_t>(drive), content);
+}
+
+const drives::Live impl = { state, apply, keep, eject, revert };
 struct Install { Install() { drives::live = &impl; } } install;
 
 }  // namespace

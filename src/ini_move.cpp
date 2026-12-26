@@ -1,9 +1,8 @@
 // Swap two key lines of an ini section / rename a key where it stands: see
 // ini_move.hpp. The line rules (what a section header and a key line are)
-// are rewrite_ini's, so the two agree on every file.
+// are ini_edit::set's, so the two agree on every file.
 #include "ini_move.hpp"
-#include "ff_full.hpp"
-#include <stdio.h>
+#include "ini_edit.hpp"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -95,7 +94,7 @@ FRESULT text(const char* in, size_t sz, const char* sec, Op op, const char* a, c
     if (op == RENAME && db.first) return FR_EXIST;
 
     const size_t cap = sz + blen + vlen + 8;       // a rename is the only growth
-    char* o = static_cast<char*>(malloc(cap));
+    char* o = static_cast<char*>(malloc(cap + 1));
     if (!o) return FR_NOT_ENOUGH_CORE;
     size_t n = 0;
     bool ovf = false;
@@ -127,6 +126,7 @@ FRESULT text(const char* in, size_t sz, const char* sec, Op op, const char* a, c
         emit(l.p + l.body, l.len - l.body);        // the place keeps its line end
     }
     if (ovf) { free(o); return FR_DENIED; }
+    o[n] = 0;
     *out = o;
     *olen = n;
     return FR_OK;
@@ -134,38 +134,19 @@ FRESULT text(const char* in, size_t sz, const char* sec, Op op, const char* a, c
 
 FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, Op op, const char* a, const char* b,
              const char* fileval) {
-    FRESULT r = f_stat(path, &fno);
+    char* in = nullptr;
+    size_t sz = 0;
+    FRESULT r = ini_edit::load(f, fno, path, &in, &sz);
     if (r != FR_OK) return r;
-    if (fno.fsize > 16384) return FR_DENIED;       // as rewrite_ini
-    const size_t sz = static_cast<size_t>(fno.fsize);
-    char* in = static_cast<char*>(malloc(sz + 1));
-    if (!in) return FR_NOT_ENOUGH_CORE;
-    r = f_open(&f, path, FA_READ);
-    if (r != FR_OK) { free(in); return r; }
-    UINT br = 0;
-    r = f_read(&f, in, sz, &br);
-    f_close(&f);
-    if (r != FR_OK || br != sz) { free(in); return r != FR_OK ? r : FR_DISK_ERR; }
     char* out = nullptr;
     size_t o = 0;
     r = text(in, sz, sec, op, a, b, fileval, &out, &o);
     const bool unchanged = r == FR_OK && o == sz && memcmp(in, out, sz) == 0;
     free(in);
     if (r != FR_OK) return r;
-    if (unchanged) { free(out); return FR_OK; }
-    char tmp[48];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    r = f_open(&f, tmp, FA_WRITE | FA_CREATE_ALWAYS);
-    if (r != FR_OK) { free(out); return r; }
-    UINT bw = 0;
-    r = f_write(&f, out, o, &bw);
-    const FRESULT rc = f_close(&f);
+    if (!unchanged) r = ini_edit::store(f, path, out, o);
     free(out);
-    if (r != FR_OK || bw != o) { f_unlink(tmp); return r != FR_OK ? r : ff_full(path); }
-    if (rc != FR_OK) { f_unlink(tmp); return rc; }
-    r = f_unlink(path);
-    if (r != FR_OK && r != FR_NO_FILE) { f_unlink(tmp); return r; }
-    return f_rename(tmp, path);
+    return r;
 }
 
 }  // namespace ini_move

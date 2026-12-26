@@ -133,7 +133,7 @@ static std::string default_name(const std::string& target, size_t room) {
     std::string n;
     if (target == "@basic") n = "Basic";
     else if (target == "@explorer") n = "Explorer";
-    else if (target == "@setup") n = "Settings";
+    else if (target == "@setup") n = "Setup";
     else if (target == "@menu") n = "Boot menu";
     else {
         n = base(target);
@@ -202,7 +202,7 @@ static void build_list(const Menu& m, Header& h, Sink sink, void* user) {
         else if (!it.valid) strcpy(f.line2, "CR: give it a target");
         else if (!it.shown) snprintf(f.line2, sizeof(f.line2), "Not shown: the menu holds %u", MAX_ENTRIES);
         else if (it.name.size() > NAME_MAX) snprintf(f.line2, sizeof(f.line2), "Name over %u: it is cut", NAME_MAX);
-        else if (it.k == 'S') strcpy(f.line2, "Takes S: Settings is hidden");
+        else if (it.k == 'S') strcpy(f.line2, "Takes S: Setup is hidden");
         else if (reserved(it.k)) snprintf(f.line2, sizeof(f.line2), "%c is built in: use another", it.k);
         else if (key_taken(m, it)) strcpy(f.line2, "Its key is taken: change it");
         else strcpy(f.line2, "CR: change   DEL: remove");
@@ -401,7 +401,7 @@ static bool plan_power(const Menu& m, uint8_t act, const char* value, Plan& p) {
     p.wsec = m.sram;
     p.wkey = "image";
     p.wval = v;
-    strcpy(p.msg, !v.empty() && v[0] != '@' ? "No boot menu after restart!" : "Saved: restart on Config");
+    strcpy(p.msg, !v.empty() && v[0] != '@' ? "No boot menu after restart!" : "Set: save+restart on Exit");
     p.find_page = LIST;
     p.find_key = K_POWER;
     return true;
@@ -470,7 +470,7 @@ static bool plan_entry(const Menu& m, const char* page, const Item& it, const ch
         p.move = MV_RENAME;
         p.wkey = it.key;
         p.wval = nk;
-        snprintf(p.msg, sizeof(p.msg), "Saved: it is on key %c now", k);
+        snprintf(p.msg, sizeof(p.msg), "Set: it is on key %c now", k);
         return true;                          // this page is gone: the Z80 returns to the list
     }
     if (!strcasecmp(key, "Name")) {
@@ -488,7 +488,7 @@ static bool plan_entry(const Menu& m, const char* page, const Item& it, const ch
         if (it.name.size() + 1 + v.size() > VALUE_MAX) { refuse(p, "Path too long: shorten name"); return true; }
         write(p, it.key, it.name + "|" + v);
     } else return false;
-    strcpy(p.msg, "Saved: the menu shows it");
+    strcpy(p.msg, "The menu shows it once saved");
     p.find_page = page;
     p.find_key = key;
     return true;

@@ -36,7 +36,7 @@ using form::refuse;
 static const char DEV_PAGE[] = "dev=";        // setup_form.cpp: one device's page
 static const char TYPE[] = "sramdisk";
 static constexpr unsigned COL = 19;           // the value column of the device's rows
-static const char SAVED[] = "Saved: restart on Config";
+static const char DONE[] = "Set: save+restart on Exit";
 
 // A bus handler's stack (docs/design/core-stacks.md) and FatFS runs below
 // (the image's f_stat, the RAM disks' in ram_beside_disks): small frames,
@@ -279,7 +279,7 @@ bool build(const form::Ctx& c, const char* page, form::Header& h, form::Sink sin
 
 NOINLINE static bool plan_card(const Card& k, const char* page, uint8_t act, RowKind r, const char* value, Plan& p) {
     const char* why = idle(k, r);
-    const char* msg = SAVED;
+    const char* msg = DONE;
     std::string v;                        // "" = the key goes: its default applies
     if (r == R_SIZE) {
         if (act != form::ACT_SET && act != form::ACT_DEFAULT) return false;
@@ -291,7 +291,7 @@ NOINLINE static bool plan_card(const Card& k, const char* page, uint8_t act, Row
         if (act == form::ACT_NEXT && r == R_BOOT) {
             if (k.boots()) {
                 // the lock-out: without the probe's answer nothing starts the
-                // menu, so nothing reaches Settings to undo it (Options can)
+                // menu, so nothing reaches Settings to undo it (All settings can)
                 if (k.kind == IMG_BUILTIN) { refuse(p, "Without it: no menu, no EB"); return true; }
                 v = "false";
             }
@@ -301,7 +301,7 @@ NOINLINE static bool plan_card(const Card& k, const char* page, uint8_t act, Row
             const rdpage::Fit fit = k.fit();
             if (fit == rdpage::FIT_NO) { p.code = 1; rdpage::ram_refusal(k.need(), k.has, p.msg); return true; }
             v = "true";
-            msg = fit == rdpage::FIT_MAYBE ? "Saved, but it may not fit" : k.ro_key() ? "Saved. Next: Read only = no" : SAVED;
+            msg = fit == rdpage::FIT_MAYBE ? "Set, but it may not fit" : k.ro_key() ? "Set. Next: Read only = no" : DONE;
         }
     }
     p.find_page = page;
@@ -343,7 +343,7 @@ void guard_image(const form::Ctx& c, Plan& p) {
             rdpage::ram_refusal(k->need(), k->has, p.msg);
             return;
         }
-        if (fit == rdpage::FIT_MAYBE) strcpy(p.msg, "Saved, but it may not fit");
+        if (fit == rdpage::FIT_MAYBE) strcpy(p.msg, "Set, but it may not fit");
     }
     if (k->boots()) return;
     // allow_boot=false was right for the program; it goes first, so that a

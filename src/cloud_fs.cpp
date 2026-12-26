@@ -29,6 +29,8 @@ void cloud_wifi_ip(uint8_t out[4]) {
 #ifndef USE_PICO_W
 void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
 bool cloud_wifi_change(const char *, const char *) { return false; }
+bool cloud_wifi_remember(const char *, const char *) { return false; }
+void cloud_wifi_revert(void) {}
 bool cloud_wifi_scan(CloudCompleteFn, void *) { return false; }
 int cloud_wifi_scan_results(const CloudScanResult **out) { *out = nullptr; return 0; }
 #endif
@@ -126,9 +128,26 @@ void cloud_wifi_ssid(char *out, unsigned n) {
 static char g_new_ssid[sizeof(g_wifi_ssid)];
 static char g_new_pass[sizeof(g_wifi_pass)];
 static volatile uint32_t g_new_req = 0, g_new_ack = 0;
+// The same handshake for the way back (cloud_wifi_revert)
+static char g_old_ssid[sizeof(g_wifi_ssid)];
+static char g_old_pass[sizeof(g_wifi_pass)];
+static volatile uint32_t g_old_req = 0, g_old_ack = 0;
+
+bool cloud_wifi_remember(const char *ssid, const char *pass) {
+    if (g_new_req != g_new_ack || g_old_req != g_old_ack) return false;
+    strncpy(g_old_ssid, ssid, sizeof(g_old_ssid) - 1);
+    strncpy(g_old_pass, pass, sizeof(g_old_pass) - 1);
+    return true;
+}
+
+void cloud_wifi_revert(void) {
+    if (g_old_req != g_old_ack) return;
+    __asm volatile("" ::: "memory");
+    g_old_req = g_old_req + 1;
+}
 
 bool cloud_wifi_change(const char *ssid, const char *pass) {
-    if (g_new_req != g_new_ack) return false;
+    if (g_new_req != g_new_ack || g_old_req != g_old_ack) return false;
     strncpy(g_new_ssid, ssid, sizeof(g_new_ssid) - 1);
     g_new_ssid[sizeof(g_new_ssid) - 1] = '\0';
     strncpy(g_new_pass, pass, sizeof(g_new_pass) - 1);
@@ -344,15 +363,25 @@ static void handle_reconnect_request(void) {
 // abandoned HTTP request or the relay socket then fail by their own
 // timeouts), and the REST server keeps its listening socket.
 static void handle_credentials_change(void) {
-    if (g_new_req == g_new_ack) return;
+    const char *ssid, *pass;
+    volatile uint32_t *ack;
+    uint32_t req;
+    if (g_new_req != g_new_ack) { ssid = g_new_ssid; pass = g_new_pass; ack = &g_new_ack; req = g_new_req; }
+    else if (g_old_req != g_old_ack) { ssid = g_old_ssid; pass = g_old_pass; ack = &g_old_ack; req = g_old_req; }
+    else return;
     __asm volatile("" ::: "memory");
-    memcpy(g_wifi_ssid, g_new_ssid, sizeof(g_wifi_ssid));
-    memcpy(g_wifi_pass, g_new_pass, sizeof(g_wifi_pass));
+    if (ack == &g_old_ack && !strcmp(g_wifi_ssid, ssid) && !strcmp(g_wifi_pass, pass) &&
+        (g_state == CloudWifiState::CONNECTED || is_wifi_connecting())) {
+        *ack = req;                       // back on that network already
+        return;
+    }
+    memcpy(g_wifi_ssid, ssid, sizeof(g_wifi_ssid));
+    memcpy(g_wifi_pass, pass, sizeof(g_wifi_pass));
     g_cfg.auth = g_wifi_pass[0] ? DEFAULT_AUTH : CYW43_AUTH_OPEN;
     __asm volatile("" ::: "memory");
-    g_new_ack = g_new_req;
+    *ack = req;
     if (!wifi_state.init_done) {          // never started, or gave up (deinit'ed)
-        set_state(CloudWifiState::STARTING);
+        set_state(g_wifi_ssid[0] ? CloudWifiState::STARTING : CloudWifiState::DISCONNECTED);
         return;
     }
     cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
@@ -360,7 +389,8 @@ static void handle_credentials_change(void) {
     // first link check would then report CONNECTED with the previous
     // network's IP. With no address the link is up only once DHCP binds.
     netif_set_addr(&cyw43_state.netif[CYW43_ITF_STA], IP4_ADDR_ANY4, IP4_ADDR_ANY4, IP4_ADDR_ANY4);
-    set_state(CloudWifiState::CONNECTING);
+    // back to no network at all (cloud_wifi_revert): idle until the next change
+    set_state(g_wifi_ssid[0] ? CloudWifiState::CONNECTING : CloudWifiState::DISCONNECTED);
     wifi_state.attempt = 0;
     wifi_state.backoff_ms = 1000;
     wifi_state.connect_pending = false;

@@ -12,7 +12,7 @@ BSFAM = r'^(ByteSource|FileSource|CachedSource|FDCDirSource|QDDirSource|RamSourc
 DEVFAM = r'^(UnicardDevice|FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|SN76489Device|CTCDevice|MZDevice)$'
 # vtable calls: which class family a caller's virtual calls go to
 VFAM = [
-    (r'^(FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|CowDisk|CowImage|CowStore|CachedSource|FDCDirSource|QDDirSource|Mzf2Sram\w+|FileSource|UnicardDevice)::|^std::(unique_ptr|default_delete)|^cow_|ByteSourceFactory|^card_|namespace\)::(state|apply)\(char const\*, bool', BSFAM),
+    (r'^(FDCDevice|QDDevice|RamDisk|PicoRD|SRamDisk|CowDisk|CowImage|CowStore|CachedSource|FDCDirSource|QDDirSource|Mzf2Sram\w+|FileSource|UnicardDevice(?!::draft(Drop|Level)))::|^std::(unique_ptr|default_delete)|^cow_|ByteSourceFactory|^card_|namespace\)::(state|apply|keep|eject|revert)\(char const\*, bool', BSFAM),
     (r'^MZDeviceManager::|^device_main1|^boot_devices|^listen_loop|^card_|^UnicardDevice::', DEVFAM),
 ]
 VQ = r'^(FDCDevice|QDDevice)::'
@@ -26,6 +26,8 @@ IND = [
     (r'^(form::menu_page|rdpage|srpage|form)::', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
     # Settings/Drives: the running drives (setup_drives_live.cpp), and the sink
     (r'^drives::applied', [r'namespace\)::(state|apply)\(char const\*, bool']),
+    (r'^drives::saved', [r'namespace\)::(state|keep)\(char const\*, bool']),
+    (r'^drives::discarded', [r'namespace\)::(eject|revert)\(char const\*, bool']),
     (r'^drives::(build|describe|drive_row|off_row|plan)', [r'namespace\)::state\(char const\*, bool', r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
     (r'^flash_fs_write_FAT_sector$', [r'^cow_remap_hook']),
     (r'^flash_fs_trim_FAT_sectors$', [r'^cow_trim_hook']),
@@ -130,6 +132,8 @@ PATHS = [
     P('form: SET moves a line (Menu)', FM + '>UnicardDevice::formMove'),
     P('form: SET applied live, Drives (floppy or QD, old folder commits)', FM + '>drives::applied'),
     P('form: SET applied live, mount only', FM + '>drives::applied', ignore=[r'^FDCDirSource::commit\(']),
+    P('form: SAVE (the draft into the file)', UW + '>UnicardDevice::cmdDraft>UnicardDevice::draftSave'),
+    P('form: DISCARD (drives mounted again, old folder commits)', UW + '>UnicardDevice::cmdDraft>UnicardDevice::draftDrop'),
     P('uc: INI', UW + '>UnicardDevice::cmdIni'),
     P('uc: COPY', UW + '>UnicardDevice::cmdCopy'),
     P('uc: WIFISET', UW + '>UnicardDevice::cmdWifiSet'),
@@ -147,6 +151,7 @@ PATHS = [
     P('psg/ctc: handlers', B, cut=[(r'^listen_loop', r'^(?!SN76489Device::|CTCDevice::).*')]),
     P('reset: card_restart_now (Settings restart)', B + '>card_restart_now', ignore=LN),
     P('reset: flushAll', B + '>MZDeviceManager::flushAll', ignore=LN),
+    P('reset: the draft dropped', B + '>MZDeviceManager::softResetAll>UnicardDevice::softReset>UnicardDevice::draftDrop', cut=[(r'^UnicardDevice::draftDrop', r'^drives::discarded')]),
     P('reset: softResetAll', B + '>MZDeviceManager::softResetAll', ignore=LN),
     P('core 1: deepest of everything after boot', B, ignore=LN),
 ]

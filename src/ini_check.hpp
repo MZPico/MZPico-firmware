@@ -52,7 +52,7 @@ struct IniCheckRecord {
 static_assert(sizeof(IniCheckRecord) == 96, "the Z80 reads 96-byte records");
 
 constexpr int INI_CHECK_MAX_RECORDS = 16;
-constexpr uint32_t INI_CHECK_MAX_FILE = 16384;   // as rewrite_ini / INI (unicard.cpp)
+constexpr uint32_t INI_CHECK_MAX_FILE = 16384;   // as ini_edit::MAX_FILE
 
 enum { INI_STAT_NO_VOLUME = -2, INI_STAT_NO_DIR = -1, INI_STAT_MISSING = 0, INI_STAT_FILE = 1, INI_STAT_DIR = 2 };
 
@@ -112,7 +112,10 @@ int ini_check(char* text, size_t len, const IniCheckEnv& env,
 // a FILINFO, passed as void* to keep ff.h out of this header).
 // held: heap the caller took for this check (the record list) - not taken
 // when the RAM disks page measures, so it is given back to the figure.
-int ini_check_run(void* fil, void* fno, IniCheckRecord* out, int max, uint32_t held);
+// draft: unless nullptr, the text the file draft_path is about to get
+// (Settings' unsaved changes) - checked in the place of that file.
+int ini_check_run(void* fil, void* fno, IniCheckRecord* out, int max, uint32_t held,
+                  const char* draft_path = nullptr, const char* draft = nullptr);
 
 // ---- ini_check_env.cpp (firmware) / the test ----
 void ini_check_env(IniCheckEnv& env);

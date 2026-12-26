@@ -20,5 +20,5 @@ demo SD card. They are re-captured the same way when the screens change.
 | `settings-sound.png` | Settings, Sound page with the sliders | [settings](../../docs/settings.md#sound) |
 | `settings-clock.png` | Settings, Clock page | [settings](../../docs/settings.md#clock) |
 | `settings-config.png` | Settings, Config page | [settings](../../docs/settings.md#config) |
-| `settings-options-sections.png` | Options: the sections of `mzpico.ini` | [settings](../../docs/settings.md#options) |
-| `settings-options-keys.png` | Options: the `[fdc]` section's keys | [settings](../../docs/settings.md#options) |
+| `settings-options-sections.png` | All settings (captured when it was the Options page): the sections of `mzpico.ini` | [settings](../../docs/settings.md#all-settings) |
+| `settings-options-keys.png` | All settings (captured when it was the Options page): the `[fdc]` section's keys | [settings](../../docs/settings.md#all-settings) |

@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
     const bool verbose = argc > 1 && !strcmp(argv[1], "-v");
     const std::string def = DEFAULT_INI;
     const std::string S = "sramdisk:";
-    const std::string SAVED = " / Saved: restart on Config";
+    const std::string SAVED = " / Set: save+restart on Exit";
 
     // ---- the sub-page of the default ini: the three rows it had, the four new ones before the link
     {
@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
         f = &p.rows[1];
         CHECK(f->widget == form::W_PORT && !strcmp(f->key, "base_port") && !strcmp(f->edit, "0xF8") && !strcmp(f->line1, "Ports F8-FA"), "Base port, unchanged ('%s')", f->line1);
         f = &p.rows[6];
-        CHECK(f->widget == form::W_LINK && !strcmp(f->key, "=sramdisk") && !strcmp(f->line2, "As on the Options page"), "the link, last");
+        CHECK(f->widget == form::W_LINK && !strcmp(f->key, "=sramdisk") && !strcmp(f->line2, "Every key of the section"), "the link, last");
         // the new ones
         ROW(p, "allow_boot", "Boots at start     yes||Needed for the menu and EB|Stays on: it starts the menu");
         ROW(p, "read_only", "Read only          yes|L|The MZ-800 cannot change it|First: Copy into RAM = yes");
@@ -217,7 +217,7 @@ int main(int argc, char** argv) {
     // ---- Copy into RAM: the cost, the fit, what it unlocks
     {
         card(150 * 1024);
-        WROTE(set(def, NEXT, "in_ram"), S + "in_ram=true / Saved. Next: Read only = no");
+        WROTE(set(def, NEXT, "in_ram"), S + "in_ram=true / Set. Next: Read only = no");
         WROTE(set(def, DEL, "in_ram"), "(nothing)");
         const std::string ram = "[sramdisk]\r\nin_ram=true\r\n[pico_mgr]\r\n";
         Page p = page(ram);
@@ -237,11 +237,11 @@ int main(int argc, char** argv) {
         // the heap: plenty, close, short (RAM_MARGIN = 8K either way of need = 12050)
         const uint32_t need = MENU + 8;
         const struct { uint32_t ram; const char* line2; const char* set; } H[] = {
-            { 150 * 1024, "For programs that write it", "sramdisk:in_ram=true / Saved. Next: Read only = no" },
-            { need + 8192, "For programs that write it", "sramdisk:in_ram=true / Saved. Next: Read only = no" },
-            { need + 8191, "It may not fit", "sramdisk:in_ram=true / Saved, but it may not fit" },
-            { need, "It may not fit", "sramdisk:in_ram=true / Saved, but it may not fit" },
-            { need - 8192, "It may not fit", "sramdisk:in_ram=true / Saved, but it may not fit" },
+            { 150 * 1024, "For programs that write it", "sramdisk:in_ram=true / Set. Next: Read only = no" },
+            { need + 8192, "For programs that write it", "sramdisk:in_ram=true / Set. Next: Read only = no" },
+            { need + 8191, "It may not fit", "sramdisk:in_ram=true / Set, but it may not fit" },
+            { need, "It may not fit", "sramdisk:in_ram=true / Set, but it may not fit" },
+            { need - 8192, "It may not fit", "sramdisk:in_ram=true / Set, but it may not fit" },
             { need - 8193, "It does not fit", "REFUSED Needs 12K of RAM, has 3K" },
             { 1, "It does not fit", "REFUSED Needs 12K of RAM, has 0K" },
         };
@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
         card(28 * 1024);
         const std::string ex = "[sramdisk]\r\nimage=@explorer\r\n";
         ROW(page(ex), "in_ram", "Copy into RAM      no||RAM: needs 22K, has 28K|It may not fit");
-        WROTE(set(ex, NEXT, "in_ram"), S + "in_ram=true / Saved, but it may not fit");
+        WROTE(set(ex, NEXT, "in_ram"), S + "in_ram=true / Set, but it may not fit");
         card(12 * 1024);
         ROW(page(ex), "in_ram", "Copy into RAM      no||RAM: needs 22K, has 12K|It does not fit");
         WROTE(set(ex, NEXT, "in_ram"), "REFUSED Needs 22K of RAM, has 12K");
@@ -268,7 +268,7 @@ int main(int argc, char** argv) {
         card(80 * 1024);
         ROW(page(disk), "in_ram", "Copy into RAM      no||RAM: needs 12K, has 15K|It may not fit");
         ROW(page(disk + "enabled=false\r\n"), "in_ram", "Copy into RAM      no||RAM: needs 12K, has 80K|For programs that write it");
-        WROTE(set(disk + "enabled=false\r\n", NEXT, "in_ram"), S + "in_ram=true / Saved. Next: Read only = no");
+        WROTE(set(disk + "enabled=false\r\n", NEXT, "in_ram"), S + "in_ram=true / Set. Next: Read only = no");
         // a copy that no longer fits says so; switching it off and DEL are never refused
         card(2 * 1024);
         ROW(page(ex + "in_ram=true\r\n"), "in_ram", "Copy into RAM      yes|s|RAM: needs 22K, has 2K|It does not fit");
@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
         // the heap is not known: nothing is refused, the row says what it takes
         card(0);
         ROW(page(ex), "in_ram", "Copy into RAM      no||RAM: needs 22K|For programs that write it");
-        WROTE(set(ex, NEXT, "in_ram"), S + "in_ram=true / Saved. Next: Read only = no");
+        WROTE(set(ex, NEXT, "in_ram"), S + "in_ram=true / Set. Next: Read only = no");
     }
 
     // ---- Read only: counts for a RAM copy only
@@ -338,7 +338,7 @@ int main(int argc, char** argv) {
         ROW(page(none), "allow_boot", R(page(def), "allow_boot"));
         ROW(page(none), "size", "Size               11914 B|L|The image's body, in bytes|Set by the image: fixed");
         WROTE(set(none, NEXT, "allow_boot"), "REFUSED Without it: no menu, no EB");
-        WROTE(set(none, NEXT, "in_ram"), S + "in_ram=true / Saved. Next: Read only = no");
+        WROTE(set(none, NEXT, "in_ram"), S + "in_ram=true / Set. Next: Read only = no");
     }
 
     // ---- Size: the firmware takes it from the image; a key in the file can only go
@@ -390,8 +390,8 @@ int main(int argc, char** argv) {
         // in_ram=true (without effect for a program) asks for a copy of the menu
         WROTE(power(copy, "@menu"), "sramdisk:image=" + SAVED);
         card(15 * 1024);
-        WROTE(power(copy, "@menu"), "sramdisk:image= / Saved, but it may not fit");
-        WROTE(power(copy, "@explorer"), "sramdisk:image=@explorer / Saved, but it may not fit");
+        WROTE(power(copy, "@menu"), "sramdisk:image= / Set, but it may not fit");
+        WROTE(power(copy, "@explorer"), "sramdisk:image=@explorer / Set, but it may not fit");
         card(10 * 1024);
         WROTE(power(copy, "@explorer"), "REFUSED Needs 22K of RAM, has 10K");
         WROTE(power(prog, "@explorer"), "sramdisk:image=@explorer" + SAVED);   // served from the firmware: no RAM
@@ -462,7 +462,7 @@ int main(int argc, char** argv) {
         const std::string full = "[sramdisk]\r\nin_ram=true\r\nimage=@explorer\r\n[pico_rd]\r\nenabled=false\r\n";
         Res r; form::Ctx c{full.c_str(), nullptr, "test"};
         r.ok = form::plan(c, "RAMdisk", NEXT, "pico_rd", "enabled", "", r.p);
-        CHECK(wr(r) == "pico_rd:enabled= / Saved, but it may not fit", "a disk beside the copy: '%s'", wr(r).c_str());
+        CHECK(wr(r) == "pico_rd:enabled= / Set, but it may not fit", "a disk beside the copy: '%s'", wr(r).c_str());
         card(60 * 1024);
         r = Res(); r.ok = form::plan(c, "RAMdisk", NEXT, "pico_rd", "enabled", "", r.p);
         CHECK(wr(r) == "REFUSED Needs 64K of RAM, has 37K", "no disk that pushes the copy out: '%s'", wr(r).c_str());

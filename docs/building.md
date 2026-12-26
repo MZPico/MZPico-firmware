@@ -5,7 +5,7 @@
 - a C/C++ build environment (`build-essential` or equivalent) and `cmake`;
 - the ARM GCC toolchain (`gcc-arm-none-eabi`);
 - **z88dk** (`z88dk.zcc` on the `PATH`) — it builds the Z80 programs (boot
-  menu, explorer, Settings) that are embedded into the firmware.
+  menu, explorer, Setup) that are embedded into the firmware.
 
 On Linux these come from the package manager (z88dk as a snap); on Windows
 use WSL, MSYS2 or the Arm GNU Toolchain installer.
@@ -73,7 +73,7 @@ the protocol and storage logic:
 | `bash tests/ini_check/run.sh` | The configuration check: the default ini on every board, each problem and its record |
 | `bash tests/sram_probe/run.sh` | The SRAM card against the ROM's own sequences: the probe, `EB`, `ES` |
 | `bash tests/core_stack/run.sh` | The stack marks and the borrowed boot stack (needs `qemu-system-arm`) |
-| `bash tests/wifi_secret/run.sh` | The scrambled WiFi password: the hash and cipher against their RFC vectors, round trips, another card, damage (also run by the unicard harness, which adds the Settings side: `tests/unicard_sim/wifi.cpp`) |
+| `bash tests/wifi_secret/run.sh` | The scrambled WiFi password: the hash and cipher against their RFC vectors, round trips, another card, damage (also run by the unicard harness, which adds the Setup side: `tests/unicard_sim/wifi.cpp`) |
 
 On the MZ-800 itself, small programs written by the scripts in `tests/`:
 `make_stktest_mzf.py` (the depth both core stacks have reached,
