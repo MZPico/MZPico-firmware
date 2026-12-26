@@ -52,7 +52,7 @@ struct IniCheckRecord {
 static_assert(sizeof(IniCheckRecord) == 96, "the Z80 reads 96-byte records");
 
 constexpr int INI_CHECK_MAX_RECORDS = 16;
-constexpr uint32_t INI_CHECK_MAX_FILE = 16384;   // as rewrite_ini / INI (unicard.cpp)
+constexpr uint32_t INI_CHECK_MAX_FILE = 16384;   // as ini_edit::MAX_FILE
 
 enum { INI_STAT_NO_VOLUME = -2, INI_STAT_NO_DIR = -1, INI_STAT_MISSING = 0, INI_STAT_FILE = 1, INI_STAT_DIR = 2 };
 

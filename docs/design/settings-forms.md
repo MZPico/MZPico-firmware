@@ -266,7 +266,7 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
   (`MAX_MENU_ITEMS` 18 = F Q C M + 13 + Settings); 24 characters of name;
   name|target at most 63 (GETCONFIG's value field).
 - **The order** (issue #44): see [Moving a line](#moving-a-line-issue-44).
-- Known, not touched here: `rewrite_ini` appends a new key after a comment
+- Known, not touched here: `ini_edit::set` appends a new key after a comment
   block that follows the section's last key, even when that block belongs
   to the next section header (the default ini: a new `[menu]` entry lands
   under "; SRAM memory card ..."). The file still parses the same.
@@ -314,22 +314,22 @@ the card's, the list with a yes/no below it is the program's.
   (error 1) or a failed command must not keep anyone from restarting.
 ## Moving a line (issue #44)
 
-The boot menu shows the `[menu]` entries in file order, and `rewrite_ini`
+The boot menu shows the `[menu]` entries in file order, and `ini_edit::set`
 can replace, drop or append a key but not move one. `src/ini_move.{hpp,cpp}`
 adds the two operations that keep a line's place:
 
 - **SWAP** `a`, `b`: the lines of two keys of a section trade places.
 - **RENAME** `a` -> `b`: the line of key `a` gets the name `b` where it
   stands; its value stays (or, with a value given, is replaced - then the
-  line's trailing comment goes, as with `rewrite_ini`).
+  line's trailing comment goes, as with `ini_edit::set`).
 
 What moves is a line's text without its line end: indentation, spacing
 around `=`, quoting and trailing comment travel with it, the line ends
 (CRLF, LF, none on a last line) stay in place, and every other byte of the
 file is copied as it is - comments between entries do not move with them. A
-key written twice is treated as iniparser reads it and as `rewrite_ini`
+key written twice is treated as iniparser reads it and as `ini_edit::set`
 leaves it: the first line's place, the last line's text, the others go.
-Section headers and key lines are recognised by `rewrite_ini`'s rules. The
+Section headers and key lines are recognised by `ini_edit::set`'s rules. The
 file is written the same way too (the whole text to `mzpico.ini.tmp`, the
 old file removed, the new one renamed - the same short window between
 remove and rename), with heap buffers and the device's `fno_`; a file above
@@ -369,7 +369,7 @@ On the page:
   own (56 bytes, no copy of the menu, no printf) that is never on the stack
   together with `load` (216). The write is `cmdForm` -> `formMove` 24 ->
   `moveConfig` 72 -> `ini_move::file` 136 -> FatFS, 56 bytes less under
-  FatFS than `applyConfig` -> `setConfigKey` -> `rewrite_ini`.
+  FatFS than `applyConfig` -> `setConfigKey` -> `ini_edit::set`.
 - Not done: after a move, back in the list the cursor is on the row the
   entry had when it was opened, not on the entry (`form_link` restores the
   row number). Following it needs the Z80 to look the row up again.

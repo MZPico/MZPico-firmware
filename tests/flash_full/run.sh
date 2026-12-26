@@ -16,5 +16,5 @@ cc -O1 -g -w $SAN -I $C/stubs -I $R $D -c $R/flash_fs.c -o $OUT/flash_fs.o &
 cp $R/byte_source/file_source.cpp $R/byte_source/file_source.hpp $R/byte_source/cached_source.cpp $R/byte_source/cached_source.hpp $R/byte_source/byte_source.hpp $OUT/
 wait
 g++ -std=c++17 -O1 -g -w $SAN $D -I stubs -I $C/stubs -I $OUT -I $R -I $FF \
-    test.cpp $OUT/file_source.cpp $OUT/cached_source.cpp $C/flash_sim.cpp $R/ini_move.cpp $OUT/*.o -o $OUT/t
+    test.cpp $OUT/file_source.cpp $OUT/cached_source.cpp $C/flash_sim.cpp $R/ini_edit.cpp $R/ini_move.cpp $OUT/*.o -o $OUT/t
 $OUT/t

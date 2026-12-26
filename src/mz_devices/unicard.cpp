@@ -16,6 +16,7 @@
 #include "ini_catalog.hpp"
 #include "setup_page_drives.hpp"
 #include "ini_check.hpp"
+#include "ini_edit.hpp"
 #include "ini_move.hpp"
 #include "ff_full.hpp"
 #include "wifi_secret.hpp"
@@ -856,150 +857,6 @@ void UnicardDevice::streamNext() {
     }
 }
 
-// Rewrite the ini in place: inside [sec] replace the first "key=..." line
-// (or drop it when val is empty), else append "key=val" at the end of the
-// section; a missing section is appended. Everything else is copied
-// verbatim (comments, order, other sections). Written to path.tmp and
-// swapped in, so a torn write cannot lose the file. Heap buffers only
-// (docs/design/core-stacks.md); files above 16 KB are refused.
-// t starts a definition of exactly `key`: the name, optional blanks, '='
-// ("wifi_ssid backup=x" is another key to iniparser)
-static bool key_line(const char* t, const char* key, size_t keylen) {
-    if (strncasecmp(t, key, keylen) != 0) return false;
-    t += keylen;
-    while (*t == ' ' || *t == '\t') t++;
-    return *t == '=';
-}
-
-static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char* key, const char* val) {
-    static FILINFO fno;   // ~280 bytes with LFN: never on the core-1 stack
-    FRESULT r = f_stat(path, &fno);
-    if (r != FR_OK) return r;
-    if (fno.fsize > 16384) return FR_DENIED;
-    size_t sz = static_cast<size_t>(fno.fsize);
-    char* in = static_cast<char*>(malloc(sz + 1));
-    if (!in) return FR_NOT_ENOUGH_CORE;
-    r = f_open(&f, path, FA_READ);
-    if (r != FR_OK) { free(in); return r; }
-    UINT br = 0;
-    r = f_read(&f, in, sz, &br);
-    f_close(&f);
-    if (r != FR_OK || br != sz) { free(in); return r != FR_OK ? r : FR_DISK_ERR; }
-    in[sz] = 0;
-    size_t seclen = strlen(sec), keylen = strlen(key), vallen = strlen(val);
-    size_t cap = sz + seclen + keylen + vallen + 24;
-    char* out = static_cast<char*>(malloc(cap));
-    if (!out) { free(in); return FR_NOT_ENOUGH_CORE; }
-    size_t o = 0;
-    unsigned blanks = 0;                                 // blank lines held back inside the section
-    bool ovf = false, in_sec = false, done = false, seen = false;
-    auto emit = [&](const char* p, size_t n) { if (o + n <= cap) { memcpy(out + o, p, n); o += n; } else ovf = true; };
-    auto flush_blanks = [&]() { while (blanks) { emit("\r\n", 2); blanks--; } };
-    auto emit_kv = [&]() {
-        if (vallen) {
-            if (o && out[o - 1] != '\n') emit("\r\n", 2);   // a last line without its newline
-            emit(key, keylen); emit("=", 1); emit(val, vallen); emit("\r\n", 2);
-        }
-        done = true;
-    };
-    // key "*" with no value deletes the whole section: its header, keys
-    // and comments, plus the comment block right above its header (in the
-    // default ini those describe the section below them); comments at its
-    // end head the next section and stay
-    const bool del_sec = keylen == 1 && key[0] == '*' && !vallen;
-    if (del_sec) done = true;
-    size_t run = SIZE_MAX;            // output offset where the latest comment/blank run began
-    const char* pend = nullptr;       // deleted section: start of its trailing comment run
-    for (char* p = in; *p; ) {
-        char* nl = strchr(p, '\n');
-        size_t len = nl ? static_cast<size_t>(nl - p + 1) : strlen(p);
-        const char* t = p;
-        while (*t == ' ' || *t == '\t') t++;
-        if (del_sec) {
-            const bool comment = *t == ';' || *t == '#' || *t == '\r' || *t == '\n' || *t == 0;
-            if (*t == '[') {
-                const char* close = strchr(t, ']');
-                const char* nb = t + 1;
-                while (close && nb < close && (*nb == ' ' || *nb == '\t')) nb++;
-                const char* ne = close;
-                while (close && ne > nb && (ne[-1] == ' ' || ne[-1] == '\t')) ne--;
-                const bool hit = close && static_cast<size_t>(ne - nb) == seclen && strncasecmp(nb, sec, seclen) == 0;
-                if (in_sec && pend) emit(pend, static_cast<size_t>(p - pend));
-                pend = nullptr;
-                in_sec = hit;
-                if (hit) { seen = true; if (run != SIZE_MAX) o = run; }
-                else emit(p, len);
-                run = SIZE_MAX;
-            } else if (in_sec) {
-                if (!comment) pend = nullptr;
-                else if (!pend) pend = p;
-            } else {
-                // only an unbroken block of comment lines right above the
-                // header goes with it: a blank line ends the block
-                if (*t != ';' && *t != '#') run = SIZE_MAX;
-                else if (run == SIZE_MAX) run = o;
-                emit(p, len);
-            }
-            p += len;
-            continue;
-        }
-        if (*t == '[') {
-            if (in_sec && !done) emit_kv();             // new key goes before the section's trailing blank lines
-            flush_blanks();
-            // the name between the brackets, blanks trimmed as iniparser does
-            const char* close = strchr(t, ']');
-            const char* nb = t + 1;
-            while (close && nb < close && (*nb == ' ' || *nb == '\t')) nb++;
-            const char* ne = close;
-            while (close && ne > nb && (ne[-1] == ' ' || ne[-1] == '\t')) ne--;
-            in_sec = close && static_cast<size_t>(ne - nb) == seclen && strncasecmp(nb, sec, seclen) == 0;
-            if (in_sec) seen = true;
-            emit(p, len);
-        } else if (in_sec && (*t == '\r' || *t == '\n' || *t == 0)) {
-            blanks++;
-        } else if (in_sec && key_line(t, key, keylen)) {
-            // the first definition is replaced (or dropped), later ones are
-            // dropped: iniparser uses the LAST one, which would win otherwise
-            flush_blanks();
-            if (!done) emit_kv();
-        } else {
-            flush_blanks();
-            emit(p, len);
-        }
-        p += len;
-    }
-    // a deleted LAST section: its trailing comments (the default ini's
-    // commented-out templates) stay, as they do before a following section
-    if (del_sec && in_sec && pend) {
-        // no doubled blank line: the one before the deleted header stayed
-        const bool blank_end = o >= 2 && out[o - 1] == '\n' && (out[o - 2] == '\n' || (o >= 3 && out[o - 2] == '\r' && out[o - 3] == '\n'));
-        while (blank_end && (*pend == '\r' || *pend == '\n')) pend++;
-        emit(pend, strlen(pend));
-    }
-    if (in_sec && !done) emit_kv();
-    flush_blanks();
-    if (!seen && vallen) {
-        if (o && out[o - 1] != '\n') emit("\r\n", 2);
-        emit("[", 1); emit(sec, seclen); emit("]\r\n", 3);
-        emit_kv();
-    }
-    free(in);
-    if (ovf) { free(out); return FR_DENIED; }
-    char tmp[48];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    r = f_open(&f, tmp, FA_WRITE | FA_CREATE_ALWAYS);
-    if (r != FR_OK) { free(out); return r; }
-    UINT bw = 0;
-    r = f_write(&f, out, o, &bw);
-    FRESULT rc = f_close(&f);
-    free(out);
-    if (r != FR_OK || bw != o) { f_unlink(tmp); return r != FR_OK ? r : ff_full(path); }
-    if (rc != FR_OK) { f_unlink(tmp); return rc; }
-    r = f_unlink(path);
-    if (r != FR_OK && r != FR_NO_FILE) { f_unlink(tmp); return r; }
-    return f_rename(tmp, path);
-}
-
 // SETCONFIG section key value: value empty = delete the key. Updates the
 // in-memory config GETCONFIG serves (the menu sees it at its next start)
 // and the ini file that was loaded at boot (sd:/ or flash:/), in place.
@@ -1049,7 +906,7 @@ FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char
     for (; it != picoConfig.end(); ++it) if (it->first == sec) break;
     if (!strcmp(key, "*") && !*val) {             // the whole section goes
         if (it != picoConfig.end()) picoConfig.erase(it);
-        return rewrite_ini(fil_, picoConfigPath.c_str(), sec, key, fileval);
+        return ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
     }
     if (it == picoConfig.end()) { picoConfig.emplace_back(sec, SectionConfig()); it = picoConfig.end() - 1; }
     auto& kv = it->second;
@@ -1057,7 +914,7 @@ FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char
     for (; k < kv.size(); ++k) if (kv[k].first == key) break;
     if (*val) { if (k < kv.size()) kv[k].second = val; else kv.emplace_back(key, val); }
     else if (k < kv.size()) kv.erase(kv.begin() + k);
-    return rewrite_ini(fil_, picoConfigPath.c_str(), sec, key, fileval);
+    return ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
 }
 
 // An ini value as iniparser reads it back: unquoted values end at ';'/'#'
@@ -1244,18 +1101,9 @@ void UnicardDevice::cmdIni() {
 char* UnicardDevice::iniText() {
     if (file_open_) { setError(uc::errBUSY); return nullptr; }   // fil_ is reused
     if (picoConfigPath.empty()) { ffDone(FR_NO_FILE); return nullptr; }
-    FILINFO& fno = fno_;
-    FRESULT r = f_stat(picoConfigPath.c_str(), &fno);
+    char* in = nullptr;
+    const FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &in, nullptr);
     if (r != FR_OK) { ffDone(r); return nullptr; }
-    if (fno.fsize > 16384) { ffDone(FR_DENIED); return nullptr; }   // as rewrite_ini
-    const size_t sz = static_cast<size_t>(fno.fsize);
-    char* in = static_cast<char*>(malloc(sz + 1));
-    if (!in) { ffDone(FR_NOT_ENOUGH_CORE); return nullptr; }
-    r = f_open(&fil_, picoConfigPath.c_str(), FA_READ);
-    UINT br = 0;
-    if (r == FR_OK) { r = f_read(&fil_, in, sz, &br); f_close(&fil_); }
-    if (r != FR_OK || br != sz) { free(in); ffDone(r != FR_OK ? r : FR_DISK_ERR); return nullptr; }
-    in[sz] = 0;
     return in;
 }
 
