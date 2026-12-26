@@ -392,8 +392,18 @@ static void *ini_load(void *path) {
     return iniparser_load(static_cast<const char *>(path));
 }
 static dictionary *ini_load_big_stack(const char *path) {
-    return static_cast<dictionary *>(
+    const uint32_t denied = core_stack_borrow_denied();
+    dictionary *ini = static_cast<dictionary *>(
         core_stack_call_borrowed(ini_load, const_cast<char *>(path)));
+    // An ini larger than the heap: iniparser returns what it read so far
+    // as if it were all of it. Sections would be missing without a trace
+    // and no device would fit beside it - it counts as unreadable instead
+    // (the other ini is tried)
+    if (ini && core_stack_borrow_denied() != denied) {
+        iniparser_freedict(ini);
+        ini = nullptr;
+    }
+    return ini;
 }
 
 // Everything before the bus is served. A function of its own, never

@@ -69,14 +69,17 @@ int core_stack_json(char *buf, size_t len);
 // For the call's lifetime the heap ENDS at the borrowed stack's low end
 // (core_stack.c owns _sbrk): neither fn's own allocations (the ini
 // dictionary has no size limit) nor the other core's can reach the frames.
-// What does not fit below it fails - malloc returns NULL, iniparser_load
-// returns NULL - instead of overwriting them; "denied" in /api/heap counts
-// such refusals. Nothing is allocated for the stack and the heap layout is
+// What does not fit below it fails - malloc returns NULL - instead of
+// overwriting them; core_stack_borrow_denied() counts such refusals
+// ("denied" in /api/heap). iniparser does not report them: it returns the
+// lines it got so far as if that were the file, so the caller has to look
+// at the count (device.cpp ini_load_big_stack). Nothing is allocated for the stack and the heap layout is
 // untouched; the memory is the heap's again when fn returns. Only if the
 // heap already reaches into those 12 KB (it cannot at boot) does fn run on
 // the caller's stack, as before, and the canary reports it.
 #define CORE_STACK_BORROW_SIZE 0x3000u
 void *core_stack_call_borrowed(void *(*fn)(void *), void *arg);
+uint32_t core_stack_borrow_denied(void);
 
 #ifdef __cplusplus
 }

@@ -141,11 +141,13 @@ int main(void) {
     // reach the frames is refused, however much is asked for (an ini
     // without a size limit), and the frames stay intact
     static unsigned res;
-    const char *brk0 = sbrk(0);
+    CHECK(core_stack_borrow_denied() == 0);                   // an ordinary borrowed call: no refusal
     p = on_stack(greedy_thunk, &res, c1top);
     CHECK(p == &res && where_in(REGION_LO, __StackLimit));
     CHECK(res & 1); CHECK(res & 2); CHECK(res & 4); CHECK(res & 8);
     core_stack_info(2, &s); CHECK(s.used >= 8000 && !s.overflow);
+    const uint32_t denied = core_stack_borrow_denied();
+    CHECK(denied >= 3);                                       // two sbrk calls, the last malloc
     static char json[400];
     core_stack_json(json, sizeof json);
     CHECK(strstr(json, "\"denied\":") && !strstr(json, "\"denied\":0"));
@@ -167,9 +169,9 @@ int main(void) {
         CHECK(p == (void *)601 && where_in(__StackOneBottom, __StackOneTop));
         core_stack_info(1, &s); CHECK(s.used >= 600 && s.used < 800 && !s.overflow);
         CHECK(sbrk(1024) != (void *)-1);
+        CHECK(core_stack_borrow_denied() == denied);          // only refusals during a borrowed call count
         sbrk(-1024 - up);
     }
-    (void)brk0;
 
     // Overflow: the lowest word of core 1's stack is written
     volatile uint32_t *c1 = __StackOneBottom;

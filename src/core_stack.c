@@ -142,7 +142,9 @@ static void *__attribute__((naked, noinline)) call_on_stack(void *(*fn)(void *),
 // borrowed call itself (the ini dictionary has no size limit) or by the
 // other core (WiFi start-up on a Frugal W) - can reach the frames living
 // there. An allocation that would need that memory fails (malloc returns
-// NULL; iniparser_load then returns NULL) instead of overwriting them.
+// NULL) instead of overwriting them; core_stack_borrow_denied() tells the
+// caller, because iniparser_load does not: out of memory it returns the
+// lines it got so far.
 extern char end;   // heap start (linker script)
 static char *volatile g_heap_end_limit = &__StackLimit;
 
@@ -161,6 +163,8 @@ void *_sbrk(int incr) {
     heap_end = next_heap_end;
     return (void *)prev_heap_end;
 }
+
+uint32_t core_stack_borrow_denied(void) { return g_sbrk_denied; }
 
 // (the bounds come from a linker symbol, which the compiler takes for a
 // one-byte object)
