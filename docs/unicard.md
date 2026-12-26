@@ -109,9 +109,9 @@ problems are not shown.
 | 10 | warning | Section of an unknown device type |
 | 11 | warning | Device this board cannot run |
 | 12 | warning | A port number that is not a number, above `0xFF`, wrapping past `0xFF`, or ignored |
-| 13 | warning | Third device on one port: it is not connected there (error for `pico_mgr`) |
+| 13 | warning | Third device on one port: it is not connected there (error for `pico_mgr`). A device that boot skips holds no port |
 | 14 | warning | Two devices on one port: only the first answers reads, both get writes (error for `pico_mgr`) |
-| 15 | warning | The device's buffers will not, or may not, fit in RAM — an estimate, see [RAM budget](configuration.md#ram-budget) |
+| 15 | warning | The device's buffers will not, or may not, fit in RAM. For the first `[pico_rd]` and `[ramdisk]` this is the verdict of the Settings page *RAM disks* (measured heap), for the rest an estimate, see [RAM budget](configuration.md#ram-budget) |
 | 16 | warning | An image that cannot be used (not found, its folder or volume missing) |
 | 17 | warning | A value the firmware does not understand |
 | 18 | warning | A key the firmware does not read |

@@ -14,7 +14,9 @@
   card on USB (MZ-800 off) or take out the SD card, and fix or remove
   `mzpico.ini` on a PC — without one on the SD card, the one on the internal
   flash is used. A backup made by Settings is `mzpico.bak` next to it:
-  rename it to `mzpico.ini`.
+  rename it to `mzpico.ini`. After an edit on a PC, **Settings → Config →
+  Check the config** finds such mistakes before the card restarts — as long
+  as the card still runs with the old configuration.
 - **No `mzpico.ini` at all?** Without one on the SD card *and* on the
   internal flash, the card stops at boot. A blank flash is formatted (with
   a default file) the first time the card is used over USB, but flash that

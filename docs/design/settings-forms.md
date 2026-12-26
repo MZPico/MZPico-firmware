@@ -128,9 +128,8 @@ setup.c) and comes back to the row it left. `Devices` → `dev=<section>` →
   which creates the section at the end of the file (registration order: it
   is last on a shared port). Switching on a section that exists removes its
   `enabled` key, as on Options.
-- The ini check (issue #32, `INICHECK` 0xB3) has the same port table as
-  `IniDevPorts`; `DevPortInfo` copies its layout so one of the two can go
-  once both are merged.
+- The ini check uses the same table and the same rule, see
+  [The ini check](#the-ini-check-issue-32).
 
 The WiFi page's `A` opens the form `net` with `form_open` — the same few
 lines any hand-written page needs to show a form of its own.
@@ -222,11 +221,8 @@ this page calls FatFS). No Z80 change.
 - **Limits of the measurement**: it is this boot's - other devices changed
   since (not restarted yet), a device that was itself skipped for RAM at
   this boot, or heap held for a moment (a cloud transfer) shift it. The
-  ini check's model (issue #32, `ini_check.cpp`: heap from the linker
-  symbols minus every device's cost, in the file's order) predicts from the
-  ini alone; once both are merged `judge()` can take its RAM verdict from
-  an `INICHK_RAM` record for the section (will -> no, may -> maybe)
-  instead of `rd_ram_free()`.
+  ini check takes its verdict on these two disks from here
+  (`rdpage::ram_verdicts`).
 - **Disk**: the image's missing bytes against `f_getfree` of its volume
   (16 KB margin). FatFS keeps the free count after the first call; on a
   large FAT32 card without FSInfo that first call scans the FAT.
@@ -280,6 +276,41 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
   block that follows the section's last key, even when that block belongs
   to the next section header (the default ini: a new `[menu]` entry lands
   under "; SRAM memory card ..."). The file still parses the same.
+
+## The ini check (issue #32)
+
+`INICHECK` 0xB3 (`src/ini_check.cpp`, records in [../unicard.md](../unicard.md#inicheck-0xb3))
+follows boot over the text of the ini the next start will load. On the Z80
+it is the Config page's: `ck_load` / `ck_show` in setup.c, the list before
+the restart and under "Check the config". It is not a form: the records are
+the card's, the list with a yes/no below it is the program's.
+
+- **One port table, one rule** (`src/dev_ports.cpp`): boot
+  (`dev_parse_ports`), the Devices page and the check share the table and
+  the list parser; `dev_resolve_ports` says which ports a section occupies
+  (and what is odd about its values), `dev_ports_collide` /
+  `dev_port_share_ok` whether two devices get in each other's way.
+  Page and check differ on purpose in what they do with the answer: the
+  page refuses any collision before it is saved, and a third listener even
+  on a strobe port; the check describes what boot does with the file as it
+  is - two devices are wired (code 14), a third is dropped (13), and a
+  device boot skips (RAM, a cow disk that cannot start) leaves its ports to
+  the next one. `tests/ini_check` sweeps every pair of device types and
+  requires both to agree on "collides".
+- **One RAM verdict.** Before the check takes the text apart,
+  `ini_check_run` asks `rdpage::ram_verdicts` for what "Fits?" says about
+  the two disks of the RAM disks page: same section choice, same needs,
+  same measured heap (the 1.5 KB record list the command holds is given
+  back to the figure). Chosen over the checker's model because the page's
+  figure is measured on this card - it includes what the WiFi stack
+  takes at run time, which the model does not know. The model stays for what the page
+  does not judge (folder floppies, `in_ram`, a second `[pico_rd2]`) and
+  where there is no figure (host tests). Two disks that fit only one at a
+  time are "no" on the page for both, and both are listed ("not with the
+  other RAM disk"). `forms_ramdisks.cpp` compares page and check over a
+  matrix of disks and heaps.
+- **An answer other than a list restarts** as before: older firmware
+  (error 1) or a failed command must not keep anyone from restarting.
 
 ## Adding a page (issues #27–#31)
 

@@ -6,8 +6,18 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
-- **Configuration check** (Unicard extension `0xB3` INICHECK, for Settings'
-  "Restart the card", [#32](https://github.com/MZPico/MZPico-firmware/issues/32)):
+- **Settings: the configuration is checked before the card restarts**
+  ([#32](https://github.com/MZPico/MZPico-firmware/issues/32)).
+  *Config → Restart the card* lists the problems of the `mzpico.ini` the
+  card is about to load: with an error ("the menu may not come back") the
+  answer defaults to No, with warnings only to Yes; without problems it
+  restarts as before. *Config → Check the config* shows the same list at
+  any time; `CR` on a problem opens the settings of its section and checks
+  again afterwards. The check, the Devices page and boot use one port table,
+  one list parser and one rule for two devices on a port
+  (`src/dev_ports.cpp`), and its word on whether the RAM disks fit is the
+  RAM disks page's (measured, not estimated).
+- **Configuration check command** (Unicard extension `0xB3` INICHECK):
   the card test-parses the `mzpico.ini` the next start will load and lists
   what is wrong with it, without creating a device or disturbing a running
   one. Errors: a line that makes the whole file unreadable, port lists of
@@ -16,10 +26,8 @@ All notable changes to the MZPico firmware.
   and keys, devices the board cannot run, more than two devices on a port
   or two devices sharing one, port numbers and values that are not what
   they look like, images that are not there, `mode=cow` disks that cannot
-  start, and devices whose buffers will not (or may not) fit in RAM — the
-  last one an estimate. The record format is in
-  [docs/unicard.md](docs/unicard.md#inicheck-0xb3). The Settings side
-  follows in the manager.
+  start, and devices whose buffers will not (or may not) fit in RAM. The
+  record format is in [docs/unicard.md](docs/unicard.md#inicheck-0xb3).
 - **Settings: the three new pages together** (Drives, RAM disks, Menu).
   The page list is Card, WiFi, Sound, Drives, RAMdisks, Clock, Menu,
   Config, Devices, Options: the everyday pages above Config, the expert
