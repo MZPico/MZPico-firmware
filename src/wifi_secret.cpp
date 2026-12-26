@@ -1,7 +1,7 @@
 // The WiFi password in mzpico.ini, scrambled: see wifi_secret.hpp.
 // BLAKE2s (RFC 7693) and ChaCha20 (RFC 8439), written for size: this is
 // called a few times per session, never on the bus path. The core stacks are
-// ~2 KB: buffers live in a per-core work area, the primitives keep ~130
+// 4 KB: buffers live in a per-core work area, the primitives keep ~130
 // bytes of locals.
 #include "wifi_secret.hpp"
 #ifdef MZPICO_WIFI_SECRET

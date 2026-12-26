@@ -321,6 +321,12 @@ MZ-800 any more — the page says "No boot menu after restart!". Press `DEL`
 on the row before restarting to undo it; afterwards remove the `image=` line
 of `[sramdisk]` on a PC.
 
+Two keys of the SRAM card that do nothing while it holds a program would get
+in the way of the menu, so going back to **Boot menu** or **File explorer**
+looks after them: an `allow_boot=false` is taken out with the same change,
+and with `in_ram=true` (**Copy into RAM**) the change is refused if the copy
+does not fit ("Needs 24K of RAM, has 10K").
+
 ## Config
 
 Which configuration file is used, and what to do with it:

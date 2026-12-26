@@ -41,7 +41,7 @@ FRESULT text(const char* in, size_t sz, const char* sec, Op op, const char* a, c
 // The file form, written the way rewrite_ini writes: the whole new text to
 // path.tmp, then the old file is removed and the new one renamed. Nothing
 // is written when the text would not change. Heap buffers only (the core-1
-// stack is ~2 KB); fno is the caller's (~280 bytes with LFN).
+// stack is 4 KB); fno is the caller's (~280 bytes with LFN).
 FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, Op op, const char* a, const char* b,
              const char* fileval);
 

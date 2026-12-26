@@ -15,7 +15,7 @@
 FRESULT UnicardDevice::storeWifiPassword(const char* pass) {
     FRESULT r = FR_OK;
     if (*pass) {
-        static char enc[wifi_secret::ENC_LEN + 1];      // core-1 stack is ~2 KB
+        static char enc[wifi_secret::ENC_LEN + 1];      // not on the core-1 stack
         if (!wifi_secret::encode(pass, enc)) return FR_INVALID_PARAMETER;
         r = setConfigKey("cloud", wifi_secret::KEY_ENC, enc, enc);   // base64url: nothing to quote
     } else {

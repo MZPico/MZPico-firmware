@@ -860,7 +860,7 @@ void UnicardDevice::streamNext() {
 // section; a missing section is appended. Everything else is copied
 // verbatim (comments, order, other sections). Written to path.tmp and
 // swapped in, so a torn write cannot lose the file. Heap buffers only
-// (core-1 stack is ~2 KB); files above 16 KB are refused.
+// (docs/design/core-stacks.md); files above 16 KB are refused.
 // t starts a definition of exactly `key`: the name, optional blanks, '='
 // ("wifi_ssid backup=x" is another key to iniparser)
 static bool key_line(const char* t, const char* key, size_t keylen) {
@@ -871,7 +871,7 @@ static bool key_line(const char* t, const char* key, size_t keylen) {
 }
 
 static FRESULT rewrite_ini(FIL& f, const char* path, const char* sec, const char* key, const char* val) {
-    static FILINFO fno;   // ~280 bytes with LFN: never on the ~2 KB core-1 stack
+    static FILINFO fno;   // ~280 bytes with LFN: never on the core-1 stack
     FRESULT r = f_stat(path, &fno);
     if (r != FR_OK) return r;
     if (fno.fsize > 16384) return FR_DENIED;
@@ -1028,7 +1028,7 @@ FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char*
 #endif
     // the file gets the value as iniparser reads it back: quoted when it
     // holds ; # quotes or edge blanks (the editor sends values unquoted)
-    char* q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // core-1 stack is ~2 KB
+    char* q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // not on the core-1 stack
     if (!q) return FR_NOT_ENOUGH_CORE;
     ini_quote(q, val);
     FRESULT r = setConfigKey(sec, key, val, q);
@@ -1083,7 +1083,7 @@ FRESULT UnicardDevice::moveConfig(const char* sec, uint8_t op, const char* a, co
     if (picoConfigPath.empty()) return FR_NO_FILE;
     char* q = nullptr;
     if (*val) {
-        q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // core-1 stack is ~2 KB
+        q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // not on the core-1 stack
         if (!q) return FR_NOT_ENOUGH_CORE;
         ini_quote(q, val);
     }
@@ -1122,7 +1122,7 @@ void UnicardDevice::cmdWifiSet() {
     wifi_secret::cancel_boot();
     wifi_secret::set_unreadable(false);
     if (!cloud_wifi_change(ssid, pass)) { setError(uc::errBUSY); return; }
-    char* q = static_cast<char*>(malloc(2 * CLOUD_PASS_MAX + 3));   // core-1 stack is ~2 KB
+    char* q = static_cast<char*>(malloc(2 * CLOUD_PASS_MAX + 3));   // not on the core-1 stack
     if (!q) { ffDone(FR_NOT_ENOUGH_CORE); return; }
     ini_quote(q, ssid);
     FRESULT r = setConfigKey("cloud", "wifi_ssid", ssid, q);
@@ -1303,7 +1303,7 @@ void UnicardDevice::cmdForm() {
     }
     if (op == form::OP_DIR) { cmdFormDir(n, page.c_str(), sec, key); return; }
     if (op > form::OP_SET) { setError(uc::errBAD_PARAM); return; }
-    // core 1 has ~2 KB of stack and SET ends in the ini rewrite: the card
+    // this runs on the 4 KB core-1 stack and SET ends in the ini rewrite: the card
     // record goes into rec_ (free: no stream is running), the plan is static
     form::Ctx c{nullptr, nullptr, MZPICO_VERSION};
     if (form::needs_card(page.c_str())) { card_info(rec_); c.card = rec_; }

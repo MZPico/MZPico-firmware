@@ -43,8 +43,9 @@ constexpr int MAX_SEC = 48;
 constexpr int MAX_PAIRS = 24;
 constexpr size_t MAX_LINE = 1000;        // iniparser: ASCIILINESZ 1024
 constexpr uint32_t MALLOC_OVERHEAD = 8;
-// A directory mounted as a floppy (CLAUDE.md, fdc_dir_source.cpp)
-constexpr uint32_t FDC_DIR_BASIC = 10 * 1024, FDC_DIR_CPM = 16 * 1024;
+// A directory mounted as a floppy (CLAUDE.md, fdc_dir_source.cpp), with its
+// directory scan record (docs/design/core-stacks.md)
+constexpr uint32_t FDC_DIR_BASIC = 10 * 1024 + 384, FDC_DIR_CPM = 16 * 1024 + 384;
 // What the model does not count: strings, FIL objects, the [menu] copy,
 // fragmentation, the WiFi stack's own allocations. Inside this distance
 // from the limit the verdict is "may", beyond it "will"

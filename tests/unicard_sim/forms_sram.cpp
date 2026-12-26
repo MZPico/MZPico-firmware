@@ -370,6 +370,33 @@ int main(int argc, char** argv) {
         ROW(page("[sramdisk]\r\nin_ram=true\r\n[fdc]\r\n[sramdisk]\r\nin_ram=false\r\n"), "in_ram", "Copy into RAM      no|s|RAM: needs 12K, has 150K|For programs that write it");
     }
 
+    // ---- the Menu page's "At power-on" changes this card's image: what its
+    // other keys make of the new one
+    {
+        card(150 * 1024);
+        const auto power = [](const std::string& ini, const char* v) { return set(ini, v ? SET : DEL, "power", v ? v : "", "Menu"); };
+        const std::string prog = "[menu]\r\n[sramdisk]\r\nimage=sd:/x.mzf\r\n", hidden = prog + "allow_boot=no\r\n", copy = prog + "in_ram=true\r\n";
+        WROTE(power(prog, nullptr), "sramdisk:image=" + SAVED);
+        WROTE(power(prog, "@explorer"), "sramdisk:image=@explorer" + SAVED);
+        // allow_boot=false (allowed with a program) would hide the menu from the ROM
+        for (const char* v : { (const char*)nullptr, "@menu", "@explorer" }) {
+            Res r = power(hidden, v);
+            CHECK(wr(r) == "sramdisk:allow_boot=" + SAVED && r.p.more.size() == 1 && r.p.more[0].sec == "sramdisk" && r.p.more[0].key == "image"
+                  && r.p.more[0].val == (v && !strcmp(v, "@explorer") ? v : ""), "power-on %s with allow_boot=no: '%s'", v ? v : "DEL", wr(r).c_str());
+            CHECK(r.p.find_key == "power", "the cursor stays on the row");
+        }
+        Res r = power(hidden, "sd:/y.mzf");
+        CHECK(r.p.wkey == "image" && r.p.more.empty(), "another program: allow_boot stays");
+        // in_ram=true (without effect for a program) asks for a copy of the menu
+        WROTE(power(copy, "@menu"), "sramdisk:image=" + SAVED);
+        card(15 * 1024);
+        WROTE(power(copy, "@menu"), "sramdisk:image= / Saved, but it may not fit");
+        WROTE(power(copy, "@explorer"), "sramdisk:image=@explorer / Saved, but it may not fit");
+        card(10 * 1024);
+        WROTE(power(copy, "@explorer"), "REFUSED Needs 22K of RAM, has 10K");
+        WROTE(power(prog, "@explorer"), "sramdisk:image=@explorer" + SAVED);   // served from the firmware: no RAM
+    }
+
     // ---- one account of the RAM: this page, the RAM disks page and the ini
     // check, over a matrix of copies, disks, orders and heaps - with a static
     // model that would say "no" to all of it

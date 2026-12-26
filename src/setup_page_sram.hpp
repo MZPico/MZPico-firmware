@@ -34,6 +34,13 @@ typedef bool (*Builder)(const form::Ctx& c, const char* page, form::Header& h, f
 bool build(const form::Ctx& c, const char* page, form::Header& h, form::Sink sink, void* user, Builder base);
 bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* key, const char* value, form::Plan& p);
 
+// The Menu page's "At power-on" is about to write p: this card's image. With
+// @menu / @explorer the card must be seen by the ROM and its RAM copy, when
+// the ini asks for one, must fit - else nothing starts the menu and nothing
+// leads back to Settings. allow_boot=false goes with the same change; a copy
+// that surely does not fit is refused.
+void guard_image(const form::Ctx& c, form::Plan& p);
+
 // ---- for the RAM disks page and the ini check: one heap, one account ----
 
 // The RAM copy of the card: what the running card holds (free again at the

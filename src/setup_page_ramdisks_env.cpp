@@ -47,7 +47,7 @@ uint32_t rd_ram_free(const char* ini, const char* sec_a, const char* sec_b) {
 }
 #endif
 
-static FILINFO g_fno;                  // ~280 bytes with LFN: not on the ~2 KB core stack
+static FILINFO g_fno;                  // ~280 bytes with LFN: not on the core stack
 
 int rd_stat(const char* path, uint32_t* size) {
     *size = 0;

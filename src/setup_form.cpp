@@ -777,7 +777,7 @@ bool needs_card(const char* page) {
 }
 
 // The pages in files of their own are called from the small build() and
-// plan() below, not from under the frames of these two: core 1 has ~2 KB
+// plan() below, not from under the frames of these two: core 1 has 4 KB
 // of stack, and such a page may call FatFS (setup_page_ramdisks.cpp) or is
 // followed by a mount (setup_page_drives.cpp)
 __attribute__((noinline)) static bool build_here(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
@@ -1037,7 +1037,13 @@ bool plan(const Ctx& c, const char* page, uint8_t act, const char* sec, const ch
     }
     if (srpage::is_page(page) && srpage::is_key(key)) return srpage::plan(c, page, act, key, value, p);
     if (drives::is_page(page)) return drives::plan(c, page, act, key, value, p);
-    if (menu_page::is_page(page)) return menu_page::plan(c, page, act, key, value, p);
+    if (menu_page::is_page(page)) {
+        if (!menu_page::plan(c, page, act, key, value, p)) return false;
+        // "At power-on": another image for the SRAM card, whose own keys must
+        // still lead to a menu. From here, not under menu_page::plan's frame
+        if (p.write && p.wkey == "image") srpage::guard_image(c, p);
+        return true;
+    }
     return plan_here(c, page, act, sec, key, value, p);
 }
 

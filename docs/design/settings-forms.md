@@ -186,7 +186,7 @@ per board class).
 
 A page in a file of its own: `src/setup_page_ramdisks.cpp`, called
 from `form::build()` / `form::plan()` (two small dispatchers, so the page is
-not under the frames of the built-in pages - core 1 has ~2 KB of stack and
+not under the frames of the built-in pages - core 1 has 4 KB of stack and
 this page calls FatFS). No Z80 change.
 
 - **One row, several keys.** A disk is read into its section's keys, a
@@ -420,6 +420,15 @@ settings...": `src/setup_page_sram.cpp`. No Z80 change.
   The RAM disks page in turn takes the copy the ini asks for
   (`srpage::ram_copy`) off its own figure, started already or not: neither
   page saves something that pushes out what the other one saved.
+- **The Menu page changes this card's image** ("At power-on"), so its other
+  keys meet a new image there: `form::plan()` hands such a change to
+  `srpage::guard_image`. Back to `@menu`/`@explorer`, an `allow_boot=false`
+  (allowed with a program) goes first in the same change, and a RAM copy
+  the ini asks for must fit; else nothing would start the menu at the next
+  power-on. Options (`=<section>`) stays unrestricted; there the ini check
+  warns before the restart ("the menu will not start").
+- **An empty `image=`** is the default for boot (issue #35), for this page
+  and for the check (code 5, "@menu is used").
 - The card is asked through `sr_image_bytes` and `sr_ram_held`
   (`setup_page_sram_env.cpp`), so the tests bring their own.
 
@@ -432,7 +441,7 @@ settings...": `src/setup_page_sram.cpp`. No Z80 change.
    `is_page`, `build`, `plan`) and call it from the dispatchers
    `form::build()` / `form::plan()` at the end of `setup_form.cpp` - not
    from `build_here()` / `plan_here()`, whose frames (208 / 368 bytes) the
-   built-in pages need: core 1 has ~2 KB of stack, and a page that calls
+   built-in pages need: core 1 has 4 KB of stack, and a page that calls
    FatFS or is followed by a mount must not start under them. A list page
    sets `PF_LIST` and a title; each row gets its text (`two_col`), widget,
    flags, section and key, the editor's start text and the help lines.

@@ -94,7 +94,7 @@ struct Drive {
 
 // The drive a call works on, and the other drive taken() compares it with:
 // static (one context, core 1) - a Drive is ~200 bytes, and the mount that
-// follows a SET runs deep below these functions on a 2 KB stack
+// follows a SET runs deep below these functions on the core-1 stack
 static Drive g_drive, g_other;
 
 // A path without the slashes a directory may end with ("sd:/" stays)

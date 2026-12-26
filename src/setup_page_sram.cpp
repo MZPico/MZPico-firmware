@@ -327,4 +327,30 @@ bool plan(const form::Ctx& c, const char* page, uint8_t act, const char* key, co
     return plan_card(*k, page, act, (RowKind)r, value, p);
 }
 
+void guard_image(const form::Ctx& c, Plan& p) {
+    const std::unique_ptr<Card> k(card(c.ini, p.wsec.c_str()));
+    if (!k) return;                       // no memory to look: as before this check
+    k->image = p.wval.empty() ? "@menu" : p.wval;
+    k->bytes = sr_image_bytes(k->image.c_str());
+    k->kind = k->bytes ? IMG_BUILTIN : IMG_FILE;
+    if (k->kind != IMG_BUILTIN) return;   // a program: the page has said there is no menu then
+    if (k->ram_key()) {
+        probe(c.ini, *k);
+        const rdpage::Fit fit = k->fit();
+        if (fit == rdpage::FIT_NO) {
+            p.write = false;
+            p.code = 1;
+            rdpage::ram_refusal(k->need(), k->has, p.msg);
+            return;
+        }
+        if (fit == rdpage::FIT_MAYBE) strcpy(p.msg, "Saved, but it may not fit");
+    }
+    if (k->boots()) return;
+    // allow_boot=false was right for the program; it goes first, so that a
+    // failure in between leaves a card that starts something
+    p.more.insert(p.more.begin(), { p.wsec, p.wkey, p.wval });
+    p.wkey = KEYS[R_BOOT];
+    p.wval.clear();
+}
+
 }  // namespace srpage

@@ -412,7 +412,7 @@ static bool plan_power(const Menu& m, uint8_t act, const char* value, Plan& p) {
 // the list shows it - so a move can change what the menu does with the two:
 // which of them is the 13th, which of two on one key is started. The answer
 // says so instead of the plain "Now 2nd of 5".
-// m is changed to what it will be. Core 1 has ~2 KB of stack and this runs
+// m is changed to what it will be. Core 1 has 4 KB of stack and this runs
 // under cmdForm, form::plan and plan(): no copy of the menu, no printf, and
 // a frame of its own, so that plan()'s does not grow under load().
 static bool __attribute__((noinline)) plan_move(Menu& m, size_t at, bool up, Plan& p) {
