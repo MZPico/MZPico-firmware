@@ -28,7 +28,7 @@
 //        bytes used of 4096, in 16-byte units rounded up (0xFE = 4064 or
 //        more); 0xFF = the canary at the low end is gone, the stack
 //        overflowed (core 1: at boot or since); 0 = not measured. Were
-//        "reserved (0)" before v0.7.1; the layout
+//        "reserved (0)" up to v0.7.0; the layout
 //        version stays 3 (src/core_stack.h; tests/make_stktest_mzf.py
 //        prints the two bytes on the MZ-800)
 // The date and time themselves: the Unicard RTCGETD/RTCGETT commands.

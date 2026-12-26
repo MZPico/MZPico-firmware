@@ -16,7 +16,7 @@ prints them as four hex digits with the monitor's hex routine (0x03C3):
 Each is in units of 16 bytes of the 4096-byte stack: 7C = 0x7C * 16 = 1984
 bytes. FF = the canary at the low end of the stack was overwritten - the
 stack overflowed (for core 1 also when that happened during boot); 00 =
-firmware without the measurement (before v0.7.1).
+firmware without the measurement (v0.7.0 and older).
 
 It works on every board, no WiFi needed. Run it AFTER the operations whose
 depth is wanted (folder mounts, saves into a mounted folder, Settings
