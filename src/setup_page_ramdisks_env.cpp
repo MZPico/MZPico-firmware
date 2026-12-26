@@ -7,9 +7,9 @@
 // the RAM disks of this boot hold - everything else (the other devices,
 // the WiFi stack, the ini copy) took its share at this boot and takes it
 // again at the next. It is as good as the rest of the configuration is
-// unchanged; the page keeps RAM_MARGIN away from it. The ini check's model
-// (issue #32, ini_check.cpp) predicts the same from the ini alone and can
-// replace this function.
+// unchanged; the page keeps RAM_MARGIN away from it. The ini check
+// (issue #32) takes its verdict on these disks from the page, so the two
+// cannot disagree.
 #include "setup_page_ramdisks.hpp"
 
 #include <string.h>

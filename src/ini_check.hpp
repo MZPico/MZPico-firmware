@@ -56,15 +56,29 @@ constexpr uint32_t INI_CHECK_MAX_FILE = 16384;   // as rewrite_ini / INI (unicar
 
 enum { INI_STAT_NO_VOLUME = -2, INI_STAT_NO_DIR = -1, INI_STAT_MISSING = 0, INI_STAT_FILE = 1, INI_STAT_DIR = 2 };
 
+// The RAM disks page's verdict on a disk that is switched on ("Fits?"),
+// from the heap measured on the running card
+// (rdpage::ram_verdicts, setup_page_ramdisks.cpp)
+struct IniDiskRam {
+    char sec[32];
+    uint8_t fit;                        // rdpage::Fit: 0 yes, 1 maybe, 2 no
+    bool alone;                         // it would fit without the other RAM disk
+    uint32_t need, has;                 // bytes; has: with the other disk's need taken off
+};
+
 // What the checker needs to know about the build and the card
 struct IniCheckEnv {
     bool deluxe = false;
     bool wifi = false;
-    // RAM model (0 = unknown: the RAM check is skipped)
+    // RAM model, for what the RAM disks page does not judge (0 = unknown: the RAM check is skipped)
     uint32_t heap_total = 0;            // the whole heap, linker symbols
     uint32_t heap_fixed = 0;            // taken before the first device (snoop rings)
     uint16_t obj_size[INIDEV_COUNT] = {};   // sizeof the device classes
     uint16_t file_source_size = 0;      // sizeof(FileSource), without its cache
+    // The disks the RAM disks page judges, with its verdicts: they go
+    // before the model, so that the page and the check say the same
+    IniDiskRam disk[2] = {};
+    uint8_t ndisk = 0;
     uint32_t menu_size = 0, explorer_size = 0;   // sramdisk in_ram=true copies
     // INI_STAT_* for an sd:/ or flash:/ path; *size for a file
     int (*stat)(void* ctx, const char* path, uint32_t* size) = nullptr;
@@ -92,7 +106,9 @@ int ini_check(char* text, size_t len, const IniCheckEnv& env,
 // else flash:/mzpico.ini, as device_main1 - checked into out. Returns the
 // record count or INI_CHECK_NO_MEMORY. fil and fno are scratch (a FIL and
 // a FILINFO, passed as void* to keep ff.h out of this header).
-int ini_check_run(void* fil, void* fno, IniCheckRecord* out, int max);
+// held: heap the caller took for this check (the record list) - not taken
+// when the RAM disks page measures, so it is given back to the figure.
+int ini_check_run(void* fil, void* fno, IniCheckRecord* out, int max, uint32_t held);
 
 // ---- ini_check_env.cpp (firmware) / the test ----
 void ini_check_env(IniCheckEnv& env);

@@ -19,7 +19,7 @@ for v in "frugal" "deluxe -DBOARD_DELUXE" "deluxe_w -DBOARD_DELUXE -DUSE_PICO_W"
     g++ -std=c++17 -O1 -w "$@" -DFORMS_BOARD=\"$name\" -I $R -I /tmp forms.cpp $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES forms_env.cpp -o /tmp/forms_test_$name
     /tmp/forms_test_$name
     # the RAM disks page (issue #30)
-    g++ -std=c++17 -O1 -w "$@" -DFORMS_BOARD=\"$name\" -I $R -I /tmp forms_ramdisks.cpp $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES -o /tmp/forms_ramdisks_$name
+    g++ -std=c++17 -O1 -w "$@" -DFORMS_BOARD=\"$name\" -I $R -I /tmp forms_ramdisks.cpp $R/ini_check.cpp $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES -o /tmp/forms_ramdisks_$name
     /tmp/forms_ramdisks_$name
 done
 

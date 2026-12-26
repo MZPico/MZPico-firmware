@@ -1414,7 +1414,7 @@ void UnicardDevice::cmdIniCheck() {
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
     chk_ = static_cast<IniCheckRecord*>(malloc(sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS));
     if (!chk_) { ffDone(FR_NOT_ENOUGH_CORE); return; }
-    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS);
+    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS, sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS + 8);
     if (n < 0) { streamStop(); ffDone(FR_NOT_ENOUGH_CORE); return; }
     chk_n_ = static_cast<uint8_t>(n);
     chk_i_ = 0;

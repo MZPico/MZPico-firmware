@@ -1075,6 +1075,24 @@ int main() {
       writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n[qd]\r\n[qd2]\r\n[qd3]\r\n[pico_rd]\r\nsize=512K\r\n");
       { auto v = check(); bool full = false, ram = false; for (auto& r : v) { full |= r.code == INICHK_PORT_FULL && !strcmp(r.section, "qd3"); ram |= r.code == INICHK_RAM && !strcmp(r.section, "pico_rd"); }
         CHECK(full && ram, "INICHECK third listener and RAM (%zu)", v.size()); if (!(full && ram)) show(v); }
+      // the RAM disks page and the check: one figure (the measured heap; the
+      // model above, without one, has 170 KB for this disk)
+      for (uint32_t kb : { 150, 70, 30 }) {
+          rdpage::rd_sim_ram_free = kb * 1024;
+          writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\n[pico_rd]\r\nsize=64K\r\n");
+          cmd(uc::cmdX_FORM); wr(1); wr(0); wstr("RAMdisks"); wstr(""); wstr(""); wstr("");
+          std::string fits;
+          for (int guard = 0; guard < 40; guard++) {
+              cmd(uc::cmdSTSR); if (!(st() & 0x04)) break;
+              char t[34] = ""; for (int i = 0; i < 33; i++) t[i] = (char)rd();
+              if (!strncmp(t + 4, "  Fits?", 7)) fits = t + 4;
+          }
+          auto v = check();
+          const char* want = kb == 150 ? "  Fits?     yes" : kb == 70 ? "  Fits?     maybe not" : "  Fits?     no: RAM is short";
+          CHECK(fits == want && (kb == 150 ? v.empty() : v.size() == 1 && v[0].code == INICHK_RAM && !strcmp(v[0].line2, kb == 70 ? "it may be skipped (no RAM)" : "it will be skipped (no RAM)")),
+                "INICHECK and the RAM disks page agree at %u KB ('%s', %zu)", (unsigned)kb, fits.c_str(), v.size()); show(v);
+      }
+      rdpage::rd_sim_ram_free = 0;
       // a line iniparser refuses: boot falls back to flash:/, or halts
       writefile(sd_ini, "[sramdisk]\r\n[pico_mgr]\r\nnot a key\r\n");
       { auto v = check(); CHECK(v.size() == 1 && v[0].code == INICHK_SYNTAX && v[0].severity == INICHK_ERROR && !strcmp(v[0].key, "sd:/mzpico.ini") &&

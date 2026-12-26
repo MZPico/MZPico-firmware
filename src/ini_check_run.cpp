@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "ff.h"
+#include "setup_page_ramdisks.hpp"
 
 static int stat_cb(void* ctx, const char* path, uint32_t* size) {
     FILINFO* fno = static_cast<FILINFO*>(ctx);   // the caller's: ~280 bytes with LFN
@@ -47,7 +48,7 @@ static IniCheckRecord* record(IniCheckRecord* r, uint8_t sev, uint8_t code, cons
     return r;
 }
 
-int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max) {
+int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max, uint32_t held) {
     FIL* f = static_cast<FIL*>(fil);
     FILINFO* fno = static_cast<FILINFO*>(fno_);
     static IniCheckEnv env;              // not on the stack; core 1 only, never nested
@@ -72,6 +73,8 @@ int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max) {
             snprintf(r->line2, sizeof(r->line2), "it cannot be checked");
             return n;
         }
+        // before the check: it takes the text apart
+        env.ndisk = static_cast<uint8_t>(rdpage::ram_verdicts(text, held, env.disk));
         int bad_line = 0;
         bool too_long = false;
         const int k = ini_check(text, len, env, out + n, max - n, &bad_line, &too_long);

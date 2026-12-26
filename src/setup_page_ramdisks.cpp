@@ -8,6 +8,7 @@
 #include "setup_page_ramdisks.hpp"
 #include "setup_form_int.hpp"
 #include "ini_catalog.hpp"
+#include "ini_check.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -150,16 +151,19 @@ static bool learn_off(const char* v) {
     return !strcasecmp(v, "false") || !strcasecmp(v, "0") || !strcasecmp(v, "no") || !strcasecmp(v, "off");
 }
 
-// d as if it were switched on, next to o as it is. ram: rd_ram_free()
+// The RAM half: d as if it were switched on, next to o as it is.
+// ram: rd_ram_free()
+static void judge_ram(const Disk& d, const Disk& o, uint32_t ram, Verdict& v) {
+    v.need = need_of(d);
+    if (!ram) { v.ram = FIT_UNKNOWN; return; }
+    const uint32_t other = o.on() ? need_of(o) : 0;
+    v.has = ram > other ? ram - other : 0;
+    v.ram = ram_fit(v.need, v.has);
+}
+
 NOINLINE static void judge(const Disk& d, const Disk& o, uint32_t ram, Verdict& v) {
     v = Verdict();
-    v.need = need_of(d);
-    if (!ram) v.ram = FIT_UNKNOWN;
-    else {
-        const uint32_t other = o.on() ? need_of(o) : 0;
-        v.has = ram > other ? ram - other : 0;
-        v.ram = ram_fit(v.need, v.has);
-    }
+    judge_ram(d, o, ram, v);
     const Backing b = d.backing();
     if (b == B_RAM) return;
     const char* img = d.image();
@@ -272,6 +276,26 @@ static Work* work(const char* ini) {
     Work* w = new (std::nothrow) Work;
     if (w) load(ini, *w);
     return w;
+}
+
+int ram_verdicts(const char* ini, uint32_t held, IniDiskRam out[2]) {
+    const std::unique_ptr<Work> w(work(ini));
+    if (!w || !w->ram) return 0;
+    const uint32_t ram = w->ram + held;
+    int n = 0;
+    for (int i = 0; i < 2; i++) {
+        const Disk& d = w->d[i];
+        if (!d.on()) continue;
+        Verdict v;
+        judge_ram(d, w->d[1 - i], ram, v);
+        IniDiskRam& r = out[n++];
+        put(r.sec, d.sec.c_str(), sizeof(r.sec) - 1);
+        r.fit = v.ram;
+        r.alone = ram_fit(v.need, ram) != FIT_NO;
+        r.need = v.need;
+        r.has = v.has;
+    }
+    return n;
 }
 
 static int find(const Disk d[2], const char* sec) {

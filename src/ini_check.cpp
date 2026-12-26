@@ -73,6 +73,7 @@ struct Ctx {
     struct { uint8_t a, b, dir; } pair[MAX_PAIRS];
     int npair;
     uint32_t avail;                      // RAM model: what the next device finds
+    bool disk_runs;                      // one of env->disk[] has its RAM
     char a[29], b[29];                   // the next record's two lines
     DevPorts ports;                      // the section's ports (kept off the stack)
 };
@@ -268,11 +269,39 @@ bool unusable_path(Ctx& c, int st, const char* path, const char* sec, const char
     return true;
 }
 
-// ---- RAM model: the heap as device k finds it at boot ----
+// ---- RAM: the heap as device k finds it at boot ----
+// The two disks of the RAM disks page are judged by the page, from the
+// measured heap. Everything else (folder floppies, sramdisk in_ram, a
+// second [pico_rd2]) and a build without that figure (the host tests) by a
+// model: the heap of the linker symbols minus every device's cost, in the
+// file's order.
+
+// The RAM disks page's verdict on the section, nullptr: the model's turn
+const IniDiskRam* measured(const Ctx& c, const char* sec) {
+    for (uint8_t i = 0; i < c.env->ndisk; i++)
+        if (!strcasecmp(c.env->disk[i].sec, sec)) return &c.env->disk[i];
+    return nullptr;
+}
 
 void ram_take(Ctx& c, int si, uint32_t buffers) {
-    if (!c.env->heap_total) return;
     Sec& s = c.sec[si];
+    if (const IniDiskRam* m = buffers ? measured(c, s.name) : nullptr) {
+        if (m->fit == 1 || m->fit == 2) {
+            line(c.a, "Needs %lu KB, %lu KB free", static_cast<unsigned long>((m->need + 512) >> 10),
+                 static_cast<unsigned long>(m->has >> 10));
+            // too big together: the later one in the file is skipped, but
+            // the page says "no" to both and so does this list
+            const bool pair = m->fit == 2 && m->alone;
+            line(c.b, pair ? "not with the other RAM disk" : m->fit == 2 ? "it will be skipped (no RAM)" : "it may be skipped (no RAM)");
+            add(c, INICHK_WARNING, INICHK_RAM, s.name, "");
+            if (m->fit == 2 && (!pair || c.disk_runs)) s.runs = false;
+        }
+        if (s.runs) c.disk_runs = true;
+        const uint32_t used = c.env->obj_size[s.type] + MALLOC_OVERHEAD + (s.runs ? buffers : 0);
+        c.avail -= used < c.avail ? used : c.avail;
+        return;
+    }
+    if (!c.env->heap_total) return;
     const uint32_t obj = c.env->obj_size[s.type] + MALLOC_OVERHEAD;
     const uint32_t need = obj + buffers;
     // A few KB more or less is below what the model can tell: only the
