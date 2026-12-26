@@ -232,7 +232,7 @@ All notable changes to the MZPico firmware.
   program was nearly full on the Z80 (2.4 KB left below the stack), so the
   pages of settings are now composed by the card and the Z80 keeps one
   generic renderer/editor: the Card page, the Sound sliders and the whole
-  Options editor (sections, keys, adding and removing) are rows served by
+  every-key editor (sections, keys, adding and removing) are rows served by
   the new unicard command `FORM` 0xB2 (`src/setup_form.hpp`: the page list
   of this board, the rows of a page as shown, everything about the row under
   the cursor, and "change this row" - the card checks the value, changes
