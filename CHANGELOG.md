@@ -265,6 +265,9 @@ All notable changes to the MZPico firmware.
 
 ### Fixed
 
+- **Boot menu, `C` (cassette):** the screen was not cleared, so the prompt was
+  written into the menu ("Make ready CMTico") and the menu stayed on screen
+  while the card waited for the tape. Loading itself worked. Since v0.4.0.
 - **Changing a setting was refused ("Access denied") in a section with many
   blank lines** of an ini with LF line ends, and an ini could grow past the
   16 KB the card reads back. Both are older than this version.
