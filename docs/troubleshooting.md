@@ -47,7 +47,7 @@ the section list shows why for most cases.
 - it needs a board you do not have (`ramdisk`, `psg`, `ctc` are Deluxe only;
   marked "(other board)");
 - it is switched off (marked "(switched off)"): open the section, set
-  `enabled` to on, then **Config → Restart the card**;
+  `enabled` to on, then **Config → Save and restart**;
 - **it did not fit in RAM.** RAM-backed RAM disks and large pools take the
   most. Use file-backed images or smaller sizes — see
   [Configuration → RAM budget](configuration.md#ram-budget). The Pico W and
@@ -72,12 +72,20 @@ On 16 MB boards, a flash volume created before v0.3.0 works but lacks the
 protection against power loss during writes; copy the files off and reformat
 to upgrade it.
 
-## "flash:/ is full" when a setting is saved
+## My settings are gone after RESET
+
+Settings keeps changes in memory until you save them; RESET and power-off
+drop them. Leave Settings with `ESC` and answer `Y`, or use **Config → Save
+changes**. A `*` in the title means that something is not saved yet
+([Saving](settings.md#saving)).
+
+## "flash:/ is full" when settings are saved
 
 Saving writes a second copy of `mzpico.ini` before the old one goes, so a few
 KB must be free on the volume it is on. Settings → Card shows the free space.
 Delete or move something: RAM disk images (`pico_rd.img`, `ramdisk.img`) are
-usually the largest files on `flash:/`. The settings you had are not damaged.
+usually the largest files on `flash:/`. The settings you had are not damaged,
+and the unsaved ones stay in memory as long as you do not leave Settings.
 Firmware up to v0.7.0 says "Disk error" instead.
 
 ## Settings → Restart the card freezes the screen

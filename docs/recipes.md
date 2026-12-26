@@ -34,7 +34,7 @@ a folder on the SD card.
    a folder for your files, for example `sd:/cpm_files`.
 2. **Settings → Options → fdc**: set `image_disk1` to `sd:/cpm_boot.dsk`,
    `image_disk2` to `sd:/cpm_files` and `fs_disk2` to `cpm`.
-3. **Config → Restart the card**, then `F` in the boot menu boots CP/M.
+3. **Config → Save and restart**, then `F` in the boot menu boots CP/M.
    Drive B shows the folder's files; what you save there appears in the
    folder on the PC.
 
@@ -56,7 +56,7 @@ card.
 
 1. Create a folder, for example `sd:/qd`, and copy `.mzf` files into it.
 2. **Settings → Options → qd**: set `image` to `sd:/qd`.
-3. **Config → Restart the card.**
+3. **Config → Save and restart.**
 
 ```ini
 [qd]
@@ -79,7 +79,7 @@ in a `ramdisk` section.
    `POP800RD.IMG` on `flash:/` — the size follows the image (512K). Without
    a prepared image, leave the image as it is and step **Size** to 512K.
    **Fits?** should say yes.
-3. **Config → Restart the card.** The first start is slower while the card
+3. **Config → Save and restart.** The first start is slower while the card
    learns the image; later starts are quick.
 
 ```ini
@@ -94,7 +94,8 @@ More in [COW RAM disk](ramdisk-cow.md).
 ## Sound levels *(Deluxe)*
 
 **Settings → Sound**: move the sliders with Left/Right, `T` plays a test
-sound. Changes are heard at once and saved.
+sound. Changes are heard at once; answer `Y` when you leave
+Settings to keep them.
 
 ## WiFi and the clock *(Pico W)*
 

@@ -10,7 +10,7 @@ which images they use, the boot menu, WiFi and the clock.
   present (see [the default file](#the-default-file)).
 - **Editing**: on a PC (USB mode or an SD card reader), or on the MZ-800 with
   [Settings → Options](settings.md#options). Changes take effect at the next
-  card start (power-up or Settings → Config → *Restart the card*).
+  card start (power-up or Settings → Config → *Save and restart*).
 
 ## General rules
 

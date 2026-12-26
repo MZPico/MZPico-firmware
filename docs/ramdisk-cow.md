@@ -31,7 +31,7 @@ Persia needs `pico_rd`, its MZ-1R18 build needs `ramdisk` (Deluxe only).
      the page filled in and set **Size**, for example 512K;
    - check that **Fits?** says yes: the pool (72 KB by default) and the
      disk's tables must fit in RAM, a new image on `flash:/`.
-3. **Config → Restart the card.**
+3. **Config → Save and restart.**
 
 The pool size and learning are under **Advanced...** on that page.
 

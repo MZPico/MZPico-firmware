@@ -20,7 +20,7 @@ Every device setting is on the Settings program's **Options** page:
 1. Press `S` in the boot menu, go down to **Options**, press `CR`.
 2. Pick the device's section (for example `fdc`) and press `CR`.
 3. Pick the setting, press `CR`, change it, `CR` again.
-4. `ESC` back to the page list, go to **Config**, choose **Restart the card**.
+4. `ESC` back to the page list, go to **Config**, choose **Save and restart**.
 
 To switch a device on or off, or to move it to other I/O ports, use the
 **Devices** page instead: it lists every device with its state and port and
@@ -190,8 +190,8 @@ sound output:
   addresses (`0xE004`–`0xE008`).
 
 Set the volume and the stereo position by ear in
-**[Settings → Sound](settings.md#sound)**: the sliders apply at once and are
-saved when you leave them.
+**[Settings → Sound](settings.md#sound)**: the sliders apply at once;
+[save](settings.md#saving) to keep them.
 
 The beep right at power-on plays before the card's sound has started; you
 hear it only from the machine's own speaker.

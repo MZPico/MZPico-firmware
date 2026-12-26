@@ -66,23 +66,47 @@ design and the exact contract MZPico follows are in
 | `0x96` | SETSORT | Directory listing order and filter |
 | `0x97` | SERVEDSUM | Checksum of the bytes served since OPEN |
 | `0x98` | MOUNTS | What is in the floppy drives and the Quick Disk |
-| `0x99` | SETCONFIG | Change one key (or remove a section) of `mzpico.ini` |
+| `0x99` | SETCONFIG | Change one key (or remove a section) of `mzpico.ini`; while Settings runs, of its [draft](#the-draft) |
 | `0x9A` | COPY | Copy a file on the card (also from `cloud:/`) |
 | `0x9B` | CLOUDMAX | Largest cloud file that fits right now |
-| `0x9C` | WIFISET | Join a network and save it |
+| `0x9C` | WIFISET | Join a network and save it (while Settings runs: into its [draft](#the-draft)) |
 | `0x9D` | CARDINFO | Card information (a fixed record; layout in `src/card_info.hpp`) |
 | `0x9E` | WIFISCAN | Scan for networks (one record per network) |
 | `0x9F` | INI | The key catalog and the parsed configuration, for Settings → Options |
 | `0xA0`–`0xA9` | NET… | Multiplayer, see [design/net-extension.md](design/net-extension.md) |
 | `0xB0` | AUDIOSET | Set a sound device's volume or pan at once (Settings → Sound) |
-| `0xB2` | FORM | The Settings pages as rows the card composes: page list, rows, one row's details, change a row (layouts in `src/setup_form.hpp`) |
+| `0xB2` | FORM | The Settings pages as rows the card composes: page list, rows, one row's details, change a row, save, discard (layouts in `src/setup_form.hpp`) |
 | `0xB3` | INICHECK | Check the `mzpico.ini` the next start will load (see below) |
+
+#### The draft
+
+`FORM` op 0 (PAGES) opens a **draft** of `mzpico.ini`: the setup program sends
+it once, at its start. From then on SETCONFIG, WIFISET and FORM's SET change
+a copy in memory, and FORM, INI and INICHECK read it. A client that never
+sends PAGES never has a draft: its SETCONFIG and WIFISET write the file at
+once.
+
+| FORM op | Parameters | Does |
+|---------|------------|------|
+| 5 SAVE | section empty, or `cloud` | Writes the draft to `mzpico.ini` in one go (a temporary file, then a rename); with `cloud` only the WiFi network and its password. If it fails, file and draft stay as they were |
+| 6 DISCARD | n = 0, or 1 when the program is left | Drops the draft and takes back what it changed at once (sound levels, drives, time zone, WiFi). n = 1 also closes the draft |
+
+- After SETCONFIG, WIFISET, SAVE and DISCARD without an error, status byte 2
+  is 1 while the draft differs from the file, else 0. The header record of
+  ROWS has the same as page flag `0x02`. "Differs" means sections, keys and
+  values; line ends, spacing and comments do not count.
+- A change that needs several keys is made as a whole or refused.
+- WIFISET with a draft: an error means that nothing happened, the card is
+  still on its old network.
+- GETCONFIG serves the saved configuration.
+- SAVE and DISCARD without a draft are answered with error 2.
+- A Z80 reset drops the draft, like DISCARD with n = 1.
 
 #### INICHECK (`0xB3`)
 
 Test-parses the `mzpico.ini` the **next** start will load — `sd:/mzpico.ini`
 if it is there and readable, else `flash:/mzpico.ini`, read from the card at
-that moment — and lists what is wrong with it. Nothing is created and no
+that moment, with the unsaved changes of a [draft](#the-draft) — and lists what is wrong with it. Nothing is created and no
 running device is touched. No parameters; the answer is a stream like
 READDIR's: while status bit 2 is set, read one 96-byte record from the data
 port and ask for the status again (STSR). No record means the configuration

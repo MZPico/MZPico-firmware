@@ -6,6 +6,21 @@ All notable changes to the MZPico firmware.
 
 ### Added
 
+- **Settings saves on request, like the setup of a PC**
+  ([#57](https://github.com/MZPico/MZPico-firmware/issues/57)). Changes stay
+  in the card's memory; `mzpico.ini` is written in one go when you save:
+  leaving with `ESC` asks "Save changes? Y/N" (`ESC` = back to Settings), the
+  Config page has **Save changes**, **Save and restart** and **Discard
+  changes**, and after joining a network the WiFi page asks "Connected. Save?
+  Y/N" (that network alone). `*` in the title: something is not saved yet;
+  changing a value back clears it. Saving checks the configuration first
+  and asks "Save anyway?" when it finds problems. Sound levels, drives, the
+  time zone and WiFi still act at once; dropping the changes takes them back,
+  and so do **RESET and power-off**. A save that fails (a full `flash:/`)
+  loses nothing: the changes stay and can be saved again. Copy, restore and
+  defaults on the Config page want the changes saved or dropped first. The
+  explorer's "add to boot menu" writes at once as before. Protocol: `FORM`
+  ops SAVE and DISCARD ([docs/unicard.md](docs/unicard.md#the-draft)).
 - **Settings grows from an ini editor into pages for everything the card
   does.** The page list is Card, WiFi (Pico W), Sound (Deluxe), Drives,
   RAMdisk, Clock, Menu, Config, Devices, Options: the everyday pages above
@@ -16,13 +31,12 @@ All notable changes to the MZPico firmware.
   Disk, one row each with what is in the drive ("Floppy 2   games/  prot",
   "empty"). `CR` opens a drive: **Disk** (the file picker: a DSK/MZQ image
   or a folder; `DEL` empties the drive), **Folder format** (auto / BASIC /
-  CP/M, floppy drives) and **Write protect**. Unlike the other pages a
-  change is saved to `mzpico.ini` **and made at once** in the running
-  device, like the explorer's F3 mounts but permanent: the image a Z80 reset
-  reverts the drive to is updated too, so the disk is still there after a
-  reset and after a restart. Refused with a message: an image or folder
+  CP/M, floppy drives) and **Write protect**. Unlike on the other pages a
+  change is **made at once** in the running device, like the explorer's F3
+  mounts; once saved the disk is still there after a reset and after a
+  restart. Refused with a message: an image or folder
   that another drive already holds ("Already in Floppy 2"). A folder that
-  does not fit the RAM is saved and reported ("Saved, no RAM to mount it").
+  does not fit the RAM is reported ("Set, no RAM to mount it").
   A controller that is off or not in the ini is one row leading to its
   switch on the Devices page; a second controller's drives are listed as
   "fdc2 #1". The page is composed by the card (`src/setup_page_drives.cpp`,
@@ -31,7 +45,7 @@ All notable changes to the MZPico firmware.
   `unicard.cpp` (sim.cpp 12k) and against the real `fdc.cpp`/`qd.cpp`
   (`tests/unicard_sim/drives_real.cpp`). On a
   drive's *Disk* row the footer says `DEL empty`; an empty drive whose ini
-  names a disk says `Reset tries: <name>` instead of `Until reset`.
+  names a disk says `Not mounted. ini: <name>` instead of `Until reset`.
 - **Settings: RAM disks page** (issue #30, `RAMdisk` in the page list,
   before Clock). The MZPico RAM disk (`[pico_rd]`) and the paged RAM disk
   (`[ramdisk]`, Deluxe; "(Deluxe)" and locked on Frugal) in plain words:
@@ -48,8 +62,8 @@ All notable changes to the MZPico firmware.
   needs 74K, has 168K": the free heap now plus what the RAM disks hold)
   and the image's volume ("flash:/ needs 448K, has 1.0M"). What surely
   does not fit is refused with the numbers; within 8 KB of RAM or 16 KB of
-  disk space it is saved with "Saved, but it may not fit". Changes apply
-  after Config -> Restart the card. No change on the Z80: the page is a
+  disk space it is accepted with "Set, but it may not fit". Changes apply
+  after Config -> Save and restart. No change on the Z80: the page is a
   form of the card (`src/setup_page_ramdisks.cpp`); a SET can now write
   several keys (`form::Plan::more`). Devices ->
   *Switched on* for a RAM disk that is not in the ini creates it the same
@@ -63,7 +77,7 @@ All notable changes to the MZPico firmware.
   keys F, Q, C, M and S and a key another entry uses are refused, the page
   shows the limits (13 entries, 24 characters of name) and says what is
   wrong with hand-written entries the menu cannot use. **The boot menu
-  shows a change at once** - `ESC` back to it, no restart. **At power-on**
+  shows a change as soon as it is saved**, no restart. **At power-on**
   sets `[sramdisk] image`: the boot menu, the explorer or a program (after
   a restart; a program there means no menu and no Settings, and the page
   says so). Going back to the menu or the explorer also takes out an
@@ -78,7 +92,7 @@ All notable changes to the MZPico firmware.
   trade places or get their new name: comments, blank lines, the lines' own
   quoting and trailing comments and the line ends are kept byte for byte
   (`src/ini_move.cpp`, written through a temporary file like every other
-  change). The boot menu shows the new order at once. With hand-written
+  change). The boot menu shows the new order once it is saved. With hand-written
   files a move can change what the menu shows - more than 13 entries, two
   entries on one key - and the page then says it ("Now 13th: S is not
   shown"). No change to the Z80 programs.
@@ -104,7 +118,7 @@ All notable changes to the MZPico firmware.
   on a PC; an ini that has `allow_boot=false` shows it and `CR`/`DEL`
   switch it back on; Options still writes the key; "Copy into RAM" shows its cost ("RAM: needs
   12K, has 149K") and runs the RAM disks page's fit check - a sure "no" is
-  refused with the numbers, a close one saved with "Saved, but it may not
+  refused with the numbers, a close one accepted with "Set, but it may not
   fit", and the RAM disks page counts the copy as taken; "Read only" is locked until the copy is on (served from flash the
   card is read only anyway), both are locked for an image file; "Size"
   shows the image's length and takes no value, because `size` is not used
@@ -117,9 +131,9 @@ All notable changes to the MZPico firmware.
   pico_mgr"): of two devices on a port only the first answers reads and
   both get the writes, and a third is silently not connected. The shared
   reset strobe of the SRAM card and the paged RAM disk (read of 0xF8) is
-  allowed. A device that is off can be moved anywhere ("Saved, but fdc
-  uses D8"). The Options page writes such a change and reports it with the
-  same sentence instead of "Saved: restart on Config". The ports of a
+  allowed. A device that is off can be moved anywhere ("Set, but fdc
+  uses D8"). The Options page takes such a change and reports it with the
+  same sentence instead of "Set: save+restart on Config". The ports of a
   device type come from a table (`src/dev_ports.cpp`, tied to the device
   headers by static_asserts), so nothing is instantiated to ask.
 - **Settings: a file picker** (issue #27). `CR` on a path key of the Options
@@ -214,11 +228,11 @@ All notable changes to the MZPico firmware.
   Options editor (sections, keys, adding and removing) are rows served by
   the new unicard command `FORM` 0xB2 (`src/setup_form.hpp`: the page list
   of this board, the rows of a page as shown, everything about the row under
-  the cursor, and "change this row" - the card checks the value, writes
-  `mzpico.ini` through the SETCONFIG path and answers with the message to
+  the cursor, and "change this row" - the card checks the value, changes
+  it through the SETCONFIG path and answers with the message to
   show). A new page of settings now costs flash on the Pico and nothing on
-  the Z80: setup's end of memory went from 0xC650 to 0x97C3 with
-  all the new pages (14 KB free below the stack).
+  the Z80: setup's end of memory went from 0xC650 to 0x9E96 with
+  all the new pages (12 KB free below the stack).
   WiFi, Clock, Config and the Sound page's live preview and test tone stay
   hand-written. `INI` 0x9F is unchanged (the Clock page still reads
   `[clock]` with it). One difference in a
@@ -231,8 +245,8 @@ All notable changes to the MZPico firmware.
 - **A full `flash:/` could not be told from a broken card.** Saving a
   setting writes a second copy of `mzpico.ini` first; without room for it
   Settings said "Disk error", and the Sound page did not let go. It now says
-  "flash:/ is full" (or "sd:/ is full"), and a second `ESC` leaves the Sound
-  page without saving, back at the saved level.
+  "flash:/ is full" (or "sd:/ is full"), and the changes stay in memory to
+  be saved again.
 - **A RAM disk image that does not fit no longer fills the volume.** At the
   card's start such an image was written until the volume was full, and
   stayed: 0 KB free, nothing could be saved any more. The room is now checked
@@ -249,7 +263,7 @@ All notable changes to the MZPico firmware.
   fault: harmless while that memory is free, memory corruption on a nearly
   full heap (Pico W, a large RAM disk). The same paths now take 2040-2384
   bytes; the deepest path after boot, a Settings change of a mounted
-  folder, is 2604 (was 4272). The large locals
+  folder, is 2652 (was 4272). The large locals
   on them - `FILINFO`, `FIL`, `DIR`, a 512-byte sector copy under every
   flash:/ write, `device_main1`'s own 616 bytes under every handler - are
   now statics, object members or short-lived frames of their own.
