@@ -8,5 +8,5 @@ R=../../src
 OUT=${TMPDIR:-/tmp}/ini_check_test
 sed -n '/^const char mzpico_default_ini\[\] =/,/^    "\\r\\n";/p' $R/fatfs_disk.c > $OUT.default_ini.inc
 g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I $R -DDEFAULT_INI_INC="\"$OUT.default_ini.inc\"" \
-    test.cpp $R/ini_check.cpp $R/ini_catalog.cpp -o $OUT
+    test.cpp $R/ini_check.cpp $R/dev_ports.cpp $R/ini_catalog.cpp -o $OUT
 $OUT

@@ -1,6 +1,7 @@
 // See ini_check.hpp. Pure C++: no Pico SDK, no FatFS, no iniparser.
 #include "ini_check.hpp"
 #include "ini_catalog.hpp"
+#include "dev_ports.hpp"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -10,37 +11,10 @@
 #include <strings.h>
 
 // ---------------------------------------------------------------------
-// Rules shared with boot (device.cpp parsePortsList, cow_parse_size)
+// A rule shared with boot (cow_parse_size). The ports' rules - the table,
+// the list parser, which ports a section gets and when two devices
+// collide - are dev_ports.cpp's, shared with boot and the Settings pages.
 // ---------------------------------------------------------------------
-
-int ini_parse_ports(const char* s, uint8_t* out, int max, int* bad, int* over) {
-    int n = 0;
-    if (bad) *bad = 0;
-    if (over) *over = 0;
-    if (!s) return 0;
-    while (*s) {
-        const char* end = strchr(s, ',');
-        if (!end) end = s + strlen(s);
-        while (s < end && isspace(static_cast<unsigned char>(*s))) ++s;
-        if (s < end) {
-            // strtoul base 0 takes 0x.. hex and plain decimal; it stops at
-            // trailing blanks and at the comma
-            char* stop = nullptr;
-            const unsigned long num = strtoul(s, &stop, 0);
-            if (num <= 0xFF) {
-                if (n < max) out[n] = static_cast<uint8_t>(num);
-                n++;
-            } else if (over) ++*over;
-            if (bad) {
-                const char* t = stop;
-                while (t < end && isspace(static_cast<unsigned char>(*t))) ++t;
-                if (stop == s || t < end) ++*bad;
-            }
-        }
-        s = *end ? end + 1 : end;
-    }
-    return n;
-}
 
 uint32_t ini_parse_size(const char* s, bool* junk) {
     if (junk) *junk = false;
@@ -60,24 +34,8 @@ uint32_t ini_parse_size(const char* s, bool* junk) {
     return static_cast<uint32_t>(v);
 }
 
-// ---------------------------------------------------------------------
-// Device types: ports as the classes declare them (getReadPorts,
-// getWritePorts, applyBasePort). ini_check_env.cpp static_asserts the
-// counts and bases against the device headers.
-// ---------------------------------------------------------------------
-
-static const IniDevPorts DEV[INIDEV_COUNT] = {
-    { "sramdisk", 2, 3, {0xF8, 0xF9}, {0xF8, 0xF9, 0xFA}, 0, 0, 0x01 },
-    { "fdc",      4, 8, {0xD8, 0xD9, 0xDA, 0xDB}, {0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF}, 0, 0, 0 },
-    { "qd",       4, 4, {0xF4, 0xF5, 0xF6, 0xF7}, {0xF4, 0xF5, 0xF6, 0xF7}, 0, 0, 0 },
-    { "ramdisk",  3, 3, {0xF8, 0xEA, 0xEB}, {0xE9, 0xEA, 0xEB}, 1, 1, 0x01 },
-    { "pico_rd",  5, 7, {0x45, 0x46, 0x47, 0x48, 0x49}, {0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B}, 0, 0, 0 },
-    { "pico_mgr", 2, 2, {0x50, 0x51}, {0x50, 0x51}, 0, 0, 0 },
-    { "psg",      0, 1, {}, {0xF2}, 0, 1, 0 },
-    { "ctc",      0, 14, {}, {0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xE1, 0xE3, 0xE4, 0xE5, 0xE6, 0xCE}, 2, 1, 0 },
-};
-
-const IniDevPorts& ini_dev_ports(IniDevType t) { return DEV[t]; }
+// The one port table (dev_ports.cpp), in IniDevType order
+static const DevPortInfo& DEVT(int t) { return dev_port_info(t); }
 
 namespace {
 
@@ -110,13 +68,13 @@ struct Ctx {
     Sec sec[MAX_SEC];
     int nsec;
     uint8_t rl[256][2], wl[256][2];      // listeners: section index + 1
-    uint8_t strobe[32];                  // bit per port: its first read listener is a strobe
+    uint8_t ri[256], wi[256];            // the first listener's port index in its own list
     IniCheckRecord tmp;
     struct { uint8_t a, b, dir; } pair[MAX_PAIRS];
     int npair;
     uint32_t avail;                      // RAM model: what the next device finds
     char a[29], b[29];                   // the next record's two lines
-    uint8_t rp[16], wp[16];              // the section's ports (kept off the stack)
+    DevPorts ports;                      // the section's ports (kept off the stack)
 };
 
 bool is_ws(char ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\v' || ch == '\f'; }
@@ -314,7 +272,7 @@ bool unusable_path(Ctx& c, int st, const char* path, const char* sec, const char
 
 void ram_take(Ctx& c, int si, uint32_t buffers) {
     if (!c.env->heap_total) return;
-    const Sec& s = c.sec[si];
+    Sec& s = c.sec[si];
     const uint32_t obj = c.env->obj_size[s.type] + MALLOC_OVERHEAD;
     const uint32_t need = obj + buffers;
     // A few KB more or less is below what the model can tell: only the
@@ -327,8 +285,13 @@ void ram_take(Ctx& c, int si, uint32_t buffers) {
         const bool sure = need > c.avail + RAM_MARGIN;
         line(c.a, "Needs %lu KB, %lu KB free", static_cast<unsigned long>((need + 1023) >> 10),
              static_cast<unsigned long>(c.avail >> 10));
-        line(c.b, sure ? "it will be skipped (no RAM)" : "it may be skipped (no RAM)");
+        // the disks whose buffers are missing are skipped; a drive whose
+        // folder model is, stays empty (its controller runs)
+        const bool drive = s.type == INIDEV_FDC || s.type == INIDEV_QD;
+        if (drive) line(c.b, sure ? "a drive will stay empty" : "a drive may stay empty");
+        else line(c.b, sure ? "it will be skipped (no RAM)" : "it may be skipped (no RAM)");
         add(c, INICHK_WARNING, INICHK_RAM, s.name, "");
+        if (sure && !drive) s.runs = false;
         // skipped: its buffers are not taken, the object stays
         const uint32_t used = sure ? obj : need;
         c.avail -= used < c.avail ? used : c.avail;
@@ -339,17 +302,22 @@ void ram_take(Ctx& c, int si, uint32_t buffers) {
 
 // ---- ports ----
 
+// MZDeviceManager::listenPorts for one port of a device: two listeners a
+// port, the third is dropped without a word. Whether two get in each
+// other's way is dev_port_share_ok - the rule the Settings Devices page
+// refuses a change by (it refuses any such pair before it is saved; here
+// the file is taken as it is and boot is followed to the end).
 void listen(Ctx& c, int si, uint8_t port, bool write, uint8_t idx) {
     uint8_t* L = write ? c.wl[port] : c.rl[port];
+    uint8_t* first_idx = write ? &c.wi[port] : &c.ri[port];
     const Sec& s = c.sec[si];
     const uint8_t me = static_cast<uint8_t>(si + 1);
     if (L[0] == me || L[1] == me) return;        // the device lists the port twice
     // pico_mgr is the menu and Settings: losing one of its ports loses them
     const uint8_t sev = s.type == INIDEV_PICO_MGR ? INICHK_ERROR : INICHK_WARNING;
-    const bool strobe = !write && ((DEV[s.type].rd_side_effect >> idx) & 1);
     if (!L[0]) {
         L[0] = me;
-        if (strobe) c.strobe[port >> 3] |= static_cast<uint8_t>(1u << (port & 7));
+        *first_idx = idx;
         return;
     }
     const Sec& first = c.sec[L[0] - 1];
@@ -366,7 +334,7 @@ void listen(Ctx& c, int si, uint8_t port, bool write, uint8_t idx) {
     L[1] = me;
     // Two reset strobes on one port (sramdisk and ramdisk on 0xF8) is the
     // intended sharing: neither returns data
-    if (!write && strobe && ((c.strobe[port >> 3] >> (port & 7)) & 1)) return;
+    if (dev_port_share_ok(DEVT(s.type), idx, DEVT(first.type), *first_idx, write)) return;
     for (int i = 0; i < c.npair; i++)
         if (c.pair[i].a == me && c.pair[i].b == L[0] && c.pair[i].dir == (write ? 1 : 0)) return;
     if (c.npair < MAX_PAIRS) { c.pair[c.npair].a = me; c.pair[c.npair].b = L[0]; c.pair[c.npair].dir = write ? 1 : 0; c.npair++; }
@@ -380,68 +348,55 @@ void listen(Ctx& c, int si, uint8_t port, bool write, uint8_t idx) {
     add(c, sev, INICHK_PORT_SHARED, s.name, "");
 }
 
-// device_main1's port resolution for one section. False: boot halts here.
-bool resolve_ports(Ctx& c, int si, uint8_t* rp, uint8_t* wp) {
+// device_main1's port resolution for one section (dev_resolve_ports, as
+// the Devices page) into c.ports, and what is odd about the values.
+// False: boot halts here.
+bool resolve_ports(Ctx& c, int si) {
     const Sec& s = c.sec[si];
-    const IniDevPorts& t = DEV[s.type];
-    int bad = 0, over = 0;
-    const int nr = ini_parse_ports(get_str(c, si, "read_ports", ""), rp, 16, &bad, &over);
-    int bad_w = 0, over_w = 0;
-    const int nw = ini_parse_ports(get_str(c, si, "write_ports", ""), wp, 16, &bad_w, &over_w);
-    if (bad || bad_w) {
+    const DevPortInfo& t = DEVT(s.type);
+    DevPorts& p = c.ports;
+    dev_resolve_ports(t, get_str(c, si, "read_ports", ""), get_str(c, si, "write_ports", ""),
+                      get_str(c, si, "base_port", ""), p);
+    if (p.bad_r || p.bad_w) {
         line(c.a, "Not a number in the list");
         line(c.b, "it counts as port 00");
-        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, bad ? "read_ports" : "write_ports");
+        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, p.bad_r ? "read_ports" : "write_ports");
     }
-    if (over || over_w) {
+    if (p.over_r || p.over_w) {
         line(c.a, "Port above FF in the list");
         line(c.b, "it is left out");
-        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, over ? "read_ports" : "write_ports");
+        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, p.over_r ? "read_ports" : "write_ports");
     }
-    const char* base = get_str(c, si, "base_port", "");
-    if (nr || nw) {
+    if (p.halts) {
         // explicit lists: both must match the device, or setPortsList
         // fails and boot halts - for a switched-off device too
-        if (nr != t.nread || nw != t.nwrite) {
-            const bool rd = nr != t.nread;
-            line(c.a, "Needs %u ports, has %d", rd ? t.nread : t.nwrite, rd ? nr : nw);
-            line(c.b, "the card will not start");
-            add(c, INICHK_ERROR, INICHK_PORT_COUNT, s.name, rd ? "read_ports" : "write_ports");
-            return false;
-        }
-        return true;
+        const bool rd = p.listed_r != t.nread;
+        line(c.a, "Needs %u ports, has %d", rd ? t.nread : t.nwrite, rd ? p.listed_r : p.listed_w);
+        line(c.b, "the card will not start");
+        add(c, INICHK_ERROR, INICHK_PORT_COUNT, s.name, rd ? "read_ports" : "write_ports");
+        return false;
     }
-    memcpy(rp, t.rd, 16);
-    memcpy(wp, t.wr, 16);
-    if (!*base) return true;
-    if (t.base_rule == 2) {
+    switch (p.base_note) {
+    case DEV_BASE_IGNORED:
         line(c.a, "This device has fixed ports");
         line(c.b, "base_port is ignored");
-        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, "base_port");
+        break;
+    case DEV_BASE_JUNK:
+        line(c.a, "Not a port number");
+        line(c.b, "port %02X is used", p.base);
+        break;
+    case DEV_BASE_OVER:
+        line(c.a, "Port above FF");
+        line(c.b, "port %02X is used", p.base);
+        break;
+    case DEV_BASE_WRAPS:
+        line(c.a, "Its %u ports pass FF", t.nread > t.nwrite ? t.nread : t.nwrite);
+        line(c.b, "they wrap around to 00");
+        break;
+    default:
         return true;
     }
-    char* stop = nullptr;
-    const unsigned long v = strtoul(base, &stop, 0);
-    const uint8_t b = static_cast<uint8_t>(v);
-    const char* tail = stop;
-    while (*tail == ' ' || *tail == '\t') tail++;
-    const uint8_t span = t.nread > t.nwrite ? t.nread : t.nwrite;
-    if (stop == base || *tail) {
-        line(c.a, "Not a port number");
-        line(c.b, "port %02X is used", b);
-        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, "base_port");
-    } else if (v > 0xFF) {
-        line(c.a, "Port above FF");
-        line(c.b, "port %02X is used", b);
-        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, "base_port");
-    } else if (b + span - 1 > 0xFF) {
-        line(c.a, "Its %u ports pass FF", span);
-        line(c.b, "they wrap around to 00");
-        add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, "base_port");
-    }
-    for (uint8_t i = 0; i < t.nread; i++) rp[i] = static_cast<uint8_t>(b + i);
-    for (uint8_t i = 0; i < t.nwrite; i++) wp[i] = static_cast<uint8_t>(b + i);
-    if (t.base_rule == 1) rp[0] = 0xF8;          // RamDisk::applyBasePort
+    add(c, INICHK_WARNING, INICHK_PORT_VALUE, s.name, "base_port");
     return true;
 }
 
@@ -461,7 +416,7 @@ bool choice_ok(const char* choices, const char* v) {
 
 void check_values(Ctx& c, int si) {
     const Sec& s = c.sec[si];
-    const char* type = DEV[s.type].name;
+    const char* type = DEVT(s.type).name;
     for (int i = 0; i < c.nent; i++) {
         const Ent& e = c.ent[i];
         if (e.sec != si || get(c, si, e.key) != e.val) continue;   // an earlier definition
@@ -536,7 +491,6 @@ void check_sramdisk(Ctx& c, int si, bool& boots) {
     const char* image = get_str(c, si, "image", "@menu");
     const bool in_ram = get_bool(c, si, "in_ram", false);
     uint32_t buffers = 0;
-    if (get_bool(c, si, "allow_boot", true)) boots = true;
     if (!*image) {
         // SRamDisk::readConfig creates no byte source, and its port
         // handlers use it unchecked: the ROM's first probe of 0xF8 ends
@@ -562,6 +516,7 @@ void check_sramdisk(Ctx& c, int si, bool& boots) {
         buffers = file_source(c, 128);
     }
     ram_take(c, si, buffers);
+    if (s.runs && get_bool(c, si, "allow_boot", true)) boots = true;
 }
 
 void check_fdc(Ctx& c, int si) {
@@ -693,7 +648,7 @@ void check_ramdisk(Ctx& c, int si, bool& cow_taken) {
 
 int type_of(const char* name, size_t n) {
     for (int t = 0; t < INIDEV_COUNT; t++)
-        if (strlen(DEV[t].name) == n && !strncmp(DEV[t].name, name, n)) return t;
+        if (strlen(DEVT(t).name) == n && !strncmp(DEVT(t).name, name, n)) return t;
     return -1;
 }
 
@@ -706,8 +661,6 @@ void check(Ctx& c, size_t text_len) {
         c.avail = env.heap_total > taken ? env.heap_total - taken : 0;
     }
     bool boots = false, cow_taken = false, mgr = false, mgr_off = false;
-    uint8_t* const rp = c.rp;
-    uint8_t* const wp = c.wp;
 
     for (int si = 0; si < c.nsec; si++) {
         Sec& s = c.sec[si];
@@ -723,8 +676,8 @@ void check(Ctx& c, size_t text_len) {
             line(c.b, "the section is skipped");
             // "fdc_b", "psg-left": only digits may follow the type
             for (int k = 0; k < INIDEV_COUNT; k++)
-                if (!strncmp(s.name, DEV[k].name, strlen(DEV[k].name))) {
-                    line(c.b, "did you mean [%s2]?", DEV[k].name);
+                if (!strncmp(s.name, DEVT(k).name, strlen(DEVT(k).name))) {
+                    line(c.b, "did you mean [%s2]?", DEVT(k).name);
                     break;
                 }
             add(c, INICHK_WARNING, INICHK_UNKNOWN_TYPE, s.name, "");
@@ -732,7 +685,7 @@ void check(Ctx& c, size_t text_len) {
         }
         s.type = static_cast<int8_t>(t);
         s.enabled = get_bool(c, si, "enabled", true);
-        if (DEV[t].deluxe_only && !env.deluxe) {
+        if (DEVT(t).deluxe_only && !env.deluxe) {
             // Skipped before its ports are read: nothing else in it matters.
             // The default ini carries bare [psg] and [ctc] sections for
             // every board: those say nothing about what the user expects
@@ -744,14 +697,11 @@ void check(Ctx& c, size_t text_len) {
             add(c, INICHK_WARNING, INICHK_BOARD, s.name, "");
             continue;
         }
-        const bool ports_ok = resolve_ports(c, si, rp, wp);
+        const bool ports_ok = resolve_ports(c, si);
         check_values(c, si);
         if (t == INIDEV_PICO_MGR && !s.enabled) mgr_off = true;
         if (!s.enabled || !ports_ok) continue;
         s.runs = true;
-        // setPortsList -> listenPorts: reads first, then writes
-        for (uint8_t i = 0; i < DEV[t].nread; i++) listen(c, si, rp[i], false, i);
-        for (uint8_t i = 0; i < DEV[t].nwrite; i++) listen(c, si, wp[i], true, i);
         switch (t) {
         case INIDEV_SRAMDISK: check_sramdisk(c, si, boots); break;
         case INIDEV_FDC:      check_fdc(c, si); break;
@@ -760,7 +710,13 @@ void check(Ctx& c, size_t text_len) {
         case INIDEV_PICO_RD:  check_ramdisk(c, si, cow_taken); break;
         default:              ram_take(c, si, 0); break;
         }
-        if (t == INIDEV_PICO_MGR && s.runs) mgr = true;
+        // boot takes a device it skips off its ports again (disableDevice):
+        // the next one there finds them free
+        if (!s.runs) continue;
+        // setPortsList -> listenPorts: reads first, then writes
+        for (uint8_t i = 0; i < c.ports.nr; i++) listen(c, si, c.ports.rd[i], false, i);
+        for (uint8_t i = 0; i < c.ports.nw; i++) listen(c, si, c.ports.wr[i], true, i);
+        if (t == INIDEV_PICO_MGR) mgr = true;
     }
 
     if (!mgr) {

@@ -105,13 +105,13 @@ int main(int argc, char**) {
     // ---- ports parser: what device.cpp has always done
     {
         uint8_t p[32]; int bad, over;
-        CHECK(ini_parse_ports("0xD8, 0xD9,218 ,0xdb", p, 32, &bad, &over) == 4 && p[0] == 0xD8 && p[2] == 218 && p[3] == 0xDB && !bad && !over, "port list");
-        CHECK(ini_parse_ports("", p, 32) == 0 && ini_parse_ports(nullptr, p, 32) == 0, "empty list");
-        CHECK(ini_parse_ports("0x50,,0x51,", p, 32, &bad, &over) == 2 && !bad, "empty entries are skipped");
-        CHECK(ini_parse_ports("0x50,300,0x51", p, 32, &bad, &over) == 2 && over == 1 && p[1] == 0x51, "above 0xFF is dropped");
-        CHECK(ini_parse_ports("0x50,abc", p, 32, &bad, &over) == 2 && bad == 1 && p[1] == 0, "junk counts as port 0");
-        CHECK(ini_parse_ports("0x5G", p, 32, &bad, &over) == 1 && bad == 1 && p[0] == 5, "half a number");
-        CHECK(ini_parse_ports("1,2,3,4", p, 2) == 4 && p[1] == 2, "count beyond max is still reported");
+        CHECK(dev_parse_ports("0xD8, 0xD9,218 ,0xdb", p, 32, &bad, &over) == 4 && p[0] == 0xD8 && p[2] == 218 && p[3] == 0xDB && !bad && !over, "port list");
+        CHECK(dev_parse_ports("", p, 32) == 0 && dev_parse_ports(nullptr, p, 32) == 0, "empty list");
+        CHECK(dev_parse_ports("0x50,,0x51,", p, 32, &bad, &over) == 2 && !bad, "empty entries are skipped");
+        CHECK(dev_parse_ports("0x50,300,0x51", p, 32, &bad, &over) == 2 && over == 1 && p[1] == 0x51, "above 0xFF is dropped");
+        CHECK(dev_parse_ports("0x50,abc", p, 32, &bad, &over) == 2 && bad == 1 && p[1] == 0, "junk counts as port 0");
+        CHECK(dev_parse_ports("0x5G", p, 32, &bad, &over) == 1 && bad == 1 && p[0] == 5, "half a number");
+        CHECK(dev_parse_ports("1,2,3,4", p, 2) == 4 && p[1] == 2, "count beyond max is still reported");
         bool junk;
         CHECK(ini_parse_size("65536") == 65536 && ini_parse_size("512K") == 512 * 1024 && ini_parse_size("1M") == 1 << 20 &&
               ini_parse_size("0x20000") == 0x20000 && ini_parse_size("64 k") == 65536 && ini_parse_size("") == 0, "sizes");
@@ -123,10 +123,62 @@ int main(int argc, char**) {
 
     // ---- the checker's port table (what the device classes declare)
     {
-        const IniDevPorts& fdc = ini_dev_ports(INIDEV_FDC);
+        const DevPortInfo& fdc = dev_port_info(INIDEV_FDC);
         CHECK(fdc.nread == 4 && fdc.nwrite == 8 && fdc.rd[0] == 0xD8 && fdc.wr[7] == 0xDF, "fdc ports");
-        const IniDevPorts& ctc = ini_dev_ports(INIDEV_CTC);
+        const DevPortInfo& ctc = dev_port_info(INIDEV_CTC);
         CHECK(ctc.nread == 0 && ctc.nwrite == 14 && ctc.wr[13] == 0xCE && ctc.base_rule == 2, "ctc ports");
+        // IniDevType is the table's order (IniCheckEnv::obj_size is indexed by it)
+        static const char* const names[INIDEV_COUNT] = { "sramdisk", "fdc", "qd", "ramdisk", "pico_rd", "pico_mgr", "psg", "ctc" };
+        CHECK(dev_port_count() == INIDEV_COUNT, "the table has every type");
+        for (int t = 0; t < INIDEV_COUNT; t++)
+            CHECK(!strcmp(dev_port_info(t).name, names[t]) && dev_port_find(names[t]) == &dev_port_info(t), "table order: %s", names[t]);
+    }
+
+    // ---- one clash rule: for every pair of device types and a second
+    // device moved over the first one's ports, the checker reports the pair
+    // exactly when dev_ports_collide (the Settings Devices page's refusal)
+    // says they collide
+    {
+        int pairs = 0, collisions = 0;
+        for (int a = 0; a < INIDEV_COUNT; a++)
+            for (int b = 0; b < INIDEV_COUNT; b++) {
+                const DevPortInfo& ta = dev_port_info(a);
+                const DevPortInfo& tb = dev_port_info(b);
+                // b at its defaults, on a's first port, a few ports off it, and far away
+                const int first = ta.nwrite ? ta.wr[0] : ta.rd[0];
+                for (int off : { -1000, 0, -3, 2, 7, 0x80 }) {
+                    char bp[8] = "";
+                    if (off != -1000) snprintf(bp, sizeof(bp), "0x%02X", (first + off) & 0xFF);
+                    if (tb.base_rule == 2 && *bp) continue;       // fixed ports: base_port is a warning of its own
+                    const std::string sa = ta.name, sb = std::string(tb.name) + "2";
+                    std::string ini = "[" + sa + "]\n[" + sb + "]\n";
+                    if (*bp) ini += std::string("base_port=") + bp + "\n";
+                    if (a != INIDEV_PICO_MGR && b != INIDEV_PICO_MGR) ini += "[pico_mgr9]\nbase_port=0x10\n";
+                    if (a != INIDEV_SRAMDISK && b != INIDEV_SRAMDISK) ini += "[sramdisk9]\nread_ports=0x20,0x21\nwrite_ports=0x20,0x21,0x22\n";
+                    DevPorts pa, pb;
+                    dev_resolve_ports(ta, "", "", "", pa);
+                    dev_resolve_ports(tb, "", "", bp, pb);
+                    const int port = dev_ports_collide(tb, pb, ta, pa);
+                    CHECK((port >= 0) == (dev_ports_collide(ta, pa, tb, pb) >= 0), "collide is symmetric (%s, %s %s)", sa.c_str(), sb.c_str(), bp);
+                    IniCheckEnv e = deluxe;
+                    e.heap_total = 0;                             // ports only
+                    const Result r = run(ini, e);
+                    const IniCheckRecord* x = r.find(INICHK_PORT_SHARED, sb.c_str());
+                    CHECK((port >= 0) == (x != nullptr) && !r.find(INICHK_PORT_FULL), "checker and dev_ports_collide agree: [%s] then [%s] %s (collide %d, record %d)",
+                          sa.c_str(), sb.c_str(), bp, port, x != nullptr);
+                    if ((port >= 0) != (x != nullptr)) r.dump();
+                    if (x && port >= 0) {
+                        // the record names the port of its direction: reads first, as the page's message
+                        const int rd = dev_ports_collide(tb, pb, ta, pa, DEV_DIR_READ);
+                        char want[8];
+                        snprintf(want, sizeof(want), "Port %02X", rd >= 0 ? rd : dev_ports_collide(tb, pb, ta, pa, DEV_DIR_WRITE));
+                        CHECK(!strncmp(x->line1, want, 7), "the same port is named: '%s' vs %s", x->line1, want);
+                    }
+                    pairs++;
+                    collisions += port >= 0;
+                }
+            }
+        CHECK(pairs > 300 && collisions > 60, "the pair sweep ran (%d pairs, %d collisions)", pairs, collisions);
     }
 
     // ---- the default ini is clean on every board
@@ -207,6 +259,15 @@ int main(int argc, char**) {
         CHECK(r.n == 1 && r.find(INICHK_PORT_SHARED, "qd") && !strcmp(r.rec[0].line1, "Port 4A: writes also go"), "write-only overlap");
         r = run(BASE + "[sramdisk2]\nimage=@explorer\n", deluxe);
         CHECK(r.find(INICHK_PORT_SHARED, "sramdisk2"), "two SRAM cards: the data port is not a strobe");
+    }
+
+    {   // a device boot skips leaves its ports to the next one (disableDevice)
+        Result r = run(BASE + "[ramdisk]\nmode=cow\n[qd]\nbase_port=0xE8\n", deluxe);
+        CHECK(r.n == 1 && r.find(INICHK_COW, "ramdisk"), "a skipped cow disk holds no ports (%d)", r.n);
+        r = run(BASE + "[pico_rd]\nsize=1M\n[pico_rd2]\nimage=flash:/pico_rd.img\nsize=64K\n", deluxe);
+        CHECK(r.n == 1 && r.find(INICHK_RAM, "pico_rd"), "nor does one that does not fit (%d)", r.n);
+        r = run(BASE + "[qd]\n[pico_rd]\nsize=1M\nbase_port=0xF0\n[qd2]\n", deluxe);
+        CHECK(!r.find(INICHK_PORT_FULL) && r.find(INICHK_PORT_SHARED, "qd2"), "nor does it count as one of the two listeners");
     }
 
     // ---- warnings: values and keys

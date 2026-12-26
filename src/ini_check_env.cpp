@@ -1,7 +1,6 @@
 // What ini_check.cpp needs to know about this build: board, heap and the
-// sizes of the device classes. The static_asserts tie the checker's own
-// port table to the device headers - a device that gains a port fails the
-// build here instead of making INICHECK lie.
+// sizes of the device classes. (The port table and its static_asserts
+// against the device headers are dev_ports.cpp / dev_ports_check.cpp.)
 #include "ini_check.hpp"
 
 #include "common.hpp"
@@ -24,18 +23,6 @@ extern char end;            // heap start (linker script)
 extern char __StackLimit;   // _sbrk's limit (heap_diag.c)
 }
 
-static_assert(SRAM_DEFAULT_BASE_PORT == 0xF8, "ini_check.cpp DEV[]: sramdisk");
-static_assert(FDC_DEFAULT_BASE_PORT == 0xD8 && FDC_READ_PORTS == 4 && FDC_WRITE_PORTS == 8, "ini_check.cpp DEV[]: fdc");
-static_assert(QD_DEFAULT_BASE_PORT == 0xF4 && QD_PORTS == 4, "ini_check.cpp DEV[]: qd");
-static_assert(RAMDISK_DEFAULT_BASE_PORT == 0xE9, "ini_check.cpp DEV[]: ramdisk");
-static_assert(PICO_RD_DEFAULT_BASE_PORT == 0x45 && PICO_RD_READ_PORT_COUNT == 5 && PICO_RD_WRITE_PORT_COUNT == 7,
-              "ini_check.cpp DEV[]: pico_rd");
-static_assert(UNICARD_DEFAULT_BASE_PORT == 0x50, "ini_check.cpp DEV[]: pico_mgr");
-static_assert(SN76489_PORT == 0xF2, "ini_check.cpp DEV[]: psg");
-#ifdef BOARD_DELUXE
-static_assert(CTC_PORT_BASE == 0xD0, "ini_check.cpp DEV[]: ctc");
-#endif
-static_assert(MAX_DEVICES_PER_PORT == 2, "ini_check.cpp listen(): two listeners a port");
 static_assert(sizeof(FDCDevice) < 65536 && sizeof(UnicardDevice) < 65536, "IniCheckEnv::obj_size is 16 bits");
 
 void ini_check_env(IniCheckEnv& e) {

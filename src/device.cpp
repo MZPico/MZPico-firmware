@@ -37,7 +37,7 @@
 #include "embedded_mzf.hpp"
 #include "card_info.hpp"
 #include "clock.hpp"
-#include "ini_check.hpp"
+#include "dev_ports.hpp"
 #ifdef USE_PICO_W
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
@@ -350,13 +350,13 @@ std::string stripTrailingNumbers(const std::string& s) {
 }
 
 // Comma-separated port list: "0xD8, 0xD9" or decimal. The parsing is
-// ini_parse_ports (ini_check.cpp), shared with the INICHECK test-parse so
-// the two cannot disagree. No <sstream>: it drags libstdc++'s whole
+// dev_parse_ports (dev_ports.cpp), shared with the Settings pages and the
+// INICHECK test-parse so the three cannot disagree. No <sstream>: it drags libstdc++'s whole
 // locale/iostream machinery (wchar_t time_get..., ~100 KB) into an image
 // that must stay below the flash_fs boundary.
 static std::vector<uint8_t> parsePortsList(const char* s) {
     uint8_t ports[32];   // a device has at most MAX_DEVICE_PORTS (16)
-    int n = ini_parse_ports(s, ports, sizeof(ports));
+    int n = dev_parse_ports(s, ports, sizeof(ports));
     if (n > (int)sizeof(ports)) n = sizeof(ports);   // too many either way: setPortsList refuses
     return std::vector<uint8_t>(ports, ports + n);
 }

@@ -7,10 +7,12 @@
 // iniparser_load keeps ~6 KB of line buffers on the stack, far beyond the
 // ~2 KB of core 1 inside a bus handler). It follows device.cpp's
 // device_main1 and the devices' readConfig step by step; the rules they
-// share live here (ini_parse_ports, ini_parse_size) and boot calls them.
+// share (dev_ports.hpp: the port table, dev_parse_ports; ini_parse_size
+// here) are called by boot too.
 // tests/ini_check runs it on the host.
 #include <stdint.h>
 #include <stddef.h>
+#include "dev_ports.hpp"   // IniDevType, the port table and rules (shared with boot and the Settings pages)
 
 enum : uint8_t { INICHK_WARNING = 1, INICHK_ERROR = 2 };
 
@@ -52,24 +54,6 @@ static_assert(sizeof(IniCheckRecord) == 96, "the Z80 reads 96-byte records");
 constexpr int INI_CHECK_MAX_RECORDS = 16;
 constexpr uint32_t INI_CHECK_MAX_FILE = 16384;   // as rewrite_ini / INI (unicard.cpp)
 
-// Device types in the order of the checker's own table
-enum IniDevType : uint8_t {
-    INIDEV_SRAMDISK, INIDEV_FDC, INIDEV_QD, INIDEV_RAMDISK, INIDEV_PICO_RD,
-    INIDEV_PICO_MGR, INIDEV_PSG, INIDEV_CTC, INIDEV_COUNT
-};
-
-// The checker's port table for a type, for static_asserts against the
-// device headers (ini_check_env.cpp)
-struct IniDevPorts {
-    const char* name;
-    uint8_t nread, nwrite;
-    uint8_t rd[16], wr[16];        // the default ports
-    uint8_t base_rule;             // 0 base+i, 1 ramdisk (read 0 stays 0xF8), 2 fixed
-    uint8_t deluxe_only;
-    uint8_t rd_side_effect;        // bit i: read port i returns no data (a reset strobe)
-};
-const IniDevPorts& ini_dev_ports(IniDevType t);
-
 enum { INI_STAT_NO_VOLUME = -2, INI_STAT_NO_DIR = -1, INI_STAT_MISSING = 0, INI_STAT_FILE = 1, INI_STAT_DIR = 2 };
 
 // What the checker needs to know about the build and the card
@@ -86,13 +70,6 @@ struct IniCheckEnv {
     int (*stat)(void* ctx, const char* path, uint32_t* size) = nullptr;
     void* ctx = nullptr;
 };
-
-// Comma-separated port list ("0xD8, 0xD9" or decimal), exactly as boot
-// reads read_ports/write_ports: entries above 0xFF are dropped, an entry
-// that is no number counts as 0. Stores at most max ports, returns how
-// many the list holds (may exceed max). *bad: entries that are not wholly
-// a number; *over: entries dropped for being above 0xFF.
-int ini_parse_ports(const char* s, uint8_t* out, int max, int* bad = nullptr, int* over = nullptr);
 
 // A size: bytes, K/M suffix, hex with 0x (ramdisk/pico_rd size=). *junk:
 // set when the text is not wholly a size.
