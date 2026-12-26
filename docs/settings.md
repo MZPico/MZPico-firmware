@@ -1,9 +1,10 @@
-# Settings
+# Setup
 
-Settings is the card's setup program on the MZ-800 itself. Press **`S`** in
-the [boot menu](boot-menu.md).
+Setup is the program on the MZ-800 itself that changes how the card works
+(called "Settings" up to v0.7.0). Press **`S`** in the
+[boot menu](boot-menu.md).
 
-![Settings: the Card page](../resources/screenshots/settings-card.png)
+![Setup: the Card page](../resources/screenshots/settings-card.png)
 
 ## What you can do here
 
@@ -16,10 +17,10 @@ the [boot menu](boot-menu.md).
 | Set the date and time or the time zone | [Clock](#clock) |
 | Add, change or remove boot menu entries; choose what starts at power-on | [Menu](#menu) |
 | Switch a device on or off, move it to other I/O ports | [Devices](#devices) |
-| Change any other setting | [Options](#options) |
+| Change any other setting | [Devices](#devices) → [All settings](#all-settings) |
 | Back up the configuration, go back to the backup or to the defaults | [Config](#config) |
-| Keep what I changed, or drop it | [Saving](#saving): `ESC`, or [Config](#config) → *Save changes* / *Discard changes* |
-| Make a change take effect | [Config](#config) → *Save and restart* |
+| Keep what I changed, or drop it | [Exit](#exit) → *Save*, *Save and exit*, *Discard changes* |
+| Make a change take effect | [Exit](#exit) → *Save and restart* |
 | See the firmware version, free space, the SD card | [Card](#card) |
 
 ## The screen
@@ -39,14 +40,14 @@ need:
 | [Menu](#menu) | every board |
 | [Config](#config) | every board |
 | [Devices](#devices) | every board |
-| [Options](#options) | every board |
+| [Exit](#exit) | every board |
 
 | Key | Action |
 |-----|--------|
 | Cursor Up / Down | Pick a page |
 | `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network, and `A` opens its advanced settings; on the Card page `CR` does nothing, `R` refreshes) |
 | inside a page | Up / Down pick a row, `CR` edits or runs it, `ESC` back to the page list |
-| `ESC` (in the page list) | Back to the boot menu; with unsaved changes it asks first |
+| `ESC` (in the page list) | To the [Exit](#exit) page: from there Setup is saved and left |
 
 Text is typed as in the [explorer](explorer.md#text-entry): lowercase
 letters, `SHIFT` for uppercase. Questions that change files ask `Y`/`N`
@@ -54,22 +55,30 @@ first.
 
 ## Saving
 
-Settings works like the setup of a PC: what you change is kept in the card's
-memory, and `mzpico.ini` is written only when you **save**. All pages already
-show the changed values. A **`*`** in the title (`MZPico Setup *`) says that
-something is not saved yet; changing a value back takes it away again.
+Setup works like the setup of a PC: what you change is kept in the card's
+memory, and `mzpico.ini` is written only when you **save**, on the
+[Exit](#exit) page. All pages already show the changed values. **RESET and
+switching the machine off drop unsaved changes.**
 
-Leaving with `ESC` asks "Save changes?":
+A **`*`** shows what is not saved yet: one in the title (`MZPico Setup *`),
+and one before the name of every page that holds a change:
 
-| Key | |
-|-----|--|
-| `Y` | Checks the configuration (see [Config](#problems-in-the-configuration)), writes `mzpico.ini`, goes to the boot menu |
-| `N` | Drops the changes, goes to the boot menu |
-| `ESC` | Back to Settings, nothing is lost |
+```
+ Card
+ WiFi
+*Sound
+ Drives
+ RAMdisk
+ Clock
+*Menu
+ Config
+*Devices
+ Exit
+```
 
-The [Config](#config) page has the same as actions: **Save changes**, **Save
-and restart**, **Discard changes**. **RESET and switching the machine off
-drop unsaved changes.**
+Setting a value back takes its star away. A setting that can be changed on
+two pages has its star on the upper one: switching a RAM disk off marks
+`RAMdisk`, also when you did it on *Devices*.
 
 Some changes can be heard or used at once, before they are saved. Dropping
 the changes, or RESET, takes them back:
@@ -84,7 +93,7 @@ the changes, or RESET, takes them back:
 
 Three things do not wait for a save: the date and time of the clock (they
 are not in `mzpico.ini`), the scrambling of a plain WiFi password when
-Settings opens, and the explorer's "add to boot menu" (`SHIFT`+`F5`).
+Setup opens, and the explorer's "add to boot menu" (`SHIFT`+`F5`).
 
 If saving fails — `flash:/ is full`, a write-protected card — the page says
 "Not saved:" and why. The file is as it was and the changes stay in memory,
@@ -121,10 +130,10 @@ address and the REST API port.
 4. The card leaves its network and joins the new one at once, no restart.
    The page waits up to about a minute for the outcome: the IP address,
    `Failed` (wrong password or name), or `Still connecting`.
-5. Connected, it asks "Save? Y/N". `Y` writes the network and its password
-   into `mzpico.ini` — only these, other changes stay unsaved. `N` keeps it
-   as an unsaved change like any other ([Saving](#saving)), and so does a
-   network that did not connect.
+
+The network stays an unsaved change like any other ("Not saved yet: see
+Exit"): [save](#saving) it to keep it. Leaving without saving, or RESET,
+brings the card back to the network it was on before.
 
 The password is saved scrambled, as `wifi_password_enc` (a plain
 `wifi_password` line is removed): see
@@ -135,7 +144,7 @@ unreadable", the `mzpico.ini` holds a password scrambled by another MZPico
 (the SD card or the file came from it). The card did not try to connect;
 press `CR`, pick the network and type the password once more.
 
-Opening Settings also tidies an ini edited on a PC: a plain `wifi_password`
+Opening Setup also tidies an ini edited on a PC: a plain `wifi_password`
 line is replaced by the scrambled one (nothing else in the file changes; a
 write-protected card simply keeps the plain line).
 
@@ -143,11 +152,11 @@ write-protected card simply keeps the plain line).
 [NET games](cloud.md) meet on — **Relay host** (`net_relay`, default
 `api.mzpico.com`) and **Relay port** (`net_port`, default 80). `CR` edits a
 row, `DEL` puts its default back, `ESC` returns to the WiFi page. They are
-stored in `[cloud]` and apply after *Save and restart*.
+stored in `[cloud]` and apply after *Save and restart* on the [Exit](#exit) page.
 
-![Settings: the WiFi page](../resources/screenshots/settings-wifi.png)
+![Setup: the WiFi page](../resources/screenshots/settings-wifi.png)
 
-![Settings: picking a WiFi network](../resources/screenshots/settings-wifi-scan.png)
+![Setup: picking a WiFi network](../resources/screenshots/settings-wifi-scan.png)
 
 ## Sound
 
@@ -157,8 +166,8 @@ stored in `[cloud]` and apply after *Save and restart*.
 - **Beeper** (`[ctc]`): volume and pan.
 
 Only sound devices that are configured and switched on are listed; with
-none, the page says "No sound device in the ini" (add `psg` or `ctc` on the
-Options page). A volume
+none, the page says "No sound device in the ini" (add `psg` or `ctc` with
+Devices → [All settings](#all-settings)). A volume
 slider fills up to its knob; a pan slider runs from L to R with a mark in
 the centre.
 
@@ -173,7 +182,7 @@ Every change is heard at once ("Changes are heard at once" at the top of the
 page); the footer reads `Lt/Rt move SHIFT fine T test ESC`. When you leave
 the slider the page says "Changed, not saved yet": see [Saving](#saving).
 
-![Settings: the Sound sliders](../resources/screenshots/settings-sound.png)
+![Setup: the Sound sliders](../resources/screenshots/settings-sound.png)
 
 ## Drives
 
@@ -265,7 +274,7 @@ Central Europe and the page says "Zone not understood: CET".
 
 The settings are stored in `[clock]`, see [Configuration](configuration.md#clock).
 
-![Settings: the Clock page](../resources/screenshots/settings-clock.png)
+![Setup: the Clock page](../resources/screenshots/settings-clock.png)
 
 ## Menu
 
@@ -332,17 +341,17 @@ Limits, all shown on the page: the menu holds **13** entries of your own
 24 characters, and name and path together at most 62 — a file deep in
 folders leaves less room for the name.
 
-The boot menu shows the changes as soon as they are [saved](#saving): press
-`ESC` twice, `Y`, and look. No restart is needed.
+The boot menu shows the changes as soon as they are [saved](#saving): Exit →
+*Save and exit*, and look. No restart is needed.
 
 Entries written by hand that the menu cannot use are shown with the reason
 under the list: more than 13 ("Not shown: the menu holds 13", dimmed), a
 built-in key ("Q is built in: use another"), a key another entry has, no
 target, a name of more than 24 characters ("Name over 24: it is cut"), or a
 line too long to edit here. An entry `key_s` takes the `S`
-key away from Settings ("Takes S: Settings is hidden"): this page never
-creates one, so Settings cannot be locked out by accident; give such an
-entry another key to get Settings back.
+key away from Setup ("Takes S: Setup is hidden"): this page never
+creates one, so Setup cannot be locked out by accident; give such an
+entry another key to get Setup back.
 
 **At power-on** is `[sramdisk] image`: what the ROM boots from the card at
 power-on and after RESET.
@@ -353,9 +362,9 @@ power-on and after RESET.
 | File explorer | `@explorer`: straight into the [explorer](explorer.md); `F5` there leads to the menu |
 | a program | An `.MZF`/`.M12` on `sd:/` or `flash:/` starts instead of the menu |
 
-It takes effect after **Config → Save and restart** (or, saved, at the next
+It takes effect after **Exit → Save and restart** (or, saved, at the next
 power-on).
-With a program there is **no boot menu and no way into Settings** on the
+With a program there is **no boot menu and no way into Setup** on the
 MZ-800 any more — the page says "No boot menu after restart!". Press `DEL`
 on the row before saving to undo it; afterwards remove the `image=` line
 of `[sramdisk]` on a PC.
@@ -368,7 +377,7 @@ does not fit ("Needs 24K of RAM, has 10K").
 
 ## Config
 
-[Saving](#saving), which configuration file is used, and what to do with it:
+Which configuration file is used, and what to do with it:
 
 - **In use**: `sd:/mzpico.ini`, `flash:/mzpico.ini`, or none (defaults).
 - Which `mzpico.ini` and `mzpico.bak` files exist on `sd:/` and `flash:/`.
@@ -378,14 +387,10 @@ Actions (only the ones possible right now are listed; each asks `Y`/`N`):
 
 | Action | What it does |
 |--------|--------------|
-| Save changes | *(with unsaved changes)* Checks the configuration, writes `mzpico.ini`. Settings stays open |
-| Save and restart | *(with unsaved changes)* The same, then restarts the card |
-| Discard changes | *(with unsaved changes)* Back to what `mzpico.ini` says |
 | Copy it to sd:/ (or flash:/) | Copies the file in use to the other volume; a file already there is kept as `mzpico.bak` |
 | Restore the backup | Swaps `mzpico.ini` and `mzpico.bak` in the volume in use — doing it again undoes it |
 | Default settings | Writes the built-in default configuration; the current file is kept as `mzpico.bak` |
 | Check the config | Looks for mistakes in the `mzpico.ini` the card will load at its next start — with your unsaved changes — without changing anything: a list of problems, or "No problems found" |
-| Restart the card | *(without unsaved changes)* Checks the configuration, restarts the card so it reads `mzpico.ini` again, and returns to the boot menu after a few seconds — no power cycle |
 
 ```
 In use   sd:/mzpico.ini
@@ -393,26 +398,24 @@ sd:/     mzpico.ini + .bak
 flash:/  mzpico.ini
 Read at start: sd:/ first
 
-Save changes
-Save and restart
-Discard changes
 Copy it to flash:/
 Restore the backup
 Default settings
 Check the config
-* = changes are not saved
+
+Applied by a restart: Exit
 ```
 
 Copy, restore and defaults work on the files. With unsaved changes they
-answer "Save or discard first".
+answer "Save or discard first: Exit".
 
 ### Problems in the configuration
 
-Saving and *Restart the card* show the list by themselves when there is
-something to say:
+Saving and restarting (on the [Exit](#exit) page) show the list by
+themselves when there is something to say:
 
 - **ERROR** (red): the card will not start, or the boot menu — and with it
-  Settings — would be gone. The question is then "Save anyway?" (or "Restart
+  Setup — would be gone. The question is then "Save anyway?" (or "Restart
   anyway?") and `CR` means **no**; only `Y` goes on.
 - The others are warnings: the card starts, but a device, an image or a
   setting is skipped or ignored. `CR` or `Y` goes on, `N` or `ESC` does not.
@@ -421,7 +424,8 @@ something to say:
 Each problem names the `[section]` and the key, and says in two lines what is
 wrong and what the card does about it. `Up`/`Down` scroll a longer list; at
 most 16 are listed, errors first. Under *Check the config* the same list has a
-cursor: `CR` opens that section's settings (as on [Options](#options)), and
+cursor: `CR` opens that section's settings (as in
+[All settings](#all-settings)), and
 when you come back the check runs again.
 
 What it looks for: lines the card cannot read, wrong port lists, two devices
@@ -430,10 +434,7 @@ folders that are not there, devices this board does not have, and devices that
 do not fit in RAM. For the RAM disks its answer is the same as *Fits?* on the
 [RAM disks](#ram-disks) page; for the other devices it is an estimate.
 
-If the screen freezes after *Restart the card*, press RESET: the card is up
-by then.
-
-![Settings: the Config page](../resources/screenshots/settings-config.png)
+![Setup: the Config page](../resources/screenshots/settings-config.png)
 
 ## RAM disks
 
@@ -454,7 +455,7 @@ Paged RAM disk     off
 ```
 
 `CR` enters the page; `CR` on a row changes it, `DEL` puts it back to the
-default. Everything here applies after **Config → Save and restart**.
+default. Everything here applies after **Exit → Save and restart**.
 
 | Row | What it does |
 |-----|--------------|
@@ -464,7 +465,7 @@ default. Everything here applies after **Config → Save and restart**.
 | **Image** | The file behind the disk: `CR` opens the [file picker](#the-file-picker) (`F2` types the name of a file that does not exist yet; the card creates it). Picking an image that exists sets the size to the image's. `DEL` = no image: the disk goes back to RAM. For image+RAM the file must be on `flash:/` |
 | **Read only** | Write protect: the MZ-800 cannot change the disk |
 | **Fits?** | Whether the card can hold this at the next start: **yes**, **maybe not**, or **no** with the reason. The two lines under the list give the numbers: `RAM: needs 74K, has 168K` and `flash:/ needs 448K, has 1.0M` |
-| **Advanced...** | *(image+RAM only)* The pool size in KB (RAM for changed blocks), learning (`auto`, `true`, `false`, `frozen`), "Learned after" and "Stop after" (starts), and **All its settings...** for the fine tuning, as on Options |
+| **Advanced...** | *(image+RAM only)* The pool size in KB (RAM for changed blocks), learning (`auto`, `true`, `false`, `frozen`), "Learned after" and "Stop after" (starts), and **All its settings...** for the fine tuning |
 
 **Fits?** matters because a device whose buffers do not fit in the Pico's
 RAM is **skipped** when the card starts — and a disk that only just fits can
@@ -490,8 +491,8 @@ Creating a large image file takes the card a while at the next start (once);
 an image+RAM image is created at once.
 
 The page shows the first `[pico_rd]` and the first `[ramdisk]` section; more
-of them, the I/O ports and every other key are on [Devices](#devices) and
-[Options](#options). Those two pages do not check the fit.
+of them, the I/O ports and every other key are on [Devices](#devices), in its
+per-device pages and [All settings](#all-settings). Those do not check the fit.
 
 ## Devices
 
@@ -522,11 +523,12 @@ section name and all the ports of the selected device.
 | Row | `CR` |
 |-----|------|
 | **Switched on** | Switches the device on or off (`enabled`). `[pico_mgr]` and `[sramdisk]` stay on: "Needed for the menu". A RAM disk that is not in the file is added as the [RAM disks](#ram-disks) page adds it: the MZPico RAM disk as a 64K file on `flash:/`, with the same check that it fits |
-| **Base port** | Type the first I/O port (`0xB8`; `0x` = hex). `DEL` puts the default back. The beeper has fixed ports; a device with `read_ports`/`write_ports` lists is edited on Options |
-| **All its settings…** | The device's section as on the [Options](#options) page (images, write protection, …) |
+| **Base port** | Type the first I/O port (`0xB8`; `0x` = hex). `DEL` puts the default back. The beeper has fixed ports; a device with `read_ports`/`write_ports` lists is edited with *All its settings...* |
+| **All its settings…** | Every key of the device's section (images, write protection, …), as in [All settings](#all-settings) |
 
-Every change takes effect after **Config → Save and restart** ("Set:
-save+restart on Config").
+Every change takes effect after **Exit → Save and restart** ("Set:
+save+restart on Exit"). The last row, **All settings (expert)...**, opens
+[everything in `mzpico.ini`](#all-settings).
 
 ### The SRAM card's own rows
 
@@ -546,7 +548,7 @@ All its settings...
 
 | Row | `CR` | `DEL` |
 |-----|------|-------|
-| **Boots at start** (`allow_boot`) | Stays on while the card's image is `@menu` or `@explorer`: "Without it: no menu, no EB". Off, the card no longer answers the ROM when it looks for an SRAM card, so the menu would not start any more — not at power-on, not after reset, not with the monitor's `EB` — and Settings could not be reached to switch it back. With an image file of your own (no menu to lose) `CR` switches it. If `mzpico.ini` already has `allow_boot=false`, the row shows "no" with "OFF: no menu, no EB!" and `CR` or `DEL` switches it back on. The [Options](#options) page still writes the key without asking | back to yes |
+| **Boots at start** (`allow_boot`) | Stays on while the card's image is `@menu` or `@explorer`: "Without it: no menu, no EB". Off, the card no longer answers the ROM when it looks for an SRAM card, so the menu would not start any more — not at power-on, not after reset, not with the monitor's `EB` — and Setup could not be reached to switch it back. With an image file of your own (no menu to lose) `CR` switches it. If `mzpico.ini` already has `allow_boot=false`, the row shows "no" with "OFF: no menu, no EB!" and `CR` or `DEL` switches it back on. [All settings](#all-settings) still writes the key without asking | back to yes |
 | **Copy into RAM** (`in_ram`) | The card serves `@menu` (or `@explorer`) from a copy in RAM instead of from the firmware. That is what makes it writable — for programs that write to an SRAM card, such as the monitor's `ES` command (it copies a program from tape to the card). It costs the image's length in RAM (12 KB for the menu, 22 KB for the explorer); the help line shows it against what the card has: "RAM: needs 12K, has 149K" | back to no |
 | **Read only** (`read_only`) | "no" lets the MZ-800 write to the RAM copy. It counts only with **Copy into RAM**: without the copy the card is read only whatever the file says, and the row is locked ("First: Copy into RAM = yes") | back to yes |
 | **Size** | Not a setting: the card is as long as its image, and the row shows how many bytes a program on it can have. The firmware does not use `size` while the card has an image; if the file has the key, `DEL` takes it out | removes an unused `size` |
@@ -555,7 +557,7 @@ Making the card writable is therefore two steps — **Copy into RAM** yes
 ("Set. Next: Read only = no"), then **Read only** no — and *Save and
 restart*. A program stored on it is what the MZ-800 boots at
 the next reset, instead of the menu; the menu is back when the card starts
-again (power-on, or Config → Restart the card), because the copy is made
+again (power-on, or Exit → Restart the card), because the copy is made
 anew. The room is the image's: with `@menu` a program of up to 11.9 KB.
 
 **RAM check.** The copy is checked like a RAM disk on the
@@ -565,7 +567,7 @@ What surely does not fit is refused with the numbers ("Needs 22K of RAM,
 has 12K"); within 8 KB of the limit it is accepted with "Set, but it may not
 fit" — then check that every device still starts after the restart.
 
-With an image **file** (`image=sd:/program.mzf`, set on Options) the card is
+With an image **file** (`image=sd:/program.mzf`, set in All settings) the card is
 read only and served from the file: **Read only** and **Copy into RAM** are
 locked and say why. A key the file has but the card does not use shows "In
 the ini, not used: DEL".
@@ -582,18 +584,18 @@ start). A device that is switched off can be moved anywhere; the page then
 says "Set, but fdc uses D8", and switching it on is refused until the
 ports are free.
 
-The [Options](#options) page writes the same keys without refusing: there a
+[All settings](#all-settings) writes the same keys without refusing: there a
 clash is only reported ("Set, but fdc uses D8").
 
-## Options
+### All settings
 
-Every `mzpico.ini` setting, edited on the MZ-800.
+Every `mzpico.ini` setting, edited on the MZ-800: the last row of Devices.
 
-1. `CR` lists the sections of the ini, marked "(switched off)",
+1. `CR` on it lists the sections of the ini, marked "(switched off)",
    "(unknown type)" or "(other board)" where that applies, followed by
    **Add a section…**.
 
-   ![Settings: the Options section list](../resources/screenshots/settings-options-sections.png)
+   ![Setup: the section list](../resources/screenshots/settings-options-sections.png)
 
 2. `CR` opens a section: the keys its device knows, each with its value or
    (dimmed) its default; below the list the full value and a one-line
@@ -635,9 +637,42 @@ Every `mzpico.ini` setting, edited on the MZ-800.
 The key list with types, ranges and defaults comes from the firmware, so it
 always matches the firmware version — see [Configuration](configuration.md).
 
-![Settings: editing a section on the Options page](../resources/screenshots/settings-options-keys.png)
+![Setup: editing a section](../resources/screenshots/settings-options-keys.png)
 
-### The file picker
+## Exit
+
+The last page, and the only way out of Setup. `ESC` in the page list leads
+here; nothing happens until you press `CR` and pick a row. With unsaved
+changes:
+
+```
+Unsaved changes on the pages
+marked with * in the list.
+
+Save and exit
+Save and restart
+Save
+Discard changes
+Exit, do not save
+
+Devices, RAM disks and ports
+change with a restart.
+```
+
+| Row | What it does |
+|-----|--------------|
+| **Save and exit** | [Checks the configuration](#problems-in-the-configuration), writes `mzpico.ini`, goes to the boot menu |
+| **Save and restart** | The same, then restarts the card so that everything takes effect, and returns to the boot menu after a few seconds. No power cycle |
+| **Save** | Writes `mzpico.ini`; Setup stays open |
+| **Discard changes** | Back to what `mzpico.ini` says, after `Y`; Setup stays open |
+| **Exit, do not save** | Drops the changes, goes to the boot menu |
+
+Without unsaved changes there are two rows: **Exit to the boot menu** and
+**Restart the card** (which checks the configuration first).
+
+If the screen freezes after a restart, press RESET: the card is up by then.
+
+## The file picker
 
 `CR` on a path key (`image_disk1`, `image`...) opens a small browser of
 `sd:/` and `flash:/` instead of a text field. It starts in the folder of the

@@ -79,7 +79,7 @@ Insert the card and switch the MZ-800 on. The MZ-800's ROM boots the card's
 SRAM boot device, which starts the [boot menu](boot-menu.md):
 
 - `B` starts the bundled BASIC, `E` the [file explorer](explorer.md),
-  `S` the [Settings](settings.md) program.
+  `S` the [Setup](settings.md) program.
 - `F`, `Q`, `C`, `M` boot from floppy, Quick Disk, cassette or enter the
   monitor (as the ROM's own boot menu).
 
@@ -89,7 +89,7 @@ SRAM boot device, which starts the [boot menu](boot-menu.md):
 on the internal flash (`flash:/mzpico.ini`). Keep a copy on the SD card: if
 the flash volume ever fails, the card still boots.
 
-You rarely need to edit it: **[Settings](settings.md)** (`S` in the boot
+You rarely need to edit it: **[Setup](settings.md)** (`S` in the boot
 menu) changes every setting on the MZ-800 itself — WiFi, sound, the clock,
 devices, images, ports — and keeps backups. The file reference, for editing
 on a PC, is [Configuration](configuration.md).
@@ -103,9 +103,9 @@ on a PC, is [Configuration](configuration.md).
 - **Two presses within a few seconds** restart the card completely. Press
   RESET once more afterwards if the menu does not appear (the card restarted
   later than the MZ-800 looked for it).
-- Settings → Config → **Restart the card** restarts it without a power
+- Setup → Exit → **Restart the card** restarts it without a power
   cycle and returns to the menu — use it after changing `mzpico.ini`.
 
 ## Next
 
-- [Boot menu](boot-menu.md) · [File explorer](explorer.md) · [Settings](settings.md)
+- [Boot menu](boot-menu.md) · [File explorer](explorer.md) · [Setup](settings.md)

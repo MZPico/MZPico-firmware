@@ -5,12 +5,12 @@ which images they use, the boot menu, WiFi and the clock.
 
 - **Where**: `sd:/mzpico.ini` first, then `flash:/mzpico.ini`. Keep a copy on
   the SD card — if the flash volume ever fails, the card still boots.
-- **Default**: formatting the flash, and Settings → Config → *Default
+- **Default**: formatting the flash, and Setup → Config → *Default
   settings*, write a commented default file with every device section
   present (see [the default file](#the-default-file)).
 - **Editing**: on a PC (USB mode or an SD card reader), or on the MZ-800 with
-  [Settings → Options](settings.md#options). Changes take effect at the next
-  card start (power-up or Settings → Config → *Save and restart*).
+  [Setup → Devices → All settings](settings.md#all-settings). Changes take effect at the next
+  card start (power-up or Setup → Exit → *Save and restart*).
 
 ## General rules
 
@@ -30,7 +30,7 @@ which images they use, the boot menu, WiFi and the clock.
   or whose buffers do not fit in RAM, is **skipped at boot**; the machine
   boots without it. One `mzpico.ini` can therefore be shared between boards.
 - Comments start with `;` or `#`. Values containing `;`, `#` or quotes are
-  written in double quotes (Settings does this for you).
+  written in double quotes (Setup does this for you).
 - Most other configuration mistakes (a malformed file, wrong port-list
   length) **halt** the card at boot: a dead-looking card is often an ini
   mistake — see [Troubleshooting](troubleshooting.md).
@@ -92,12 +92,12 @@ key_p=CP/M|sd:/cpm.dsk
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `image` | path | `@menu` | Boot image: an `.MZF` file, `@menu` or `@explorer` |
-| `allow_boot` | on/off | `true` | Answer the ROM's SRAM card probe. Off: no boot at start and no monitor `EB`/`ES` — the menu and Settings are out of reach |
+| `allow_boot` | on/off | `true` | Answer the ROM's SRAM card probe. Off: no boot at start and no monitor `EB`/`ES` — the menu and Setup are out of reach |
 | `read_only` | on/off | `true` | Write protected. Counts only with `in_ram=true`; otherwise the card is read only |
 | `in_ram` | on/off | `false` | Copy `@menu`/`@explorer` into RAM (costs its length: 12 KB / 22 KB); needed for a writable card. Ignored for an image file |
 | `size` | number | `0` | Not used while the card has an image: the card is as long as the image |
 
-See [Devices](devices.md#sram-boot-card); Settings has a row for each on
+See [Devices](devices.md#sram-boot-card); Setup has a row for each on
 the SRAM card's [Devices sub-page](settings.md#the-sram-cards-own-rows).
 
 ### `[fdc]` — floppy controller
@@ -152,10 +152,10 @@ the SRAM card's [Devices sub-page](settings.md#the-sram-cards-own-rows).
 
 ### `[pico_mgr]` — management device
 
-Required by the boot menu, explorer and Settings: the Unicard-compatible file
+Required by the boot menu, explorer and Setup: the Unicard-compatible file
 API on ports `0x50`/`0x51` (see [Unicard compatibility](unicard.md)). Only
 the common keys. Keep `base_port` at `0x50`: the menu, explorer and
-Settings always use that port.
+Setup always use that port.
 
 ### `[psg]` — SN76489 sound *(Deluxe)*
 
@@ -181,12 +181,12 @@ Only `enabled` of the common keys applies (fixed system addresses).
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `wifi_ssid` | text | — | Network name |
-| `wifi_password` | text | — | Password in plain text; none = open network. Replaced by the next key when Settings is opened |
-| `wifi_password_enc` | `v1:…` | — | The password scrambled for this card, written by Settings ([details](cloud.md#the-password-in-mzpicoini)). Not to be typed by hand; a non-empty `wifi_password` wins over it |
+| `wifi_password` | text | — | Password in plain text; none = open network. Replaced by the next key when Setup is opened |
+| `wifi_password_enc` | `v1:…` | — | The password scrambled for this card, written by Setup ([details](cloud.md#the-password-in-mzpicoini)). Not to be typed by hand; a non-empty `wifi_password` wins over it |
 | `net_relay` | text | `api.mzpico.com` | NET multiplayer relay host |
 | `net_port` | 1–65535 | `80` | NET relay port |
 
-Settings → WiFi sets the network and its password for you. For an open
+Setup → WiFi sets the network and its password for you. For an open
 network leave both password keys out. A `wifi_password_enc` value only works
 on the card that wrote it: after moving the SD card to another MZPico, enter
 the password again.
@@ -198,8 +198,8 @@ the password again.
 | `timezone` | text | `CET-1CEST,M3.5.0,M10.5.0/3` | Time zone as a POSIX TZ string (the default is Central Europe with EU summer time); a zone the card cannot read falls back to the default |
 | `ntp_server` | text | `pool.ntp.org` | NTP server *(Pico W)*; `off` disables NTP |
 
-Settings → Clock picks the zone from a list. A section on every board; in the
-Options list it is described as "Date and time".
+Setup → Clock picks the zone from a list. A section on every board; in the
+section list it is described as "Date and time".
 
 ## The default file
 
@@ -324,4 +324,4 @@ builds.
 
 ## See also
 
-- [Settings](settings.md) (edit all of this on the MZ-800) · [Devices](devices.md) · [Troubleshooting](troubleshooting.md)
+- [Setup](settings.md) (edit all of this on the MZ-800) · [Devices](devices.md) · [Troubleshooting](troubleshooting.md)

@@ -14,7 +14,7 @@ within a fraction of a second.
 | `Q` | Boot from the Quick Disk. Shown only with the 9Z-504M ROM (other ROMs, such as JSS or Willy's, have no Quick Disk driver) and a Quick Disk present. |
 | `C` | Load from cassette tape, through the ROM. |
 | `M` | Enter the monitor. |
-| `S` | Start [Settings](settings.md). |
+| `S` | Start [Setup](settings.md). |
 | your keys | Entries from the `[menu]` section of `mzpico.ini`, e.g. `B` BASIC and `E` the [file explorer](explorer.md) in the default configuration. |
 
 When a ROM boot fails (no disk, read error), the ROM's message is shown on
@@ -23,7 +23,7 @@ IPL screen.
 
 ## Your own entries
 
-The easiest way is **[Settings](settings.md#menu) → Menu**: `S` in the boot
+The easiest way is **[Setup](settings.md#menu) → Menu**: `S` in the boot
 menu, then the Menu page. It lists your entries; *Add an entry…* lets you
 pick a program or disk image from `sd:/` or `flash:/`, `CR` on an entry
 changes its key, name or target or moves it up or down in the menu, `DEL`
@@ -56,13 +56,13 @@ Each line is `key_<letter or digit>=<text>|<what to start>`:
   - `.DSK`: mounted into floppy drive 1 and booted through the ROM.
   - `.MZQ`: mounted into the Quick Disk and booted through the ROM.
 - Up to 13 `[menu]` entries fit in total (the default `B` and `E` count);
-  Settings (`S`) is always added on top.
+  Setup (`S`) is always added on top.
 - Name and path together hold at most 62 characters.
-- Entries appear in the order of the file. Settings → Menu → an entry →
+- Entries appear in the order of the file. Setup → Menu → an entry →
   *Move up* / *Move down* changes it; a new entry goes to the end.
 - `F`, `Q`, `C`, `M` and `S` belong to the built-in entries; don't use them
-  for your own. (A `key_s` line takes the `S` key: Settings is then not in
-  the menu. Settings and the explorer never write one.)
+  for your own. (A `key_s` line takes the `S` key: Setup is then not in
+  the menu. Setup and the explorer never write one.)
 
 ### Adding an entry from the explorer
 
@@ -79,11 +79,11 @@ The menu is served by the `[sramdisk]` device, an emulated SRAM boot card:
 - at the monitor prompt, the `EB` command starts it too.
 
 The card can boot the explorer or any `.MZF` program instead of the menu:
-**[Settings](settings.md#menu) → Menu → At power-on** (the key is
+**[Setup](settings.md#menu) → Menu → At power-on** (the key is
 `[sramdisk] image=`, see [Devices](devices.md#sram-boot-card)). With a
-program there, the menu and Settings are gone until the line is removed
+program there, the menu and Setup are gone until the line is removed
 again on a PC.
 
 ## See also
 
-- [File explorer](explorer.md) · [Settings](settings.md) · [Common setups](recipes.md)
+- [File explorer](explorer.md) · [Setup](settings.md) · [Common setups](recipes.md)

@@ -23,7 +23,7 @@ flash. This repository contains the card's firmware.
   a fast copy-on-write mode backed by a flash image.
 - **Sound** *(Deluxe)*: SN76489 PSG and the 8253 beeper rendered in stereo
   to the on-board I2S sound card.
-- **Boot menu, file explorer and Settings** on the MZ-800 itself: launch
+- **Boot menu, file explorer and Setup** on the MZ-800 itself: launch
   programs, mount images into any drive, edit every setting, pick a WiFi
   network, adjust volume and stereo pan with sliders.
 - **WiFi** *(Pico W)*: `cloud:/` file storage, a REST API, NTP time, and
@@ -39,7 +39,7 @@ flash. This repository contains the card's firmware.
 
 Flash the firmware file for your board, copy your MZ-800 programs onto an
 SD card, plug the card into the switched-off MZ-800 and power on: the MZPico
-boot menu appears. On a Pico W, set up WiFi in Settings (`S`).
+boot menu appears. On a Pico W, set up WiFi in Setup (`S`).
 **→ [Quick start, step by step](docs/quick-start.md)**
 
 ## Documentation
@@ -57,7 +57,7 @@ boot menu appears. On a Pico W, set up WiFi in Settings (`S`).
 
 **Setting up the card**
 
-- [Settings](docs/settings.md) — the setup program: WiFi, sound, date and time, every option, restart
+- [Setup](docs/settings.md) — the setup program: WiFi, sound, date and time, every option, restart
 
 **Devices and features**
 

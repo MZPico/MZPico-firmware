@@ -13,8 +13,8 @@
   line, a wrong port list) stops the card at boot, and it looks dead. Put the
   card on USB (MZ-800 off) or take out the SD card, and fix or remove
   `mzpico.ini` on a PC — without one on the SD card, the one on the internal
-  flash is used. A backup made by Settings is `mzpico.bak` next to it:
-  rename it to `mzpico.ini`. After an edit on a PC, **Settings → Config →
+  flash is used. A backup made by Setup is `mzpico.bak` next to it:
+  rename it to `mzpico.ini`. After an edit on a PC, **Setup → Config →
   Check the config** finds such mistakes before the card restarts — as long
   as the card still runs with the old configuration.
 - **No `mzpico.ini` at all?** Without one on the SD card *and* on the
@@ -30,7 +30,7 @@
   Use file-backed images or smaller sizes (see
   [Configuration → RAM budget](configuration.md#ram-budget)).
 - **`[pico_mgr]` or `[sramdisk]` removed or switched off?** The menu needs
-  both. Settings refuses this, but an edited file may not — add them back:
+  both. Setup refuses this, but an edited file may not — add them back:
 
   ```ini
   [sramdisk]
@@ -41,19 +41,19 @@
 ## A device is missing
 
 A device that is configured but does not show up (for example, a drive the
-explorer does not list) was **skipped at boot**. Open **Settings → Options**:
+explorer does not list) was **skipped at boot**. Open **Setup → Devices → All settings**:
 the section list shows why for most cases.
 
 - it needs a board you do not have (`ramdisk`, `psg`, `ctc` are Deluxe only;
   marked "(other board)");
 - it is switched off (marked "(switched off)"): open the section, set
-  `enabled` to on, then **Config → Save and restart**;
+  `enabled` to on, then **Exit → Save and restart**;
 - **it did not fit in RAM.** RAM-backed RAM disks and large pools take the
   most. Use file-backed images or smaller sizes — see
   [Configuration → RAM budget](configuration.md#ram-budget). The Pico W and
   16 MB builds have less RAM to spare.
 - two devices are set to the same ports: they conflict and do not work —
-  give each its own `base_port` (Settings → Options → the section →
+  give each its own `base_port` (Setup → Devices → All settings → the section →
   `base_port`).
 
 ## The flash shows "no medium" after an update
@@ -74,27 +74,27 @@ to upgrade it.
 
 ## My settings are gone after RESET
 
-Settings keeps changes in memory until you save them; RESET and power-off
-drop them. Leave Settings with `ESC` and answer `Y`, or use **Config → Save
-changes**. A `*` in the title means that something is not saved yet
+Setup keeps changes in memory until you save them; RESET and power-off
+drop them. Leave Setup with **Exit → Save and exit**. A `*` in the title and
+before a page's name means that something is not saved yet
 ([Saving](settings.md#saving)).
 
 ## "flash:/ is full" when settings are saved
 
 Saving writes a second copy of `mzpico.ini` before the old one goes, so a few
-KB must be free on the volume it is on. Settings → Card shows the free space.
+KB must be free on the volume it is on. Setup → Card shows the free space.
 Delete or move something: RAM disk images (`pico_rd.img`, `ramdisk.img`) are
 usually the largest files on `flash:/`. The settings you had are not damaged,
-and the unsaved ones stay in memory as long as you do not leave Settings.
+and the unsaved ones stay in memory as long as you do not leave Setup.
 Firmware up to v0.7.0 says "Disk error" instead.
 
-## Settings → Restart the card freezes the screen
+## Restarting the card from Setup freezes the screen
 
 Press RESET once: the card has restarted by then and the menu appears.
 
 ## WiFi does not connect
 
-- Check the network name and password on **Settings → WiFi**; `Failed`
+- Check the network name and password on **Setup → WiFi**; `Failed`
   means a wrong password or a network out of reach.
 - Only 2.4 GHz networks work (the Pico W has no 5 GHz radio). WPA3-only
   networks are not supported.
@@ -108,7 +108,7 @@ Press RESET once: the card has restarted by then and the menu appears.
   `wifi_password_enc` line was damaged by hand-editing.)
 - **After a downgrade** to firmware v0.7.0 or older the card no longer
   connects: those versions do not know `wifi_password_enc`. Enter the
-  password again on Settings → WiFi (or put `wifi_password=` into the ini).
+  password again on Setup → WiFi (or put `wifi_password=` into the ini).
 - Hand-edited ini: a non-empty `wifi_password=` line always wins over
   `wifi_password_enc=`. To switch to an open network delete both lines.
 
@@ -117,8 +117,8 @@ Press RESET once: the card has restarted by then and the menu appears.
 - The time is lost whenever the card restarts (power-off, *Restart the
   card*, RESET twice): it has no battery for its clock. On a Pico W it comes
   back by itself once WiFi connects; without WiFi set it again in
-  Settings → Clock.
-- An hour or more off: pick your time zone in Settings → Clock. If the page
+  Setup → Clock.
+- An hour or more off: pick your time zone in Setup → Clock. If the page
   says "Zone not understood", the zone text is wrong and Central Europe is
   used — pick a zone from the list.
 
@@ -146,4 +146,4 @@ on `sd:/`.
 
 ## See also
 
-- [Getting started](getting-started.md) · [Configuration](configuration.md) · [Settings](settings.md)
+- [Getting started](getting-started.md) · [Configuration](configuration.md) · [Setup](settings.md)
