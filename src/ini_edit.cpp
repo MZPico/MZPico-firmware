@@ -22,7 +22,8 @@ static bool key_line(const char* t, const char* key, size_t keylen) {
 FRESULT set(const char* in, const char* sec, const char* key, const char* val, char** text, size_t* olen) {
     *text = nullptr;
     size_t seclen = strlen(sec), keylen = strlen(key), vallen = strlen(val);
-    const size_t cap = strlen(in) + seclen + keylen + vallen + 24;
+    size_t cap = strlen(in) + seclen + keylen + vallen + 24;
+    for (const char* p = in; (p = strchr(p, '\n')); p++) cap++;   // a blank line of the section ends in CR LF afterwards
     char* out = static_cast<char*>(malloc(cap + 1));
     if (!out) return FR_NOT_ENOUGH_CORE;
     size_t o = 0;
@@ -167,7 +168,7 @@ FRESULT file(FIL& f, FILINFO& fno, const char* path, const char* sec, const char
     r = set(in, sec, key, val, &out, &len);
     free(in);
     if (r != FR_OK) return r;
-    r = store(f, path, out, len);
+    r = len > MAX_FILE ? FR_DENIED : store(f, path, out, len);   // load() would refuse it from then on
     free(out);
     return r;
 }

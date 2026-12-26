@@ -249,6 +249,12 @@ All notable changes to the MZPico firmware.
 
 ### Fixed
 
+- **Changing a setting was refused ("Access denied") in a section with many
+  blank lines** of an ini with LF line ends, and an ini could grow past the
+  16 KB the card reads back. Both are older than this version.
+- **A reset during a save into a folder** mounted by the explorer or by Setup
+  over the configured disk drops the unfinished directory now, as it does for
+  the configured folder, instead of writing it out.
 - **A full `flash:/` could not be told from a broken card.** Saving a
   setting writes a second copy of `mzpico.ini` first; without room for it
   Setup said "Disk error", and the Sound page did not let go. It now says

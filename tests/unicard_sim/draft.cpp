@@ -379,6 +379,13 @@ int main() {
     CHECK(!discard().ok(), "and no draft is open");
     open_with(BASE + std::string(16384 - BASE.size() - 10, ';') + "\r\n");
     { const St s = setconfig("qd", "enabled", "false"); CHECK(!s.ok() && s.ff() == FR_DENIED && !star(), "no room for one more key: refused"); }
+    // a file near the limit, written at once (the explorer): it must stay readable
+    discard(1);
+    { const std::string big = BASE + std::string(16384 - BASE.size() - 10, ';') + "\r\n"; writefile(INI, big);
+      const St s = setconfig("menu", "key_z", "Zed|@basic"); CHECK(!s.ok() && s.ff() == FR_DENIED && file() == big, "without a draft: refused, the file as it was"); }
+    // many blank lines with LF only: they become CR LF
+    { const std::string lf = "[psg]\n" + std::string(100, '\n') + "volume=10\n[pico_mgr]\n"; open_with(lf);
+      CHECK(setconfig("psg", "volume", "35").ok() && star() && save().ok() && has("volume=35") && !has("volume=10"), "a section with 100 blank LF lines can be changed"); discard(); }
     // Settings opened twice (the first one was not left): the old draft goes
     open_with(BASE); setconfig("qd", "enabled", "false");
     fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);

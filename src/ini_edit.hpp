@@ -21,8 +21,9 @@ FRESULT set(const char* in, const char* sec, const char* key, const char* val, c
 // The file as malloc'd, NUL-terminated text
 FRESULT load(FIL& f, FILINFO& fno, const char* path, char** text, size_t* len);
 
-// The whole text to path.tmp, then swapped in, so a torn write cannot lose
-// the file. A full volume is FF_FLASH_FULL / FF_SD_FULL (ff_full.hpp)
+// The whole text to path.tmp, then the old file goes and the new one gets its
+// name (FatFS cannot do that in one step). A failed or torn write leaves the
+// old file; stopped between the two last steps, only path.tmp is there. A full volume is FF_FLASH_FULL / FF_SD_FULL (ff_full.hpp)
 FRESULT store(FIL& f, const char* path, const char* text, size_t len);
 
 // load, set, store

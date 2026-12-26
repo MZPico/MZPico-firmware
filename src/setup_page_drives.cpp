@@ -407,7 +407,10 @@ void saved(const char* ini) {
             Drive& d = g_drive;
             describe(s, n, d);
             const Want w{d.image.c_str(), d.fs_cfg, d.wp, CH_IMAGE, false};
-            if (d.running) live->keep(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, w);
+            // (d.running is false for a device the saved ini switches off: it
+            // runs until the card restarts)
+            static State now;
+            if (live->state(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, now)) live->keep(s.name.c_str(), s.qd, s.qd ? 0 : n - 1, w);
         }
     }
 }

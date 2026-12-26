@@ -40,6 +40,11 @@ int main() {
     clock_ntp_result(1798369200u, 0);                  // 2026-12-27 11:00 UTC
     SHOWS("2026-12-27 20:00");
     clock_revert_tz(); SHOWS("2026-12-27 12:00");
+    // the same with nobody reading the clock in between
+    clock_try_tz("JST-9"); CHECK(clock_set_local(&noon));
+    clock_ntp_result(1798369200u, 0);
+    clock_revert_tz(); SHOWS("2026-12-27 12:00");
+    CHECK(sim_rtc.hour == 11 && clock_source() == CLOCK_NTP);
     // kept: the later revert has nothing to take back
     clock_try_tz("JST-9"); clock_keep_tz(); clock_revert_tz(); SHOWS("2026-12-27 20:00");
     // a zone that is not understood, and back to the good one

@@ -83,6 +83,7 @@ void clock_keep_tz(void) { g_tried = false; }
 void clock_revert_tz(void) {
     if (!g_tried) return;
     g_tried = false;
+    clock_apply_pending();                         // an NTP answer that waits replaces the time set by hand
     tz_tm t;
     const bool shown = g_set_in_try && g_source == CLOCK_MANUAL && clock_now_local(&t);
     g_rule = g_old_rule;

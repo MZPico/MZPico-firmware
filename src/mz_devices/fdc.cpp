@@ -102,6 +102,9 @@ void FDCDevice::softReset() {
             continue;
         }
         change |= 1 << i;
+        // a folder: the dead session's unfinished save goes first, or closing
+        // it would write that into the folder
+        if (drive[i].dirsrc) drive[i].dirsrc->sessionAbort();
         drive[i].bs.reset(); // flushes and closes the runtime image
         drive[i].dirsrc = nullptr;
         cur_image[i].clear();

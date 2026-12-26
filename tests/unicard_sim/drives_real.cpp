@@ -3,8 +3,6 @@
 // POSIX FatFS stub): what a SET leaves in the drive, and that a Z80 reset
 // (softReset) keeps it. sim.cpp, section 12k, runs the same page through
 // unicard.cpp with stand-in devices; here the ini write is done by hand.
-#include "device.hpp"
-#include "setup_page_drives.hpp"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +11,10 @@
 #include <map>
 #include <string>
 #include <vector>
+#define private public                    // the byte source behind a drive
+#include "device.hpp"
+#undef private
+#include "setup_page_drives.hpp"
 
 void ffstub_init(const char* sd, const char* flash);
 FDCDevice* fdc = nullptr; QDDevice* qd = nullptr;
@@ -130,6 +132,26 @@ int main() {
             if (reset) CHECK(as_saved(), "reset: the saved disks");
             else CHECK(f.currentImage(0) == "sd:/b.dsk" && !f.driveStatus(0).protect && q.isDirMount() && !q.isWriteProtected(), "discard: the F3 disks stay, unprotected");
             f.setDriveContent(0, "sd:/a.dsk"); q.setDriveContent("sd:/q.mzq");
+        }
+        // a reset in the middle of a save, with the folder's format changed and
+        // not saved: the unfinished directory is dropped, not written out
+        {
+            const auto there = [&]() { return std::ifstream(root + "/bas/prog.mzf").good(); };
+            set("drv=2fdc", form::ACT_NEXT, "fs_disk2");                 // auto -> BASIC, the same disk
+            CHECK(f.driveStatus(1).fs == 1 && there(), "a folder as BASIC");
+            const std::vector<uint8_t> none(128, 0xff);                  // its entry in the directory, wiped (inverted), not flushed yet
+            uint32_t w = 0;
+            f.drive[1].bs->seek(0x200); f.drive[1].bs->set(none.data(), 128, w);
+            CHECK(w == 128 && there(), "written by the MZ-800, still in the card's memory");
+            drives::forget(); f.softReset(); saved_keys();
+            CHECK(there() && f.driveStatus(1).dir, "reset: the folder's file is still there");
+            writefile(root + "/bas/prog.mzf", std::string(128 + 16, '\x01'));
+        }
+        // Setup switched the controller off, it runs until the restart: what is saved counts for its resets
+        {
+            drives::saved("[fdc]\r\nenabled=false\r\nimage_disk1=sd:/b.dsk\r\nimage_disk2=sd:/bas\r\n[qd]\r\nimage=sd:/q.mzq\r\n"); f.softReset();
+            CHECK(f.currentImage(0) == "sd:/b.dsk", "a controller switched off keeps its saved disks up to date ('%s')", f.currentImage(0).c_str());
+            drives::saved(ini().c_str()); f.softReset();
         }
         // saved: from now on that is what a reset gives
         set("drv=1fdc", form::ACT_SET, "image_disk1", "sd:/b.dsk"); set("drv=2fdc", form::ACT_NEXT, "fs_disk2"); set("drv=2fdc", form::ACT_NEXT, "fs_disk2"); set("drv=0qd", form::ACT_NEXT, "write_protected");

@@ -96,9 +96,12 @@ are not in `mzpico.ini`), the scrambling of a plain WiFi password when
 Setup opens, and the explorer's "add to boot menu" (`SHIFT`+`F5`).
 
 If saving fails — `flash:/ is full`, a write-protected card — the page says
-"Not saved:" and why. The file is as it was and the changes stay in memory,
-so you can try again, or drop them and
+"Not saved:" and why. The changes stay in memory, so you can try again, or drop them and
 [make room](troubleshooting.md#flash-is-full-when-settings-are-saved) first.
+The old file goes only after the new one is written completely. In the rare
+case that the very last step fails (the new file getting its name), only
+`mzpico.ini.tmp` is there: stay in Setup and save again. After a power-off at
+that moment, rename it to `mzpico.ini` on a PC.
 
 ## Card
 

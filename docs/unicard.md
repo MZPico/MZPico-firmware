@@ -88,7 +88,7 @@ once.
 
 | FORM op | Parameters | Does |
 |---------|------------|------|
-| 5 SAVE | – | Writes the draft to `mzpico.ini` in one go (a temporary file, then a rename). If it fails, file and draft stay as they were |
+| 5 SAVE | – | Writes the draft to `mzpico.ini` in one go (a temporary file, then a rename). If it fails the draft stays, and so does the file, unless the rename itself failed: then only `mzpico.ini.tmp` is there, and SAVE can be sent again |
 | 6 DISCARD | n = 0, or 1 when the program is left | Drops the draft and takes back what it changed at once (sound levels, drives, time zone, WiFi). n = 1 also closes the draft |
 
 - After SETCONFIG, WIFISET, SAVE and DISCARD without an error, status bytes 2
