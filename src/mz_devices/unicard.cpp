@@ -1369,7 +1369,12 @@ void UnicardDevice::cmdIniCheck() {
     // the unsaved changes as the file the next Save makes; moved to flash:/,
     // the one on sd:/ will be gone
     char* text = draft_;
-    if (!text && place_ && ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &text, nullptr) != FR_OK) text = nullptr;
+    if (!text && place_) {
+        // it cannot be read, so Save could not move it either: there is no
+        // text to judge, and what is in the other place is not the question
+        const FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &text, nullptr);
+        if (r != FR_OK) { streamStop(); ffDone(r); return; }
+    }
     // the list and this text are not there at the next boot
     const uint32_t held = sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS + 8 + (text ? strlen(text) + 9 : 0);
     const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS, held, draftPath(), text,

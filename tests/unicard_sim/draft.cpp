@@ -613,6 +613,17 @@ int main() {
         setconfig("fdc", "read_ports", "1"); { auto r = inicheck(); CHECK(r.size() == 1 && str(r[0], 18) == "read_ports", "a problem of the unsaved text, not of the file on sd:/ (%zu)", r.size()); }
         with(false, "not an ini\r\n", N, good, N); { auto r = inicheck(); CHECK(r.size() == 1 && r[0][1] == 1, "sd:/ is refused"); } act("place"); CHECK(inicheck().empty(), "to sd:/: it will be replaced");
         CHECK(rdf(SDI) == "not an ini\r\n", "nothing written by a check");
+        // only the place changed, and the file to move cannot be read: the error, not a verdict on the other one
+        with(true, good, N, good, N); act("place"); rm(SDI);
+        { cmd(uc::cmdX_INICHECK); const St c = st4(); CHECK(c.ff() == FR_NO_FILE && save().ff() == FR_NO_FILE && rdf(FLI) == good, "the file to move is gone: check and Save say so (%d)", c.ff()); }
+        for (int n = 1; n < 6; n++) {
+            with(true, good, N, bad, N); act("place"); ffstub_step = 0; ffstub_fail_at = n; cmd(uc::cmdX_INICHECK); const St c = st4(); const bool hit = ffstub_step >= n; ffstub_fail_at = 0;
+            if (c.ok()) while (st() & 0x04) for (unsigned b = 0; b < sizeof(IniCheckRecord); b++) rd();
+            else CHECK(c.ff() == FR_DISK_ERR && inicheck().empty(), "read error %d: said, and the next check works (%d)", n, c.ff());
+            if (n < 3) CHECK(!c.ok(), "the file cannot be read (call %d): an error", n);
+            if (!hit) break;
+        }
+
         CHECK(set("Config", form::ACT_SET, "", "check")[0] == '#', "the check is the Z80's");
         dev->softReset(); rm(SDB); rm(FLB); rm(FLI); picoConfigPath = "sd:/mzpico.ini";
         cmd(0x94); CHECK(st4().b[2] == uc::errNOT_IMPLEMENTED, "INIDEFAULT is gone");
