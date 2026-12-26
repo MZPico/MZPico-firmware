@@ -165,6 +165,42 @@ All notable changes to the MZPico firmware.
 - For both, the setup program learned one thing: `CR` on a link row of a
   form opens the form it names (202 bytes on the Z80; setup ends at 0x77E3,
   22.5 KB below the stack). The pages themselves are composed by the card.
+- **The WiFi password is no longer stored in plain text** (issue #42,
+  Pico W). Settings saves it as `[cloud] wifi_password_enc=v1:...`,
+  scrambled with a key made from the Pico's unique ID, and shows it as
+  `********`; the stored password is never sent to the MZ-800 (Options,
+  `INI` 0x9F, `GETCONFIG`).
+  - **Nothing to do for existing setups.** A plain `wifi_password=` keeps
+    working, also in a hand-written ini, and wins when both keys are
+    present. It is replaced by the scrambled line when Settings is opened,
+    when the WiFi page saves a network and when a password is typed on the
+    `wifi_password` row of Options (there is one password row; `DEL`
+    removes the stored password). Boards without WiFi mask a password
+    found in the ini the same way (their Options row only removes it:
+    "WiFi needs a Pico W"), and convert nothing. Never at boot: the boot path writes
+    nothing and only copies the value - core 0 decodes it before its first
+    join.
+  - **What it protects:** a shared or leaked `mzpico.ini`, SD card or
+    Settings screenshot. **What it does not:** someone holding the card
+    (the firmware is open, the ID is readable), or an ini together with the
+    "Pico ID" of the Card page.
+  - **SD card moved to another MZPico:** that card cannot read the value;
+    it does not try to connect, and its WiFi page says "State: password
+    needed / Stored password unreadable" - pick the network and enter the
+    password again. `WIFISTATUS` 0x93 gained a flags byte after the SSID
+    for this (bit 0).
+  - **Downgrade note:** firmware v0.7.0 and older ignores
+    `wifi_password_enc`, so after a downgrade WiFi does not connect until
+    the password is entered again (or `wifi_password=` is put back).
+  - How: ChaCha20 with a keyed BLAKE2s check value, keys = BLAKE2s of a
+    firmware constant and the board ID, random nonce per save, fixed
+    126-character value whatever the password's length
+    (`src/wifi_secret.hpp`; no library - mbedTLS is not linked). Costs
+    about 3.7 KB of flash and 0.9 KB of RAM on Pico W builds; other builds
+    carry the masking and the setup program's 218 bytes for the WiFi
+    page's message (about 1 KB together).
+    Host tests: `tests/wifi_secret/run.sh` (RFC vectors, values checked
+    against Python hashlib + openssl), `tests/unicard_sim/wifi.cpp`.
 
 - **Stack high-water marks.** Both core stacks are painted at start
   (tens of microseconds) and the deepest use is reported - core 0's

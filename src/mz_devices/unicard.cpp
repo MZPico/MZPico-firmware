@@ -17,6 +17,7 @@
 #include "setup_page_drives.hpp"
 #include "ini_check.hpp"
 #include "ini_move.hpp"
+#include "wifi_secret.hpp"
 #include <ctype.h>
 #ifdef USE_PICO_W
 #include "cow_disk.hpp"
@@ -416,11 +417,17 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         // state, then the IPv4 address (4 bytes, zero when not connected);
         // clients that read only the state byte are unaffected
         // then the configured SSID, NUL-terminated (for the WiFi dialog)
-        uint8_t s[5 + CLOUD_SSID_MAX + 1];
+        // then a flags byte: bit 0 = the stored password cannot be read by
+        // this card (wifi_secret.hpp), the WiFi page asks for it again
+        uint8_t s[5 + CLOUD_SSID_MAX + 1 + 1];
         s[0] = static_cast<uint8_t>(cloud_wifi_state());
         cloud_wifi_ip(s + 1);
         cloud_wifi_ssid(reinterpret_cast<char*>(s + 5), CLOUD_SSID_MAX + 1);
-        setOutput(s, static_cast<uint16_t>(5 + strlen(reinterpret_cast<char*>(s + 5)) + 1), false);
+        uint16_t sn = static_cast<uint16_t>(5 + strlen(reinterpret_cast<char*>(s + 5)) + 1);
+#ifdef MZPICO_WIFI_SECRET
+        s[sn++] = wifi_secret::unreadable() ? 1 : 0;
+#endif
+        setOutput(s, sn, false);
         break;
     }
     case uc::cmdX_CLOUDMAX: {
@@ -765,6 +772,8 @@ void UnicardDevice::streamNext() {
         memset(rec_, 0, 80);
         strncpy(reinterpret_cast<char*>(rec_), kv.first.c_str(), 15);
         strncpy(reinterpret_cast<char*>(rec_) + 16, kv.second.c_str(), 63);
+        // the stored password stays on the card (every board)
+        if (wifi_secret::is_key(it->first.c_str(), kv.first.c_str())) { memset(rec_ + 16, 0, 64); if (!kv.second.empty()) strcpy(reinterpret_cast<char*>(rec_) + 16, wifi_secret::MASK); }
         rec_count_ = 80;
         setOk();
         return;
@@ -1006,6 +1015,17 @@ void UnicardDevice::cmdSetConfig() {
 
 // One key into the loaded config and its file, with what follows from it
 FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char* val) {
+#ifdef MZPICO_WIFI_SECRET
+    // a password set as a key (Options, SETCONFIG) is stored scrambled
+    if (wifi_secret::is_key(sec, key) == 1) return storeWifiPassword(val);
+#else
+    // no WiFi on this board: removing the password (the masked Options row
+    // stands for both keys) removes the scrambled one too
+    if (wifi_secret::is_key(sec, key) == 1 && !*val) {
+        const FRESULT e = setConfigKey(sec, wifi_secret::KEY_ENC, "", "");
+        if (e != FR_OK) return e;
+    }
+#endif
     // the file gets the value as iniparser reads it back: quoted when it
     // holds ; # quotes or edge blanks (the editor sends values unquoted)
     char* q = static_cast<char*>(malloc(2 * strlen(val) + 3));   // core-1 stack is ~2 KB
@@ -1091,18 +1111,23 @@ FRESULT UnicardDevice::moveConfig(const char* sec, uint8_t op, const char* a, co
 // (its key is removed). The live change happens even when saving fails;
 // the result reports the save.
 void UnicardDevice::cmdWifiSet() {
-#ifdef USE_PICO_W
+#ifdef MZPICO_WIFI_SECRET
     const char* ssid = reinterpret_cast<char*>(buf_);
     const char* pass = ssid + strlen(ssid) + 1;
     const size_t sl = strlen(ssid), pl = strlen(pass);
     if (!sl || sl > CLOUD_SSID_MAX || (pl && pl < 8) || pl > CLOUD_PASS_MAX) { setError(uc::errBAD_PARAM); return; }
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
+    // these credentials replace what the ini gave; both before core 0 sees
+    // the change (an unreadable stored password stops its join attempts)
+    wifi_secret::cancel_boot();
+    wifi_secret::set_unreadable(false);
     if (!cloud_wifi_change(ssid, pass)) { setError(uc::errBUSY); return; }
     char* q = static_cast<char*>(malloc(2 * CLOUD_PASS_MAX + 3));   // core-1 stack is ~2 KB
     if (!q) { ffDone(FR_NOT_ENOUGH_CORE); return; }
     ini_quote(q, ssid);
     FRESULT r = setConfigKey("cloud", "wifi_ssid", ssid, q);
-    if (r == FR_OK) { ini_quote(q, pass); r = setConfigKey("cloud", "wifi_password", pass, q); }
+    // the password goes in scrambled, a plain line goes away (unicard_wifi.cpp)
+    if (r == FR_OK) r = storeWifiPassword(pass);
     free(q);
     ffDone(r);
 #else
@@ -1196,6 +1221,8 @@ void UnicardDevice::cmdIni() {
                 const bool off = c0 == 'n' || c0 == 'N' || c0 == '0' || c0 == 'f' || c0 == 'F';
                 if (off) ini_rows_[sec_row].flags |= 4; else ini_rows_[sec_row].flags &= (uint8_t)~4;
             } else if (ini_mode_ == 3 && in_want) {
+                // the stored password stays on the card (every board)
+                if (wifi_secret::is_key(want.c_str(), a.c_str()) && !v.empty()) v = wifi_secret::MASK;
                 size_t i = 0;
                 for (; i < ini_rows_.size(); i++) if (lower(ini_rows_[i].a) == lower(a)) break;
                 if (i < ini_rows_.size()) ini_rows_[i].b = v;   // the last definition wins
@@ -1260,6 +1287,13 @@ void UnicardDevice::cmdForm() {
     form_i_ = 0;
     ff_res_ = FR_OK;
     if (op == form::OP_PAGES) {
+#ifdef MZPICO_WIFI_SECRET
+        // Settings starts with this, once: a plain WiFi password of the ini
+        // is scrambled now (unicard_wifi.cpp). Its outcome is not this
+        // command's: a failure leaves the plain line, which keeps working.
+        convertWifiPassword();
+        ff_res_ = FR_OK;
+#endif
         form_recs_.assign(16 * form::PAGE_SIZE, 0);
         form_recs_.resize(form::pages(form_recs_.data(), 16) * form::PAGE_SIZE);
         form_rec_size_ = form::PAGE_SIZE;

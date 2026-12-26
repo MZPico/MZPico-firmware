@@ -33,3 +33,13 @@ g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -I stubs_real -I stubs -I $R -I $R/mz_d
     $R/byte_source/cached_source.cpp $R/byte_source/file_source.cpp $R/byte_source/fdc_dir_source.cpp $R/byte_source/qd_dir_source.cpp $R/byte_source/sharpmz_ascii.c \
     $R/mz_devices/setup_drives_live.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $R/ini_catalog.cpp -o /tmp/drives_real
 /tmp/drives_real
+# The scrambled WiFi password (src/wifi_secret.cpp): the Pico W code paths of
+# unicard.cpp and the forms on the host (WIFI_SECRET_SIM), see wifi.cpp
+g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
+    wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_wifi_sim
+/tmp/unicard_wifi_sim
+# ... and the same file as a board without WiFi has it: the masking only
+g++ -std=c++17 -O1 -w -DUNICARD_HOST_SIM -I stubs -I $R -I $R/mz_devices -I $R/byte_source \
+    wifi.cpp stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/mz_devices/unicard_wifi.cpp $R/wifi_secret.cpp $R/net_relay.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp $R/ini_check.cpp $R/ini_check_run.cpp -o /tmp/unicard_wifi_sim_now
+/tmp/unicard_wifi_sim_now
+sh ../wifi_secret/run.sh

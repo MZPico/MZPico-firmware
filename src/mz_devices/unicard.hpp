@@ -144,6 +144,9 @@ private:
     // ini_move.hpp: op 1 swaps the lines of keys a and b of sec, op 2 renames a to b in place (val: a new value, or "")
     FRESULT moveConfig(const char* sec, uint8_t op, const char* a, const char* b, const char* val);
     bool formMove(const form::Plan& p);
+    // the scrambled WiFi password (unicard_wifi.cpp, wifi_secret.hpp)
+    FRESULT storeWifiPassword(const char* pass);
+    void convertWifiPassword();
     void cmdCopy();
     FRESULT writeBuffer(const char* path, const uint8_t* data, uint32_t len);
     void mountEmbedded(const std::string& path, bool& handled);

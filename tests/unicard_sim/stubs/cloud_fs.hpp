@@ -4,7 +4,13 @@ enum class CloudWifiState : uint8_t { INIT = 0, STARTING, CONNECTING, CONNECTED,
 inline CloudWifiState cloud_wifi_state(void) { return CloudWifiState::NOT_SUPPORTED; }
 inline void cloud_wifi_ip(uint8_t out[4]) { out[0] = out[1] = out[2] = out[3] = 0; }
 inline void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
+#ifdef WIFI_SECRET_SIM   // wifi.cpp: WIFISET goes through, the test sees what the card would join with
+#include <string>
+inline std::string g_sim_wifi_ssid, g_sim_wifi_pass;
+inline bool cloud_wifi_change(const char *s, const char *p) { g_sim_wifi_ssid = s; g_sim_wifi_pass = p; return true; }
+#else
 inline bool cloud_wifi_change(const char *, const char *) { return false; }
+#endif
 constexpr unsigned CLOUD_SSID_MAX = 32, CLOUD_PASS_MAX = 63;
 enum { CLOUD_ERR_NOT_CONNECTED = 1, CLOUD_ERR_TIMEOUT = 2, CLOUD_ERR_FAILED = 3, CLOUD_ERR_TOO_LARGE = 4, CLOUD_ERR_BUSY = 5, CLOUD_ERR_NO_MEMORY = 6, CLOUD_ERR_INVALID = 7 };
 #include <cstddef>

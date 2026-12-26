@@ -83,12 +83,23 @@ address and the REST API port.
    **Other network…** types the name of a hidden network.
 3. For a secured network, type its password.
 4. The card leaves its network and joins the new one at once — no restart —
-   and saves `wifi_ssid` / `wifi_password` into `[cloud]` of the
-   `mzpico.ini` it booted from. The page waits up to about a minute for the
+   and saves `wifi_ssid` and the password into `[cloud]` of the
+   `mzpico.ini` it booted from. The password is saved scrambled, as
+   `wifi_password_enc` (a plain `wifi_password` line is removed): see
+   [the password in mzpico.ini](cloud.md#the-password-in-mzpicoini). The page waits up to about a minute for the
    outcome: the IP address, `Failed` (wrong password or name), or
    `Still connecting`. If the network was joined but the file could not be
    written, the page adds "Not saved to mzpico.ini" (the card then forgets
    the network at its next restart).
+
+When the page says **State: password needed** and "Stored password
+unreadable", the `mzpico.ini` holds a password scrambled by another MZPico
+(the SD card or the file came from it). The card did not try to connect;
+press `CR`, pick the network and type the password once more.
+
+Opening Settings also tidies an ini edited on a PC: a plain `wifi_password`
+line is replaced by the scrambled one (nothing else in the file changes; a
+write-protected card simply keeps the plain line).
 
 `A` opens the **advanced** settings: the relay that
 [NET games](cloud.md) meet on — **Relay host** (`net_relay`, default
@@ -540,6 +551,14 @@ Every `mzpico.ini` setting, edited on the MZ-800.
   removed or switched off here.
 - Values that are too long for the editor are shown but not editable
   ("Too long: edit it on a PC").
+- *(Pico W)* `[cloud]` has one password row, `wifi_password`. A stored
+  password shows as `********` whichever way the file holds it; the stored
+  text is never sent to the MZ-800, so `CR` starts with an empty field. A
+  password typed there (8–63 characters) is saved scrambled, as
+  `wifi_password_enc`; `DEL` removes the stored password. It is used at the
+  next start — the WiFi page changes the network at once. On a board
+  without WiFi a password found in the ini is masked the same way; `DEL`
+  removes it, typing one is refused ("WiFi needs a Pico W").
 
 The key list with types, ranges and defaults comes from the firmware, so it
 always matches the firmware version — see [Configuration](configuration.md).
