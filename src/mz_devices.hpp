@@ -80,6 +80,8 @@ public:
     // core 1 outside the bus hot path; implementations store plain aligned
     // fields that the core-0 mixer reads (no locks in the audio path).
     virtual int setAudioLevel(uint8_t ctrl, uint8_t value) { (void)ctrl; (void)value; return -1; }
+    // ... and what it is now; -1 = no such control
+    virtual int audioLevel(uint8_t ctrl) const { (void)ctrl; return -1; }
 
     const ReadPortMapping* getReadMappings() const { return readMappings; }
     const WritePortMapping* getWriteMappings() const { return writeMappings; }

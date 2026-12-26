@@ -27,6 +27,14 @@ void cloud_wifi_ssid(char *out, unsigned n);
 // them (an empty password = open network). False while the previous change
 // is still being taken over by core 0, or without WiFi.
 bool cloud_wifi_change(const char *ssid, const char *pass);
+// The network to go back to when an unsaved change is dropped (Settings,
+// core 1): remembered before the first cloud_wifi_change ("" = none was
+// configured: the card then leaves the network and stays off). revert() never
+// waits and touches no storage - a Z80 reset calls it; core 0 does the work
+// after a change that is still on its way. Both cloud_wifi_change and
+// cloud_wifi_remember are refused (false) until core 0 has taken it over.
+bool cloud_wifi_remember(const char *ssid, const char *pass);
+void cloud_wifi_revert(void);
 constexpr unsigned CLOUD_SSID_MAX = 32, CLOUD_PASS_MAX = 63;   // 802.11 / WPA2 limits
 
 #include <cstddef>

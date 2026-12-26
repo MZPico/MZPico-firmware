@@ -29,6 +29,10 @@ static bool g_inited = false;                  // core 1: RTC started, zone pars
 static char g_boot_tz[64];                     // [clock] timezone from the boot ini
 static tz_rule g_rule;
 static bool g_tz_bad = false;                  // the configured zone was not understood
+static bool g_tried = false;                   // clock_try_tz: g_old_rule is the zone to go back to
+static tz_rule g_old_rule;
+static bool g_old_bad = false;
+static bool g_set_in_try = false;              // set by hand since the zone was tried
 static char g_ntp_server[64];
 static bool g_ntp_off = false;
 
@@ -61,6 +65,29 @@ void clock_ensure(void) {
 void clock_set_tz(const char* tz) {
     clock_ensure();
     parse_zone(tz);                                // the RTC keeps UTC: only the display moves
+}
+
+void clock_try_tz(const char* tz) {
+    clock_ensure();
+    if (!g_tried) {
+        g_tried = true;
+        g_old_rule = g_rule;
+        g_old_bad = g_tz_bad;
+        g_set_in_try = false;
+    }
+    parse_zone(tz);
+}
+
+void clock_keep_tz(void) { g_tried = false; }
+
+void clock_revert_tz(void) {
+    if (!g_tried) return;
+    g_tried = false;
+    tz_tm t;
+    const bool shown = g_set_in_try && g_source == CLOCK_MANUAL && clock_now_local(&t);
+    g_rule = g_old_rule;
+    g_tz_bad = g_old_bad;
+    if (shown) clock_set_local(&t);
 }
 
 bool clock_tz_bad(void) { return g_tz_bad; }
@@ -108,6 +135,7 @@ bool clock_set_local(const tz_tm* t) {
     clock_ensure();
     rtc_put_utc(tz_local_to_utc(&g_rule, tz_tm_to_secs(t)));
     g_source = CLOCK_MANUAL;
+    g_set_in_try = true;
     return true;
 }
 

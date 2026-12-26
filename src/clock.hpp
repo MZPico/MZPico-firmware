@@ -32,6 +32,15 @@ void clock_ensure(void);
 // Core 1: a new zone (POSIX TZ; empty = the default). The RTC keeps UTC,
 // so the shown time moves to the new zone at once.
 void clock_set_tz(const char* tz);
+// Core 1: a zone that may be taken back - an unsaved change of Settings.
+// The first try remembers the zone before it; keep() makes the current one
+// final, revert() returns to the remembered one (nothing to do without a
+// try; no allocation, no storage: a Z80 reset calls it). A date or time set
+// by hand meanwhile was given in the tried zone: revert() keeps what the
+// clock shows, else its UTC
+void clock_try_tz(const char* tz);
+void clock_keep_tz(void);
+void clock_revert_tz(void);
 // The configured zone was not understood (the default applies)
 bool clock_tz_bad(void);
 // Core 1: apply a pending NTP result (cheap when there is none)
