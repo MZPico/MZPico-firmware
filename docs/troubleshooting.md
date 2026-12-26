@@ -13,9 +13,9 @@
   line, a wrong port list) stops the card at boot, and it looks dead. Put the
   card on USB (MZ-800 off) or take out the SD card, and fix or remove
   `mzpico.ini` on a PC — without one on the SD card, the one on the internal
-  flash is used. A backup made by Setup is `mzpico.bak` next to it:
-  rename it to `mzpico.ini`. After an edit on a PC, **Setup → Config →
-  Check the config** finds such mistakes before the card restarts — as long
+  flash is used. `mzpico.bak` next to it holds the settings from before the
+  last save in Setup: rename it to `mzpico.ini`. After an edit on a PC, **Setup → Config →
+  Check for problems** finds such mistakes before the card restarts — as long
   as the card still runs with the old configuration.
 - **No `mzpico.ini` at all?** Without one on the SD card *and* on the
   internal flash, the card stops at boot. A blank flash is formatted (with
@@ -87,6 +87,27 @@ Delete or move something: RAM disk images (`pico_rd.img`, `ramdisk.img`) are
 usually the largest files on `flash:/`. The settings you had are not damaged,
 and the unsaved ones stay in memory as long as you do not leave Setup.
 Firmware up to v0.7.0 says "Disk error" instead.
+The backup `mzpico.bak` needs no room while saving (the old file only changes
+its name); an older `mzpico.bak` is given up first if that makes the save fit.
+You can also keep the settings on the other volume: Setup → Config →
+**Settings stored on**.
+
+## "sd:/ ini could not be moved"
+
+You moved the settings from `sd:/` to `flash:/`. They are written on
+`flash:/`, but `sd:/mzpico.ini` could not be renamed to `mzpico.bak`, and as
+long as it is there the card reads it first. Usually the SD card is
+write-protected: unlock it and save again.
+
+## Only `mzpico.bak` is left
+
+The power went off in the instant a save renamed the files. `mzpico.bak` is
+complete - the settings before that save - and `mzpico.ini.tmp` next to it,
+if it is there, holds the new ones. Rename one of them to `mzpico.ini` on a
+PC. The card does not read `mzpico.bak` by itself: with nothing else it stops
+at the start, with a `mzpico.ini` on the other volume it uses that one.
+(After the explorer's "add to boot menu" the complete file is called
+`mzpico.ini.old`.)
 
 ## Restarting the card from Setup freezes the screen
 

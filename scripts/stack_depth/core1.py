@@ -133,6 +133,7 @@ PATHS = [
     P('form: SET applied live, Drives (floppy or QD, old folder commits)', FM + '>drives::applied'),
     P('form: SET applied live, mount only', FM + '>drives::applied', ignore=[r'^FDCDirSource::commit\(']),
     P('form: SAVE (the draft into the file)', UW + '>UnicardDevice::cmdDraft>UnicardDevice::draftSave'),
+    P('form: Config, previous / default settings loaded', FM + '>UnicardDevice::draftConfig'),
     P('form: DISCARD (drives mounted again, old folder commits)', UW + '>UnicardDevice::cmdDraft>UnicardDevice::draftDrop'),
     P('uc: INI', UW + '>UnicardDevice::cmdIni'),
     P('uc: COPY', UW + '>UnicardDevice::cmdCopy'),

@@ -90,6 +90,7 @@ the changes, or RESET, takes them back:
 | WiFi | the card joins the network at once | stays | back to the saved network; with none saved, disconnected |
 | Clock: time zone | the time is shown in it at once | stays | the zone from before |
 | everything else | – | applies after **Restart the card** | nothing happened |
+| [Config](#config): loaded settings | nothing yet, whatever they contain | apply after **Restart the card** | nothing happened |
 
 Three things do not wait for a save: the date and time of the clock (they
 are not in `mzpico.ini`), the scrambling of a plain WiFi password when
@@ -98,10 +99,13 @@ Setup opens, and the explorer's "add to boot menu" (`SHIFT`+`F5`).
 If saving fails — `flash:/ is full`, a write-protected card — the page says
 "Not saved:" and why. The changes stay in memory, so you can try again, or drop them and
 [make room](troubleshooting.md#flash-is-full-when-settings-are-saved) first.
-The old file goes only after the new one is written completely. In the rare
-case that the very last step fails (the new file getting its name), only
-`mzpico.ini.tmp` is there: stay in Setup and save again. After a power-off at
-that moment, rename it to `mzpico.ini` on a PC.
+
+The file from before the save stays as `mzpico.bak`
+([previous settings](#config)). It costs no extra room while saving: the new
+file is written first, as `mzpico.ini.tmp`, then the names change. Whatever
+goes wrong, a complete file is there as `mzpico.ini` or as `mzpico.bak`. Only
+a power-off in the instant between the two renames leaves `mzpico.bak` alone:
+[rename it](troubleshooting.md#only-mzpicobak-is-left) on a PC.
 
 ## Card
 
@@ -380,37 +384,58 @@ does not fit ("Needs 24K of RAM, has 10K").
 
 ## Config
 
-Which configuration file is used, and what to do with it:
-
-- **In use**: `sd:/mzpico.ini`, `flash:/mzpico.ini`, or none (defaults).
-- Which `mzpico.ini` and `mzpico.bak` files exist on `sd:/` and `flash:/`.
-  At start the card reads `sd:/` first.
-
-Actions (only the ones possible right now are listed; each asks `Y`/`N`):
-
-| Action | What it does |
-|--------|--------------|
-| Copy it to sd:/ (or flash:/) | Copies the file in use to the other volume; a file already there is kept as `mzpico.bak` |
-| Restore the backup | Swaps `mzpico.ini` and `mzpico.bak` in the volume in use — doing it again undoes it |
-| Default settings | Writes the built-in default configuration; the current file is kept as `mzpico.bak` |
-| Check the config | Looks for mistakes in the `mzpico.ini` the card will load at its next start — with your unsaved changes — without changing anything: a list of problems, or "No problems found" |
+Where the settings are kept, and whole sets of settings to go back to. The
+page works like the others: what you do here is a change that waits for
+[Save](#saving), and *Discard changes* or RESET drops it.
 
 ```
-In use   sd:/mzpico.ini
-sd:/     mzpico.ini + .bak
-flash:/  mzpico.ini
-Read at start: sd:/ first
+Settings stored on      sd:/
+Load previous settings
+Load default settings
+Check for problems
 
-Copy it to flash:/
-Restore the backup
-Default settings
-Check the config
-
-Applied by a restart: Exit
+sd:/mzpico.ini
+CR: flash:/
 ```
 
-Copy, restore and defaults work on the files. With unsaved changes they
-answer "Save or discard first: Exit".
+| Row | What `CR` does |
+|-----|----------------|
+| **Settings stored on** | Switches between `sd:/` and `flash:/`: the next save writes `mzpico.ini` there. Until then the page shows the file still in use ("Until you save: sd:/") and `Config` has a star |
+| **Load previous settings** | Loads `mzpico.bak`, the settings from before the last save |
+| **Load default settings** | Loads the built-in [default file](configuration.md#the-default-file). Your WiFi network and its password are kept |
+| **Check for problems** | Looks for mistakes in the `mzpico.ini` the card will use at its next start - with your unsaved changes, and in the place they will be saved to - without changing anything: a list of problems, or "No problems found" |
+
+**Loading** replaces everything Setup shows; if you have unsaved changes it
+asks "Replace your changes? Y/N" first. The pages that differ from the saved
+settings get their star, so you can look at them, change more, save or
+discard. Loaded settings **do not act at once**, also not sound, drives, the
+time zone and WiFi: they are used after the next start of the card, so
+choose **Exit → Save and restart**. (What you change yourself afterwards acts at once as
+always.) If you only save, the Exit page reminds you - "The loaded settings
+are used after a restart" - and until then a RESET of the MZ-800 keeps the
+disks you had in the drives.
+
+**Previous settings.** Every save in Setup keeps the file from before as
+`mzpico.bak` next to `mzpico.ini`, one generation. Loading it and saving makes
+the settings you had until then the previous ones: doing it again goes back
+and forth. Without a `mzpico.bak` on the volume in use the row is dimmed
+("No mzpico.bak on sd:/"). The explorer's "add to boot menu" does not make a
+backup, so the last one from Setup stays.
+
+**The place.** The card reads `sd:/mzpico.ini` first when it starts, and
+`flash:/mzpico.ini` only without it. Therefore:
+
+- `sd:/` → `flash:/`: the save writes the file on `flash:/` and then renames
+  the one on the SD card to `mzpico.bak`. If that rename fails (a
+  write-protected card), the message is "sd:/ ini could not be moved": the
+  new file is on `flash:/`, but the card goes on using the one on `sd:/`.
+  Your changes are still in memory: unlock the card and save again, or
+  choose `sd:/` again.
+- `flash:/` → `sd:/`: the file on `flash:/` stays where it is, as a reserve
+  for a start without the SD card.
+- A `mzpico.ini` that is already in the new place becomes the `mzpico.bak`
+  there. "Previous settings" are always those of the volume in use.
+- Without an SD card, `sd:/` is not offered ("No SD card").
 
 ### Problems in the configuration
 
@@ -426,7 +451,7 @@ themselves when there is something to say:
 
 Each problem names the `[section]` and the key, and says in two lines what is
 wrong and what the card does about it. `Up`/`Down` scroll a longer list; at
-most 16 are listed, errors first. Under *Check the config* the same list has a
+most 16 are listed, errors first. Under *Check for problems* the same list has a
 cursor: `CR` opens that section's settings (as in
 [All settings](#all-settings)), and
 when you come back the check runs again.
@@ -671,11 +696,15 @@ change with a restart.
 | **Exit, do not save** | Drops the changes, goes to the boot menu |
 
 After *Save* and *Discard changes* the cursor is back in the page list, and
-the page says what was done; the same after a save that failed. A question
-answered with `N` stays on the page.
+the page says what was done; the same after a save that failed. `N` to
+"Discard changes?" or "Save and restart?" stays on the row; `N` to "Save
+anyway?" gives the save up and goes back to the page list, so that you can
+mend what the check found.
 
 Without unsaved changes there are two rows: **Exit to the boot menu** and
-**Restart the card** (which checks the configuration first).
+**Restart the card** (which checks the configuration first). After saving
+[loaded settings](#config) the page says "The loaded settings are used after
+a restart" and *Restart the card* comes first.
 
 If the screen freezes after a restart, press RESET: the card is up by then.
 

@@ -5,9 +5,13 @@ which images they use, the boot menu, WiFi and the clock.
 
 - **Where**: `sd:/mzpico.ini` first, then `flash:/mzpico.ini`. Keep a copy on
   the SD card — if the flash volume ever fails, the card still boots.
-- **Default**: formatting the flash, and Setup → Config → *Default
-  settings*, write a commented default file with every device section
-  present (see [the default file](#the-default-file)).
+- **Default**: formatting the flash writes a commented default file with
+  every device section present (see [the default file](#the-default-file));
+  Setup → Config → *Load default settings* goes back to it and keeps the WiFi
+  network.
+- **Backup**: saving in Setup keeps the file from before as `mzpico.bak`, and
+  Setup → [Config](settings.md#config) moves the file between `sd:/` and
+  `flash:/`.
 - **Editing**: on a PC (USB mode or an SD card reader), or on the MZ-800 with
   [Setup → Devices → All settings](settings.md#all-settings). Changes take effect at the next
   card start (power-up or Setup → Exit → *Save and restart*).
@@ -203,7 +207,7 @@ section list it is described as "Date and time".
 
 ## The default file
 
-Formatting the flash and *Default settings* write this file (comments
+Formatting the flash and *Load default settings* use this file (comments
 shortened here):
 
 ```ini

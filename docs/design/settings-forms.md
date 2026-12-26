@@ -20,7 +20,7 @@ keeps one generic renderer/editor.
 | compiled code | 32,467 B | 19,557 B |
 | constant data (texts) | 3,930 B | 2,958 B |
 | variables (BSS) | 8,113 B | 2,122 B |
-| end of the program (`__tail`) | 0xC650 | 0x7719 (0xA043 with every page of v0.8.0) |
+| end of the program (`__tail`) | 0xC650 | 0x7719 (0x9966 with every page of v0.8.0) |
 | free below the stack | 2,480 B | 22,759 B |
 
 (The Devices page and the WiFi page's advanced form, issue #31, added 202
@@ -97,7 +97,7 @@ a …". Row flags: 0x01 dim (a default, not in the file), 0x02 pan slider (on a 
 | `menu=<ini key>` | one entry: Key, Name, Starts, Move up, Move down | Menu → an entry |
 
 Hand-written on the Z80, on purpose: the WiFi scan and connect dialog, the
-Clock page and its dialogs, the actions of the Config and Exit pages, the
+Clock page and its dialogs, the check for problems and the Exit page, the
 section list of `ini` (`all_settings`: DEL removes a section; `form_open`
 hands it over, so a link row is enough to get there), and on the
 Sound page the slider drawing, the live preview (AUDIOSET), the test tone
@@ -283,7 +283,7 @@ their own, `src/setup_page_menu.{hpp,cpp}`, hooked into `form::build`,
 `INICHECK` 0xB3 (`src/ini_check.cpp`, records in [../unicard.md](../unicard.md#inicheck-0xb3))
 follows boot over the text of the ini the next start will load. On the Z80
 it is the Config page's: `ck_load` / `ck_show` in setup.c, the list before
-the restart and under "Check the config". It is not a form: the records are
+the restart and under "Check for problems". It is not a form: the records are
 the card's, the list with a yes/no below it is the program's.
 
 - **One port table, one rule** (`src/dev_ports.cpp`): boot
@@ -337,14 +337,13 @@ file is copied as it is - comments between entries do not move with them. A
 key written twice is treated as iniparser reads it and as `ini_edit::set`
 leaves it: the first line's place, the last line's text, the others go.
 Section headers and key lines are recognised by `ini_edit::set`'s rules. The
-file is written the same way too (the whole text to `mzpico.ini.tmp`, the
-old file removed, the new one renamed - the same short window between
-remove and rename), with heap buffers and the device's `fno_`; a file above
+file is written the same way too (`ini_edit::store`, see
+[Writing the file](#writing-the-file-issue-59)), with heap buffers and the device's `fno_`; a file above
 16 KB is refused; a text that would not change is not written.
 
 `UnicardDevice::moveConfig` calls it and then makes the same change in
 `picoConfig` - after the file, so a failed write leaves both as they were
-(`setConfigKey` changes the copy first). `Plan::move` (1 swap, 2 rename)
+(`setConfigKey` too). `Plan::move` (1 swap, 2 rename)
 asks for it instead of a write: `wsec` is the section and `wkey`/`wval`
 are the two keys (no new strings in `Plan`: `cmdForm` builds a `Plan`
 temporary on its frame, which lies under every form write).
@@ -500,8 +499,7 @@ nothing is different from before: the explorer's SETCONFIG writes the file.
   (`draft_` = nullptr otherwise). After each change `draftSettle()` asks
   `form::changed_pages()`; if it finds nothing, the text is freed. So "changed
   back" is not unsaved, the line the user wrote keeps its spacing and
-  comment, and a session that changes nothing costs no heap and follows
-  Config's copy/swap/defaults by itself.
+  comment, and a session that changes nothing costs no heap.
 - **A change is made as a whole or not at all**: `draftBegin()`, the keys,
   `draftEnd(result)`. A failed allocation puts the text from before back.
   Heap: the text (default ini 1.8 KB), during a change a second one, during
@@ -509,7 +507,7 @@ nothing is different from before: the explorer's SETCONFIG writes the file.
 - **RAM verdicts**: `rd_ram_free()` adds the length of the text a page is
   built from, INICHECK's `held` the draft as well: neither is there at the
   next boot.
-- **SAVE** is one `ini_edit::store` (temporary file, rename). On an error
+- **SAVE** is one `ini_edit::store`, to the draft's place. On an error
   file, draft and running card stay as they are. Then `picoConfig` is filled
   from the text (a draft never touches it, so GETCONFIG needs no undo), and
   the drives get the new configuration as what a reset reverts to - also for
@@ -558,14 +556,72 @@ once too often on the way out of a page does no harm. WIFISET with a draft
 cannot be "joined but not saved" any more: an error means nothing happened.
 
 Not covered: a reset while a drive's folder has to be mounted again takes as
-long as after an F3 mount. If the rename of a SAVE fails after the old file
-was removed, the file is missing until the next successful SAVE (as with
-every ini write before); the draft is still there for it.
+long as after an F3 mount. 
 
 Tests: `tests/unicard_sim/draft.cpp` (every allocation of a change fails
 once), `drives_real.cpp` (discard and reset with the real devices),
 `tests/flash_full` (a SAVE on a full `flash:/`, real FatFS),
 `tests/clock_tz/clock.cpp`.
+
+## The place, and loaded settings (issue #59)
+
+The Config page is a form (`src/setup_page_config.cpp`) whose rows change the
+draft; only *Check for problems* is the program's (`config_check()` in
+setup.c). `UnicardDevice` holds three more things beside the text:
+
+| | Meaning | Ends with |
+|---|---|---|
+| `place_` | the volume the next SAVE writes to, 0 = the one in use. `draftPages()` adds the Config page's bit for it; it needs no text, so a change of place alone costs no heap | SAVE, choosing the old place, DISCARD, reset |
+| `loaded_` | the text came from `mzpico.bak` or the default file | SAVE, DISCARD, reset, or when the text says the same as the file again |
+| `restart_due_` | loaded settings were saved, the card still runs with the ones before | the restart |
+
+- **Loading does nothing but replace the text** (`draftLoad`). The records of
+  what earlier changes did at once stay, so DISCARD still takes those back.
+  A later change of a slider or a drive acts at once and is recorded as ever.
+- **What a Z80 reset gives the drives.** SAVE normally hands the drives the
+  new configuration. While `loaded_` or `restart_due_` it does so only for
+  the drives changed on the Drives page (`drives::saved(text, true)`); the
+  others keep what they ran with until the card restarts. So before the
+  restart a reset never brings half of a loaded configuration. The Drives page says
+  "After a restart: x" for a drive that will change.
+- **Default settings** take `[cloud]` `wifi_ssid`, `wifi_password_enc` and
+  `wifi_password` over from the draft or the file, the scrambled value as it
+  is; a plain one is scrambled as when Setup opens. Also on boards without
+  WiFi: the SD card may go back to one that has it.
+- **`previous`** is the `mzpico.bak` of the volume in use, not of the place
+  chosen for the next save: it is what the current settings replaced.
+- INICHECK reads the draft and `draftPath()`, and is told which file will be
+  gone after the save (`gone`), so it judges what boot will find then.
+- The place is not offered when the other volume does not answer; a volume
+  that was not mounted at boot is not asked (the SD driver's timeout).
+
+### Writing the file (issue #59)
+
+FatFS cannot swap two files in one step. `ini_edit::store`:
+
+| Step | If it fails | Left on the volume |
+|---|---|---|
+| 1 write `mzpico.ini.tmp` | the `.tmp` is deleted | `.ini` and `.bak` as before |
+| 2 delete the old `mzpico.bak` | the `.tmp` is deleted | `.ini` as before, and the `.bak` that would not go |
+| 3 `.ini` -> `.bak` | the `.tmp` is deleted | `.ini` as before; the old `.bak` is gone |
+| 4 `.tmp` -> `.ini` | `.bak` goes back to `.ini`, the `.tmp` is deleted | `.ini` as before. If the way back fails too: `.bak` complete, and `.tmp` |
+| 5 (away from `sd:/`) `sd:/mzpico.ini` -> `sd:/mzpico.bak` | error 22 | `flash:/mzpico.ini` new, `sd:/mzpico.ini` as before and in use |
+
+In every case the draft is still there and SAVE can be sent again: with no
+`.ini` the retry leaves the `.bak` alone, and a new file that is already in
+its place is not written a second time (it would become its own backup).
+Power-off between 3 and 4 leaves only the `.bak`; boot does not look for it.
+
+A rename needs no room, so the `.bak` costs none while saving. When the
+`.tmp` does not fit, and would without the old `.bak`, that one is deleted
+first; if it does not fit even then nothing is touched. Writes of a single
+key (SETCONFIG without a draft: the explorer; the password; `ini_move`) use
+the same steps with `mzpico.ini.old`, deleted at the end: they do not push
+the previous settings out of `mzpico.bak`.
+
+Tests: `draft.cpp` lets every FatFS call of a save fail, once and from there
+on; `tests/flash_full` runs saves and moves on the real FatFS with 0-8 free
+clusters and cuts the power at every sector write.
 
 ## The file picker
 

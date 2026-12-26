@@ -4,6 +4,9 @@ The explorer browses the card's storage — `sd:/`, `flash:/` and, on a Pico W,
 `cloud:/` — and launches programs and disk images. Start it from the
 [boot menu](boot-menu.md) (`E` in the default configuration).
 
+The explorer does something with a file now; [Setup](settings.md) decides how
+the card is from now on.
+
 ![The MZPico file explorer](../resources/screenshots/explorer.png)
 
 ## Moving around
@@ -54,9 +57,9 @@ it to `Del Ren Mkd All Menu`.
 ### F1 — file information
 
 Name, type and size; for an MZF its Sharp name, attribute, load and execute
-addresses; for a DSK its tracks, sides and creator. At the bottom: the
-firmware version, and on a Pico W the card's IP address and `Cloud max`
-(the largest cloud program that fits right now). On a `cloud:/` file, `S`
+addresses; for a DSK its tracks, sides and creator. On a Pico W also
+`Cloud max`, the largest cloud program that fits right now. (The firmware
+version is on Setup's Card page, the IP address on its WiFi page.) On a `cloud:/` file, `S`
 saves it onto the card, into the root of `sd:/` (or of `flash:/` without an
 SD card).
 
@@ -72,8 +75,9 @@ Shows what is in floppy drives 1–4 and in the Quick Disk. With a `.DSK`, a
 - `Q` mounts an `.MZQ` into the Quick Disk;
 - `B` boots it (DSK / MZQ).
 
-Mounts made here last until the next MZ-800 reset; then the drives return to
-what `mzpico.ini` configures.
+Mounts made here last until the next MZ-800 reset ("Mounted here: until
+RESET"); then the drives return to what `mzpico.ini` configures. To keep a
+disk in a drive, choose it in [Setup → Drives](settings.md#drives).
 
 ![The F3 mount manager](../resources/screenshots/explorer-mounts.png)
 
@@ -90,7 +94,8 @@ starts one again.
 asks for a key (`A`–`Z`, `0`–`9`; not the built-in `F`, `Q`, `C`, `M`, `S`) and a description,
 then writes `key_<x>=<description>|<path>` into `[menu]` of the
 `mzpico.ini` the card booted from. The path may be at most 40 characters.
-The menu shows the entry at its next start. To change or remove entries:
+The menu shows the entry at its next start, and the explorer says where it is
+edited: "Added as K. Edit it in Setup". To change or remove entries:
 [Setup → Menu](settings.md#menu).
 
 ## Text entry
