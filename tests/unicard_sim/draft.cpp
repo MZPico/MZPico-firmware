@@ -360,7 +360,7 @@ int main() {
     writefile(fl + "/mzpico.ini", BASE); picoConfigPath = "flash:/mzpico.ini";   // the card runs from flash, an sd ini wins at the next boot
     set("=fdc", form::ACT_SET, "fdc", "read_ports", "0xD8");
     writefile(INI, "[menu]\r\n");
-    CHECK(!inicheck().empty() && str(inicheck()[0], 18) != "read_ports", "another file is the next boot's: that one is checked");
+    { const auto r = inicheck(); CHECK(r.size() == 2 && str(r[0], 2) == "pico_mgr" && str(r[1], 2) == "sramdisk", "another file is the next boot's: that one is checked (%zu '%s' '%s')", r.size(), r.empty() ? "" : str(r[0], 2).c_str(), r.empty() ? "" : str(r[0], 18).c_str()); }
     picoConfigPath = "sd:/mzpico.ini";
 
     // --- 12. a save that fails, then works
@@ -526,7 +526,7 @@ int main() {
         for (int dead = 0; dead < 2; dead++) for (int n = 1; n < 30; n++) {
             with(true, A, B, N, N); discard(true);
             ffstub_dead = dead; ffstub_step = 0; ffstub_fail_at = n; const St s = setconfig("menu", "key_n", "New|@basic"); const bool hit = ffstub_step >= n; ffstub_fail_at = 0;
-            CHECK(rdf(SDB) == B && (s.ok() ? rdf(SDI) != A : rdf(SDI) == A || (dead && rdf(SDI + ".old") == A)), "SETCONFIG, step %d fails: ok %d, .bak '%.20s', ini '%.40s'", n, s.ok(), rdf(SDB).c_str(), rdf(SDI).c_str());
+            CHECK(rdf(SDB) == B && (s.ok() ? rdf(SDI).find("key_n") != std::string::npos : rdf(SDI) == A || (dead && rdf(SDI + ".old") == A)), "SETCONFIG, step %d fails: ok %d, .bak '%.20s', ini '%.40s'", n, s.ok(), rdf(SDB).c_str(), rdf(SDI).c_str());
             if (!hit) break;
         }
         ffstub_dead = false;

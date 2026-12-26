@@ -359,7 +359,7 @@ int main(int argc, char** argv) {
         CHECK(stars("[cloud]\r\nnet_relay=\r\n", "[cloud]\r\n") == "" && stars("[fdc]\r\nbase_port=\r\nenabled=\r\nfs_disk1=\r\n[sramdisk]\r\nimage=\r\n[clock]\r\ntimezone=\r\n", "[fdc]\r\n[sramdisk]\r\n[clock]\r\n") == "", "other empty values");
         // a key that is there twice: the last value, as iniparser reads it
         CHECK(stars("[psg]\r\nvolume=35\r\n", "[psg]\r\nvolume=35\r\nvolume=20\r\n") == SOUND, "35 is not 35 then 20");
-        CHECK(stars("[psg]\r\nvolume=20\r\n", "[psg]\r\nvolume=35\r\nVOLUME=20\r\n") == "" && stars("[qd]\r\nimage=b\r\n", "[qd]\r\nimage=a\r\n[psg]\r\n[qd]\r\nimage=b\r\n") != "Drives", "the last value alone is the same");
+        CHECK(stars("[psg]\r\nvolume=20\r\n", "[psg]\r\nvolume=35\r\nVOLUME=20\r\n") == "" && stars("[qd]\r\nimage=b\r\n", "[qd]\r\nimage=a\r\n[psg]\r\n[qd]\r\nimage=b\r\n") == "Devices", "the last value alone is the same");
         CHECK(stars("[menu]\r\nkey_a=2\r\nkey_b=1\r\n", "[menu]\r\nkey_a=1\r\nkey_b=1\r\nkey_a=2\r\n") == "" && stars("[menu]\r\nkey_b=1\r\nkey_a=2\r\n", "[menu]\r\nkey_a=1\r\nkey_b=1\r\nkey_a=2\r\n") == "Menu", "in [menu] in the first one's place");
         CHECK(form::changed_pages("", nullptr) != 0, "a file that cannot be read: unsaved");
     }
