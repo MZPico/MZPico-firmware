@@ -28,18 +28,13 @@ FRESULT UnicardDevice::storeWifiPassword(const char* pass) {
 }
 
 // Settings was opened (FORM PAGES): a plain password in the loaded ini is
-// replaced by the scrambled one. Nothing to do costs a look at the config
-// in memory; else the file decides (the Config page may have replaced it
-// since boot) and is rewritten. A failure (write-protected card...) is
-// silent: the plain line stays and works, the next opening tries again.
+// replaced by the scrambled one. The file decides: boot keeps only [menu]
+// and [explorer] in memory (device.cpp), and the Config page may have
+// replaced the file since. That is one read of the ini, as every page of
+// Settings makes; without a plain password nothing is written. A failure
+// (write-protected card...) is silent: the plain line stays and works, the
+// next opening tries again.
 void UnicardDevice::convertWifiPassword() {
-    bool plain = false;
-    for (const auto& s : picoConfig) {
-        if (strcasecmp(s.first.c_str(), "cloud")) continue;
-        for (const auto& kv : s.second)
-            if (!strcasecmp(kv.first.c_str(), wifi_secret::KEY_PLAIN) && !kv.second.empty()) plain = true;
-    }
-    if (!plain) return;
     char* in = iniText();
     if (!in) return;
     std::string a, v, pass;

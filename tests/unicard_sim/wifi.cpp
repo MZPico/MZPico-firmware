@@ -44,12 +44,15 @@ static std::string slurp() { std::ifstream f(INI, std::ios::binary); return std:
 static std::string seen;
 static uint8_t rdl() { const uint8_t v = rd(); seen += (char)v; return v; }
 
-// The ini as the card has it after a boot: the file, and the [cloud] keys in
-// memory (device.cpp fills picoConfig from iniparser: last definition wins)
-static void boot_ini(const std::string& text) {
+// The ini as the card has it after a boot. device.cpp keeps only [menu] and
+// [explorer] in memory (picoConfig); [cloud] gets there when one of its keys
+// is written (setConfigKey) - in_memory: as if that had happened before
+static SectionConfig g_cloud;            // [cloud] as boot reads it: the last definition wins
+static void boot_ini(const std::string& text, bool in_memory = false) {
     writefile(INI, text);
     picoConfig.clear();
-    SectionConfig cloud;
+    SectionConfig& cloud = g_cloud;
+    cloud.clear();
     std::string a, v;
     bool in_cloud = false, any = false;
     for (const char* p = text.c_str(); *p; ) {
@@ -65,7 +68,15 @@ static void boot_ini(const std::string& text) {
         if (!nl) break;
         p = nl + 1;
     }
-    if (any) picoConfig.emplace_back("cloud", cloud);
+    if (any && in_memory) picoConfig.emplace_back("cloud", cloud);
+}
+// The next boot: [cloud] of the file as it is now
+static std::string at_boot(const char* key) {
+    const auto mem = picoConfig;
+    boot_ini(slurp());
+    picoConfig = mem;
+    for (auto& kv : g_cloud) if (kv.first == key) return kv.second;
+    return "";
 }
 static std::string cfg(const char* key) {
     for (auto& s : picoConfig) if (s.first == "cloud") for (auto& kv : s.second) if (kv.first == key) return kv.second;
@@ -87,7 +98,7 @@ struct Join { std::string pass; bool unreadable; };
 static Join boot_join() {
     char pass[64];
     wifi_secret::set_unreadable(false);
-    const std::string plain = cfg("wifi_password"), enc = cfg("wifi_password_enc");
+    const std::string plain = at_boot("wifi_password"), enc = at_boot("wifi_password_enc");
     wifi_secret::boot(plain.c_str(), enc.c_str());
     snprintf(pass, sizeof(pass), "%s", plain.c_str());
     wifi_secret::boot_resolve(pass, sizeof(pass));
@@ -182,7 +193,7 @@ int main() {
         const std::string enc_only = "[cloud]\r\nwifi_ssid=Home\r\nwifi_password_enc=" + ENC + "\r\nnet_port=81\r\n";
         const std::string* inis[3] = { &both, &plain_only, &enc_only };
         for (int pass = 0; pass < 3; pass++) {
-            boot_ini(*inis[pass]);
+            boot_ini(*inis[pass], true);
             seen.clear();
             settings_open();
             CHECK(slurp() == *inis[pass], "no WiFi: opening Settings converts nothing");
@@ -317,7 +328,7 @@ int main() {
     settings_open();
     CHECK(slurp() == "[menu]\r\nkey_b=Basic|@basic\r\n", "no [cloud]: left alone");
     // the file was replaced since boot (Config page: defaults / restore): the file decides
-    boot_ini("[cloud]\r\nwifi_ssid=Home\r\nwifi_password=frombootmemory\r\n");
+    boot_ini("[cloud]\r\nwifi_ssid=Home\r\nwifi_password=frombootmemory\r\n", true);
     writefile(INI, "[menu]\r\nkey_b=Basic|@basic\r\n");
     settings_open();
     CHECK(slurp() == "[menu]\r\nkey_b=Basic|@basic\r\n", "a replaced file gets no password from memory: '%s'", slurp().c_str());
@@ -370,7 +381,7 @@ int main() {
         const std::string both = std::string("[cloud]\r\nwifi_ssid=Home\r\nwifi_password=PlainSecretPass\r\nwifi_password_enc=") + enc + "\r\nnet_port=81\r\n";
         const std::string enc_only = std::string("[cloud]\r\nwifi_ssid=Home\r\nwifi_password_enc=") + enc + "\r\nnet_port=81\r\n";
         for (int pass = 0; pass < 2; pass++) {
-            boot_ini(pass ? enc_only : both);
+            boot_ini(pass ? enc_only : both, true);
             seen.clear();
             // Options: every row of [cloud] and every FIELD record
             fcmd(form::OP_ROWS, 0, "=cloud");
