@@ -408,9 +408,10 @@ struct Touched {
 };
 static std::vector<Touched> g_touched;
 
-// now: the drive before its first change
+// now: the drive before its first change. The settings loaded over the ini may
+// spell the section in another case: still the same drive
 static Touched& touch(const char* page, const State& now) {
-    for (Touched& t : g_touched) if (t.page == page) return t;
+    for (Touched& t : g_touched) if (!strcasecmp(t.page.c_str(), page)) return t;
     g_touched.emplace_back();
     Touched& t = g_touched.back();
     t.page = page;
@@ -483,6 +484,11 @@ void applied(const Ctx& c, const char* page, Plan& p, bool draft, bool waits) {
         if (!waits || what == CH_WP) t.wp = d.wp;
         w.fs_cfg = t.fs;
         w.wp = t.wp;
+    } else if (waits) {                       // straight into the file: a reset keeps the rest as it is, too
+        live->state(s->name.c_str(), s->qd, unit, now);
+        if (what != CH_IMAGE) w.image = now.config.c_str();
+        if (what != CH_FS) w.fs_cfg = now.config_fs;
+        if (what != CH_WP) w.wp = now.config_wp;
     }
     const int r = live->apply(s->name.c_str(), s->qd, unit, w);
     live->state(s->name.c_str(), s->qd, unit, now);

@@ -441,8 +441,9 @@ backup, so the last one from Setup stays.
 - `flash:/` → `sd:/`: the file on `flash:/` stays where it is, as a reserve
   for a start without the SD card.
 - A `mzpico.ini` that is already in the new place becomes the `mzpico.bak`
-  there, even if it is older than your settings. With none there, the new
-  place has no `mzpico.bak` until the next save.
+  there, even if it is older than your settings. With none there, the
+  save makes no new backup; a `mzpico.bak` that is there already stays, and
+  is what *Load previous settings* reads.
 - **Right after a move, "Load previous settings" goes further back than you
   may expect.** It always reads the `mzpico.bak` of the volume in use, and
   that is an older one: after `sd:/` → `flash:/` → `sd:/` it holds the settings

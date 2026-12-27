@@ -14,7 +14,8 @@ which images they use, the boot menu, WiFi and the clock.
 - **Moving it**: Setup → [Config](settings.md#config) switches between `sd:/`
   and `flash:/`. A file that is in the new place already becomes the
   `mzpico.bak` there, even if it is older than your settings; with none
-  there, there is no backup in the new place yet. The file you leave stays on
+  there, the move makes no new backup, and a `mzpico.bak` already there
+  stays. The file you leave stays on
   `flash:/` as it is, or becomes `sd:/mzpico.bak`.
 - **Editing**: on a PC (USB mode or an SD card reader), or on the MZ-800 with
   [Setup → Devices → All settings](settings.md#all-settings). Changes take effect at the next

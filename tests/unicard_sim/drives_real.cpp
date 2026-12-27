@@ -35,8 +35,9 @@ static void check(bool ok, int line, const char* fmt, ...) {
 
 // the ini: the keys of [fdc] and [qd]
 static std::map<std::string, std::string> keys[2];
+static const char* fdc_sec = "[fdc]\r\n";   // as the file spells it
 static std::string ini() {
-    std::string o = "[fdc]\r\n";
+    std::string o = fdc_sec;
     for (auto& k : keys[0]) o += k.first + "=" + k.second + "\r\n";
     o += "[qd]\r\n";
     for (auto& k : keys[1]) o += k.first + "=" + k.second + "\r\n";
@@ -204,6 +205,32 @@ int main() {
             CHECK(f.driveStatus(1).fs == 2 && f.currentImage(1) == "sd:/bas" && f.driveStatus(1).protect, "%s: the format alone (%d)", how, f.driveStatus(1).fs);
             CHECK(q.currentImage() == "sd:/q.mzq" && !q.isWriteProtected(), "%s: a device the loaded settings leave out runs on with what was picked ('%s')", how, q.currentImage().c_str());
             g_waits = false;
+        }
+        // the loaded settings spell the section [FDC]: still the same drive
+        {
+            f.setDriveConfig(0, "sd:/a.dsk", 0, false); f.softReset(); saved_keys();
+            set("drv=1fdc", form::ACT_NEXT, "write_protected1");
+            fdc_sec = "[FDC]\r\n"; saved_keys(); g_waits = true;
+            set("drv=1FDC", form::ACT_SET, "image_disk1", "sd:/b.dsk");
+            CHECK(f.currentImage(0) == "sd:/b.dsk" && f.driveStatus(0).protect, "[FDC]: a disk picked, the protection set before stays");
+            drives::saved(ini().c_str(), true); f.softReset();
+            CHECK(f.currentImage(0) == "sd:/b.dsk" && f.driveStatus(0).protect, "[FDC], reset: the same");
+            fdc_sec = "[fdc]\r\n"; g_waits = false;
+        }
+        // a FORM SET without a draft while saved settings wait for the restart
+        {
+            g_draft = false; g_waits = true;
+            f.setDriveConfig(0, "sd:/a.dsk", 0, false); f.setDriveConfig(1, "sd:/bas", 0, false); q.setConfig("sd:/q.mzq", false); f.softReset(); q.softReset();
+            keys[0] = {{"image_disk1", "sd:/none.dsk"}, {"image_disk2", "sd:/none.dsk"}, {"fs_disk2", "cpm"}, {"write_protected2", "true"}}; keys[1] = {{"image", "sd:/none.mzq"}, {"write_protected", "true"}};
+            set("drv=1fdc", form::ACT_NEXT, "write_protected1"); set("drv=2fdc", form::ACT_SET, "image_disk2", "sd:/bas"); set("drv=0qd", form::ACT_SET, "image", "sd:/qdir");
+            for (int i = 0; i < 2; i++) {
+                CHECK(f.currentImage(0) == "sd:/a.dsk" && f.driveStatus(0).protect, "no draft: protected, the waiting disk is not in it ('%s')", f.currentImage(0).c_str());
+                CHECK(f.driveStatus(1).dir && f.driveStatus(1).fs == 1 && !f.driveStatus(1).protect && q.isDirMount() && !q.isWriteProtected(), "no draft: a disk picked, not with the waiting format and protection");
+                f.softReset(); q.softReset();
+            }
+            set("drv=0qd", form::ACT_NEXT, "write_protected"); set("drv=0qd", form::ACT_NEXT, "write_protected"); q.softReset();
+            CHECK(q.currentImage() == "sd:/qdir" && q.isWriteProtected(), "no draft: the Quick Disk's protection alone ('%s')", q.currentImage().c_str());
+            g_draft = true; g_waits = false;
         }
         for (int d = 0; d < 4; d++) { f.setDriveConfig(d, "", 0, false); f.setDriveLive(d, 0, false); f.ejectDrive(d); }
         q.setConfig("", false); q.revert(true);
