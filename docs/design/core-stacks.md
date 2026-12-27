@@ -105,9 +105,9 @@ The SD driver's error report is included (`error_message_printf` +
 | unicard SETCONFIG / WIFISET (ini rewrite) | 2672 | 2112 / 2128 |
 | unicard INI / COPY / OPEN / READDIR | 2568 / 2360 / 2264 / 2096 | 1984 / 1752 / 1656 / 1488 |
 | unicard INICHECK (the check before a restart) | - | 1928 |
-| Settings, FORM: **a Drives change made at once, the old folder commits first** | - | **2600** |
-| Settings, FORM: a Drives change made at once, mount only | - | 2416 |
-| Settings, FORM: SAVE / DISCARD (disks mounted again, the old folder commits) | - | 2128 / 2488 |
+| Settings, FORM: **a Drives change made at once, the old folder commits first** | - | **2568** |
+| Settings, FORM: a Drives change made at once, mount only | - | 2384 |
+| Settings, FORM: SAVE / DISCARD (disks mounted again, the old folder commits) | - | 2128 / 2496 |
 | Settings, FORM: Config, previous or default settings loaded | - | 2376 |
 | Settings, FORM: page list, first opening (password scrambled, two ini rewrites; W) | - | 2184 |
 | Settings, FORM: a change written (ini rewrite) / a line moved | - | 2184 / 2168 |
@@ -118,9 +118,9 @@ The SD driver's error report is included (`error_message_printf` +
 | FDC write port (flush, a folder's commit) | 3696 | 2240 |
 | Quick Disk read / write (rescan, save engine) | 3352 / 3328 | 2224 / 2200 |
 | RAM disk / pico_rd / SRAM disk handlers | 1896 | 1288 |
-| Z80 reset: `flushAll` / `softResetAll` / of it Settings' unsaved changes | 3544 / 4064 / - | 2088 / 2456 / 496 |
+| Z80 reset: `flushAll` / `softResetAll` / of it Settings' unsaved changes | 3544 / 4064 / - | 2088 / 2464 / 496 |
 | Settings restart (`card_restart_now`) | 3552 | 2096 |
-| **deepest after boot** | **4272** | **2660** |
+| **deepest after boot** | **4272** | **2628** |
 
 So v0.7.0 was at or just over the 4 KB on the commit paths (and 4.7 KB over - 5.4 KB
 when it reported a syntax error - during every boot's ini parse, into heap that is free at that moment);

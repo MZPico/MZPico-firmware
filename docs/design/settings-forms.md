@@ -700,7 +700,7 @@ The FORM handler and everything it calls run on core 1 inside the unicard
 data-port handler: 4 KB for all of it. The layout, the budget, the depth of
 every Settings path and the tool are in [core-stacks.md](core-stacks.md);
 the deepest is a Drives change made at once while the folder that was in the
-drive still has files to write: 2600 bytes. What keeps it there:
+drive still has files to write: 2568 bytes. What keeps it there:
 
 - A page in a file of its own is called from the dispatchers
   `form::build()` / `form::plan()`, not from under `build_here()` /
