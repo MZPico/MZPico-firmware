@@ -201,6 +201,8 @@ at once**: the disk is in the drive when the message appears. Once
 restart of the card; unsaved, a reset brings the saved disk back. (The explorer's [`F3`](explorer.md#f3--mount-manager)
 mounts a disk only until the next reset.)
 
+![Setup: the Drives page](../resources/screenshots/settings-drives.png)
+
 ```
 Drive      Disk or folder
 Floppy 1   cpm.dsk
@@ -211,7 +213,7 @@ Quick Disk demo.mzq
 ```
 
 One row per drive: the name of the image, a folder with a `/`, `prot` when
-it is write-protected, `empty` (dimmed). Below the list: the whole path.
+it is write-protected, `empty` (yellow). Below the list: the whole path.
 `CR` opens the drive:
 
 ```
@@ -290,6 +292,8 @@ The settings are stored in `[clock]`, see [Configuration](configuration.md#clock
 Your own entries of the [boot menu](boot-menu.md) — the `[menu]` section of
 `mzpico.ini` — and what the card starts at power-on.
 
+![Setup: the Menu page](../resources/screenshots/settings-menu.png)
+
 ```
 Key and name          Starts
 B Basic               @basic
@@ -332,7 +336,7 @@ Move down
 | **Key** | Type the key: one letter or digit. `F`, `Q`, `C`, `M` and `S` belong to the built-in entries and a key used by another entry is refused ("B is taken: Basic"). The entry keeps its place in the menu |
 | **Name** | Type the text the menu shows: up to 24 characters, no `\|` |
 | **Starts** | Pick another program or disk image |
-| **Move up** | The entry goes one place up in the menu: it trades places with the entry above, which the line under the list names ("Goes above: Explorer"). The page answers "Now 2nd of 5" and the cursor stays on the row, so `CR` again moves it further. On the first entry the row is dimmed: "It is the first already" |
+| **Move up** | The entry goes one place up in the menu: it trades places with the entry above, which the line under the list names ("Goes above: Explorer"). The page answers "Now 2nd of 5" and the cursor stays on the row, so `CR` again moves it further. On the first entry the row is yellow: "It is the first already" |
 | **Move down** | The same, one place down |
 
 Moving changes the order of the `key_` lines in `mzpico.ini` and nothing
@@ -354,7 +358,7 @@ The boot menu shows the changes as soon as they are [saved](#saving): Exit →
 *Save and exit*, and look. No restart is needed.
 
 Entries written by hand that the menu cannot use are shown with the reason
-under the list: more than 13 ("Not shown: the menu holds 13", dimmed), a
+under the list: more than 13 ("Not shown: the menu holds 13", yellow), a
 built-in key ("Q is built in: use another"), a key another entry has, no
 target, a name of more than 24 characters ("Name over 24: it is cut"), or a
 line too long to edit here. An entry `key_s` takes the `S`
@@ -421,7 +425,7 @@ or those you chose yourself on the Drives page. WiFi stays on its network too.
 **Previous settings.** Every save in Setup keeps the file it replaces as
 `mzpico.bak` next to `mzpico.ini`, one generation. Loading it and saving makes
 the settings you had until then the previous ones: doing it again goes back
-and forth. Without a `mzpico.bak` on the volume in use the row is dimmed
+and forth. Without a `mzpico.bak` on the volume in use the row is yellow
 ("No mzpico.bak on sd:/"). The explorer's "add to boot menu" does not make a
 backup, so the last one from Setup stays.
 
@@ -483,6 +487,8 @@ every board; BASIC and the PicoRD builds of programs use it) and the **paged
 RAM disk** (`ramdisk`, MZ-1R18 style, Deluxe boards). In the page list it is
 `RAMdisk`.
 
+![Setup: the RAM disks page](../resources/screenshots/settings-ramdisks.png)
+
 ```
 RAM disks (after a restart)
 MZPico RAM disk    on
@@ -499,7 +505,7 @@ default. Everything here applies after **Exit → Save and restart**.
 
 | Row | What it does |
 |-----|--------------|
-| **MZPico RAM disk** / **Paged RAM disk** | Switches the disk on or off. A disk that is not in `mzpico.ini` yet is added: the MZPico RAM disk as a 64K file on `flash:/` (as the default configuration has it), the paged disk as 64K in RAM — or in a file when RAM is short. A disk that is off keeps its rows (dimmed), so you can set it up before switching it on |
+| **MZPico RAM disk** / **Paged RAM disk** | Switches the disk on or off. A disk that is not in `mzpico.ini` yet is added: the MZPico RAM disk as a 64K file on `flash:/` (as the default configuration has it), the paged disk as 64K in RAM — or in a file when RAM is short. A disk that is off keeps its rows (yellow), so you can set it up before switching it on |
 | **Size** | `CR` steps through 64K, 128K, 256K, 512K, 1M — a disk in RAM has 64K and 128K only, and sizes that cannot fit are skipped. The paged disk works in 64K pages: 64K is the classic MZ-1R18, software that switches pages needs 128K or more |
 | **Storage** | Where the content lives: **RAM** (fast, empty after power-off), **a file** (kept; slower), or **image+RAM (cow)** — an image in the internal flash read at full speed, with the changes kept in RAM: the way to a large, fast disk ([COW RAM disk](ramdisk-cow.md)). `CR` takes the next one and fills in what it needs (the image `flash:/pico_rd.img` or `flash:/ramdisk.img`, a size), so nothing has to be typed |
 | **Image** | The file behind the disk: `CR` opens the [file picker](#the-file-picker) (`F2` types the name of a file that does not exist yet; the card creates it). Picking an image that exists sets the size to the image's. `DEL` = no image: the disk goes back to RAM. For image+RAM the file must be on `flash:/` |
@@ -539,6 +545,8 @@ per-device pages and [All settings](#all-settings). Those do not check the fit.
 Which devices the card emulates and on which I/O ports — an advanced page:
 the defaults are what MZ-800 software expects.
 
+![Setup: the Devices page](../resources/screenshots/settings-devices.png)
+
 ```
 Device             On  Port
 SRAM card (boot)   on  0xF8
@@ -554,7 +562,7 @@ Paged RAM disk     off 0xE9
 One row per device section of `mzpico.ini`, in the file's order (a second
 device of a type shows as "Floppy drives 2" for `[fdc2]`), then the device
 types the file does not have: those are simply **off**, and switching one on
-adds its section. Devices that are off are dimmed. A device this board
+adds its section. Devices that are off are shown in yellow. A device this board
 cannot run shows `(Deluxe)` and cannot be changed. Below the list: the
 section name and all the ports of the selected device.
 
@@ -638,7 +646,7 @@ Every `mzpico.ini` setting, edited on the MZ-800: the last row of Devices.
    ![Setup: the section list](../resources/screenshots/settings-options-sections.png)
 
 2. `CR` opens a section: the keys its device knows, each with its value or
-   (dimmed) its default; below the list the full value and a one-line
+   (yellow) its default; below the list the full value and a one-line
    description of the selected key. Keys the card does not know follow as
    plain text, then **Add a key…**.
 3. `CR` edits the selected key:
@@ -685,6 +693,8 @@ The last page, and the only way out of Setup. `ESC` in the page list leads
 here; nothing happens until you press `CR` and pick a row. With unsaved
 changes:
 
+![Setup: the Exit page with unsaved changes](../resources/screenshots/settings-exit.png)
+
 ```
 Unsaved changes on the pages
 marked with * in the list.
@@ -728,8 +738,10 @@ current value with the cursor on it; a key without a value starts where you
 picked last. Only what the key can use is listed: DSK images for a floppy
 drive, MZQ for the Quick Disk, MZF programs (and `@menu`, `@explorer`) for
 the SRAM card, any file for a RAM disk image. Folders are always listed, in
-cyan, with a `/`; the first line says what can be picked, the second where
+yellow, with a `/`; the first line says what can be picked, the second where
 you are.
+
+![Setup: picking a disk image](../resources/screenshots/settings-picker.png)
 
 | Key | Action |
 |-----|--------|
