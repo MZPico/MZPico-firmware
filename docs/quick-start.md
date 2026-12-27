@@ -43,7 +43,8 @@ Only the steps you really need. Details are linked at the end.
 
 6. **Pico W only: connect to WiFi.** Press `S`, go down to **WiFi**, press
    `CR`, pick your network from the list, type its password (`SHIFT` for
-   uppercase), `CR`. From now on the card connects by itself: the explorer
+   uppercase), `CR`. Then **save**: `ESC` twice (to the **Exit** page), `CR`
+   on **Save and exit**. From now on the card connects by itself: the explorer
    shows the `cloud` device with downloadable software, and the clock is set
    automatically (Setup → Clock).
 

@@ -7,6 +7,7 @@
 //   draft_open_  Settings runs
 //   draft_       the edited text, kept only while it says something else than
 //                the file (nullptr: read the file, nothing is unsaved)
+//   place_       the volume the next Save writes to, if not the one in use
 //
 // What a change does to the running card at once is taken back when the
 // draft is dropped, each part from a record in RAM - a Z80 reset drops it in
@@ -19,10 +20,15 @@
 //   WiFi           cloud_wifi_remember / cloud_wifi_revert: core 0 reconnects
 #include "unicard.hpp"
 #include "clock.hpp"
+#include "wifi_secret.hpp"
 #include "config.hpp"
 #include "ini_edit.hpp"
 #include "ini_move.hpp"
 #include "setup_page_drives.hpp"
+#include "setup_page_config.hpp"
+#include "default_ini.h"
+#include "file.hpp"
+#include "ff_full.hpp"
 #include <cstring>
 #include <strings.h>
 
@@ -93,7 +99,7 @@ void UnicardDevice::draftSettle() {
     const bool read = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &f, nullptr) == FR_OK;
     if (read || !draft_pages_) draft_pages_ = form::changed_pages(draft_, f);
     free(f);
-    if (!draft_pages_) { free(draft_); draft_ = nullptr; }
+    if (!draft_pages_) { free(draft_); draft_ = nullptr; loaded_ = false; }
 }
 
 // The level of a sound device before Settings changes it; false: no room
@@ -132,22 +138,143 @@ static void menus_from(const char* ini) {
     }
 }
 
-// The whole draft into the file, in one write. What was tried is the saved
-// state from now on. A failure leaves everything as it was: the user can make
+static const char* path_on(uint8_t place) { return place == cfgpage::SD ? "sd:/mzpico.ini" : "flash:/mzpico.ini"; }
+
+const char* UnicardDevice::draftPath() const { return place_ ? path_on(place_) : picoConfigPath.c_str(); }
+
+uint16_t UnicardDevice::draftPages() const {
+    if (!place_) return draft_pages_;
+    const int i = form::page_index(form::K_FORM, cfgpage::PAGE);
+    return static_cast<uint16_t>(draft_pages_ | (i < 0 ? 0 : 1u << i));
+}
+
+// The whole draft into the file, in one write; the file before it is kept as
+// mzpico.bak (ini_edit.hpp). What was tried is the saved state from now on. A
+// failure leaves the draft as it was, and the file in use: the user can make
 // room and save again
 FRESULT UnicardDevice::draftSave() {
-    if (!draft_) return FR_OK;
-    const FRESULT r = ini_edit::store(fil_, picoConfigPath.c_str(), draft_, strlen(draft_));
+    if (!draft_ && !place_) return FR_OK;
+    char* text = draft_;
+    FRESULT r = text ? FR_OK : ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &text, nullptr);
     if (r != FR_OK) return r;
-    menus_from(draft_);
-    drives::saved(draft_);
+    const char* const path = draftPath();
+    // an earlier attempt to move may have got as far as the new file: writing
+    // it once more would make it its own backup
+    char* there = nullptr;
+    const bool done = place_ && ini_edit::load(fil_, fno_, path, &there, nullptr) == FR_OK && !strcmp(there, text);
+    free(there);
+    if (!done) r = ini_edit::store(fil_, fno_, path, text, strlen(text), true);
+    // away from sd:/: the card reads that one first as long as it is there
+    if (r == FR_OK && place_ == cfgpage::FLASH && ini_edit::retire(fno_, picoConfigPath.c_str()) != FR_OK)
+        r = static_cast<FRESULT>(FF_SD_INI_STAYS);
+    if (r != FR_OK) { iniFree(text); return r; }
+    if (place_) picoConfigPath = path;
+    place_ = 0;
+    // loaded settings wait for the restart: the drives keep what they have,
+    // and what a Z80 reset gives them
+    if (loaded_) restart_due_ = true;
+    menus_from(text);
+    drives::saved(text, restart_due_);
     clock_keep_tz();
-    draftWifiSaved(draft_);
+    draftWifiSaved(text);
     levels_n_ = 0;
+    iniFree(text);
     free(draft_);
     draft_ = nullptr;
     draft_pages_ = 0;
+    loaded_ = false;
     return FR_OK;
+}
+
+// -------------------- the Config page --------------------
+
+void UnicardDevice::configState() {
+    cfgpage::State& s = cfgpage::now;
+    s.used = !strncasecmp(picoConfigPath.c_str(), "sd:", 3) ? cfgpage::SD : cfgpage::FLASH;
+    s.target = place_ ? place_ : s.used;
+    // the other volume: mounted at boot (a card that never was there is not
+    // asked: that takes the driver's timeout), and it answers "no such file"
+    const char* const other = path_on(s.used == cfgpage::SD ? cfgpage::FLASH : cfgpage::SD);
+    s.other_there = false;
+    for (uint8_t i = 0; i < device_count; i++) {
+        const size_t n = strlen(devices[i].name);
+        if (strncasecmp(devices[i].name, other, n) || other[n] != ':') continue;
+        const FRESULT r = f_stat(other, &fno_);
+        s.other_there = r == FR_OK || r == FR_NO_FILE;
+    }
+    char bak[ini_edit::PATH_MAX_LEN];
+    ini_edit::bak_path(picoConfigPath.c_str(), bak);
+    s.previous = f_stat(bak, &fno_) == FR_OK;
+    s.changes = draft_ != nullptr;
+}
+
+// mzpico.bak, or the built-in settings with the WiFi network of the current
+// ones, as the draft. Nothing in the running card changes; what other pages
+// changed at once can still be taken back
+FRESULT UnicardDevice::draftLoad(bool previous) {
+    char* text = nullptr;
+    size_t len = 0;
+    FRESULT r;
+    draftBegin();
+    if (previous) {
+        char bak[ini_edit::PATH_MAX_LEN];
+        ini_edit::bak_path(picoConfigPath.c_str(), bak);
+        r = ini_edit::load(fil_, fno_, bak, &text, &len);
+        r = draftPut(r, text, len);
+    } else {
+        len = strlen(mzpico_default_ini);
+        text = static_cast<char*>(malloc(len + 1));
+        if (text) memcpy(text, mzpico_default_ini, len + 1);
+        // the current ones: the draft, which stays until draftEnd (draft_keep_), or the file
+        char* cur = draft_;
+        r = text ? FR_OK : FR_NOT_ENOUGH_CORE;
+        if (r == FR_OK && !cur) {
+            r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &cur, nullptr);
+            if (r == FR_NO_FILE) r = FR_OK;
+        }
+        char* const own = cur == draft_ ? nullptr : cur;
+        if (r != FR_OK) free(text); else r = draftPut(r, text, len);
+        for (const char* key : { "wifi_ssid", wifi_secret::KEY_ENC, wifi_secret::KEY_PLAIN }) {
+            std::string v;
+            if (r != FR_OK || !cur || !form::ini_value(cur, "cloud", key, v) || v.empty()) continue;
+            char* q = static_cast<char*>(malloc(2 * v.size() + 3));
+            if (q) iniQuote(q, v.c_str());
+            r = q ? draftKey("cloud", key, q) : FR_NOT_ENOUGH_CORE;
+            free(q);
+        }
+        free(own);
+    }
+    if (r == FR_OK) draftScramble();
+    r = draftEnd(r);
+    if (r == FR_OK) loaded_ = draft_ != nullptr;
+    return r;
+}
+
+void UnicardDevice::draftConfig(const char* key, form::Plan& p) {
+    cfgpage::State& s = cfgpage::now;                      // configState() was just here
+    if (!draft_open_) { setError(uc::errBAD_PARAM); return; }
+    if (file_open_) { setError(uc::errBUSY); return; }
+    if (!strcmp(key, "place")) {
+        p.row = 0;
+        if (place_) {
+            place_ = 0;
+            snprintf(p.msg, sizeof(p.msg), "They stay on %s", cfgpage::place_name(s.used));
+        } else if (!s.other_there) {
+            p.code = 1;
+            strcpy(p.msg, s.used == cfgpage::SD ? "flash:/ cannot be used" : "No SD card");
+        } else {
+            place_ = s.used == cfgpage::SD ? cfgpage::FLASH : cfgpage::SD;
+            snprintf(p.msg, sizeof(p.msg), "Set: Save writes to %s", cfgpage::place_name(place_));
+        }
+    } else if (!strcmp(key, "previous") || !strcmp(key, "default")) {
+        const bool previous = key[0] == 'p';
+        p.row = previous ? 1 : 2;
+        const FRESULT r = draftLoad(previous);
+        if (r != FR_OK) { ffDone(r); return; }
+        strcpy(p.msg, draft_ ? "Loaded: save+restart on Exit" : "The same as saved already");
+    } else { setError(uc::errBAD_PARAM); return; }
+    form::pack_result(p, buf_);
+    setOutput(buf_, form::RESULT_SIZE, false);
 }
 
 // reset: from softReset() - the drives revert themselves
@@ -155,6 +282,8 @@ void UnicardDevice::draftDrop(bool reset) {
     free(draft_);
     draft_ = nullptr;
     draft_pages_ = 0;
+    place_ = 0;
+    loaded_ = false;
     while (levels_n_) {
         const Level& l = levels_[--levels_n_];
         l.dev->setAudioLevel(l.ctrl, l.value);
@@ -177,5 +306,5 @@ void UnicardDevice::cmdDraft() {
         if (n) draft_open_ = false;
     }
     ffDone(r);
-    if (r == FR_OK) sts_note_ = draft_pages_;
+    if (r == FR_OK) sts_note_ = draftPages();
 }

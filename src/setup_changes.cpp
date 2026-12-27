@@ -78,7 +78,6 @@ static bool canonical(const char* type, const char* key, std::string& v) {
     const IniKey* k = nullptr;
     for (int i = 0; (k = ini_key_for(type, i)) != nullptr; i++) if (!strcasecmp(k->key, key)) break;
     if (!k) return true;
-    if (v.empty()) return false;
     const char* d = k->dflt;
     char t[12];
     long n, m;
@@ -91,17 +90,19 @@ static bool canonical(const char* type, const char* key, std::string& v) {
     }
     case INI_PORT: {
         const DevPortInfo* p = dev_port_find(type);
+        if (v.empty()) return false;
         if (!number(v.c_str(), n)) return true;
         if (p && n == (p->nwrite ? p->wr[0] : p->rd[0])) return false;
         break;
     }
     case INI_INT:
-        if (!number(v.c_str(), n)) return true;
+        n = strtol(v.c_str(), nullptr, 0);                   // iniparser_getint: nothing at all is 0
         if (number(d, m) && n == m) return false;
         break;
     case INI_CHOICE:
-        return strcasecmp(v.c_str(), d) != 0;
+        return !v.empty() && strcasecmp(v.c_str(), d);
     default:
+        if (v.empty()) return false;
         if (!strcmp(k->key, "size")) return true;            // without it a disk has its image's size
         if (!strcmp(k->key, "timezone")) d = CLOCK_DEFAULT_TZ;
         return !*d || v != d;
@@ -114,8 +115,9 @@ static bool canonical(const char* type, const char* key, std::string& v) {
 // What an ini says, per page, as 64-bit sums (FNV-1a of the lines). The order
 // counts for the entries of [menu] and for the sections (the order devices
 // start in); the other keys of a section mean the same in any order, so a key
-// that was removed and set again is no change. Line ends, spacing, quotes and
-// comments are not looked at.
+// that was removed and set again is no change. A key that is there twice is
+// what iniparser makes of it: the last value, in the first one's place. Line
+// ends, spacing, quotes and comments are not looked at.
 struct Sums { uint64_t page[OWNERS]; uint64_t devices; };
 
 static constexpr uint64_t FNV = 1469598103934665603ull;
@@ -127,9 +129,29 @@ static uint64_t fnv(uint64_t h, const char* s, bool fold) {
     return h;
 }
 
-static void sum(const char* ini, Sums& s) {
+static uint64_t key_hash(const std::string& sec, const std::string& key) {
+    return fnv(fnv(FNV, sec.c_str(), true), key.c_str(), true);
+}
+
+// false: no memory
+static bool sum(const char* ini, Sums& s) {
+    // every key of the text, to know the ones that are there twice
+    unsigned n = 0, at = 0;
+    for (const char* p = ini; (p = strchr(p, '=')) != nullptr; p++) n++;
+    uint64_t* const keys = static_cast<uint64_t*>(malloc((n + 1) * sizeof(uint64_t)));
+    if (!keys) return false;
     static std::string a, v, sec, type, seen[3];   // not on the core-1 stack
     static const char* const firsts[3] = { "pico_rd", "ramdisk", "sramdisk" };
+    n = 0;
+    sec.clear();
+    for (const char* p = ini; *p; ) {
+        const char* nl = strchr(p, '\n');
+        const int t = ini_line(p, nl ? nl : p + strlen(p), a, v);
+        if (t == 1) sec = a;
+        else if (t == 2) keys[n++] = key_hash(sec, a);
+        if (!nl) break;
+        p = nl + 1;
+    }
     memset(&s, 0, sizeof(s));
     for (auto& e : seen) e.clear();
     sec.clear();
@@ -152,21 +174,29 @@ static void sum(const char* ini, Sums& s) {
             uint64_t& h = s.page[owner_of(type.c_str(), first, "enabled")];
             h = fnv(h, a.c_str(), true);
             if (device) s.devices = fnv(s.devices, a.c_str(), true);
-        } else if (t == 2 && canonical(type.c_str(), a.c_str(), v)) {
-            const Owner o = owner_of(type.c_str(), first, a.c_str());
-            if (o == MENU && type == "menu") s.page[o] = fnv(fnv(s.page[o] ^ FNV, a.c_str(), true), v.c_str(), false);
-            else s.page[o] += fnv(fnv(fnv(FNV, sec.c_str(), true), a.c_str(), true), v.c_str(), false);
+        } else if (t == 2) {
+            const uint64_t h = keys[at];
+            bool before = false, after = false;
+            for (unsigned i = 0; i < n; i++) if (keys[i] == h) { if (i < at) before = true; else if (i > at) after = true; }
+            at++;
+            if (after && !before) ini_value(ini, sec.c_str(), a.c_str(), v);
+            if (!before && canonical(type.c_str(), a.c_str(), v)) {
+                const Owner o = owner_of(type.c_str(), first, a.c_str());
+                if (o == MENU && type == "menu") s.page[o] = fnv(fnv(s.page[o] ^ FNV, a.c_str(), true), v.c_str(), false);
+                else s.page[o] += fnv(h, v.c_str(), false);
+            }
         }
         if (!nl) break;
         p = nl + 1;
     }
+    free(keys);
+    return true;
 }
 
 uint16_t changed_pages(const char* ini, const char* file) {
     if (!file) return page_bit(DEVICES);
     static Sums x, y;                           // not on the core-1 stack
-    sum(ini, x);
-    sum(file, y);
+    if (!sum(ini, x) || !sum(file, y)) return page_bit(DEVICES);   // cannot tell: unsaved
     uint16_t m = 0;
     for (unsigned o = 0; o < OWNERS; o++) if (x.page[o] != y.page[o]) m |= page_bit((Owner)o);
     // the same sections and keys, but the devices start in another order

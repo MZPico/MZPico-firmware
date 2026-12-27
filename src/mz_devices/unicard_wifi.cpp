@@ -70,9 +70,13 @@ static char g_pass[wifi_secret::PASS_MAX + 1];
 // WIFISET with a draft open: the change goes into the draft - refused as a
 // whole when it cannot - and the card joins the network at once. The saved
 // network is remembered first, in RAM: a Z80 reset goes back to it and must
-// not read a file.
+// not read a file. While saved settings wait for the restart (restart_due_)
+// the file names a network the card is not on: then it is the one in use.
 void UnicardDevice::draftWifiSet(const char* ssid, const char* pass) {
-    if (!wifi_tried_) {
+    if (!wifi_tried_ && restart_due_) {
+        wifi_old_unreadable_ = wifi_secret::unreadable();
+        if (!cloud_wifi_remember(nullptr, nullptr)) { setError(uc::errBUSY); return; }
+    } else if (!wifi_tried_) {
         char* f = nullptr;
         const FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &f, nullptr);
         if (r != FR_OK) { ffDone(r); return; }
@@ -100,16 +104,37 @@ void UnicardDevice::draftWifiSet(const char* ssid, const char* pass) {
     }
     wifi_tried_ = true;
     ffDone(draftEnd(FR_OK));
-    sts_note_ = draft_pages_;
+    // the network that waits for the restart was joined by hand: the file has
+    // it, there is nothing to drop
+    if (restart_due_ && !draft_) wifi_tried_ = false;
+    sts_note_ = draftPages();
 }
 
 // `ini` is the file now: the network in use is no longer a try, and a
-// password typed in All settings may have replaced an unreadable one
+// password typed in All settings may have replaced an unreadable one - which
+// the card goes on having if the file waits for the restart
 void UnicardDevice::draftWifiSaved(const char* ini) {
     wifi_tried_ = false;
-    if (!wifi_secret::unreadable()) return;
+    if (restart_due_ || !wifi_secret::unreadable()) return;
     if (wifi_of(ini, g_ssid, g_pass)) wifi_secret::set_unreadable(false);
     memset(g_pass, 0, sizeof(g_pass));
+}
+
+// Whole settings were loaded into the draft (Config page): a plain password in
+// them is scrambled, as in a file when Setup is opened. The value that
+// mzpico.ini has for the same password is used again: the same password is no
+// change
+void UnicardDevice::draftScramble() {
+    std::string v;
+    if (!draft_ || !form::ini_value(draft_, "cloud", wifi_secret::KEY_PLAIN, v) || v.empty() || v.size() > wifi_secret::PASS_MAX) return;
+    char* f = nullptr;
+    std::string enc;
+    if (ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &f, nullptr) == FR_OK && form::ini_value(f, "cloud", wifi_secret::KEY_ENC, enc) &&
+        wifi_secret::decode(enc.c_str(), g_pass) == 0 && v == g_pass) {
+        if (setConfigKey("cloud", wifi_secret::KEY_ENC, enc.c_str(), enc.c_str()) == FR_OK) setConfigKey("cloud", wifi_secret::KEY_PLAIN, "", "");
+    } else storeWifiPassword(v.c_str());               // a failure leaves the plain line, which works
+    memset(g_pass, 0, sizeof(g_pass));
+    free(f);
 }
 
 // Back to the saved network, if another one was tried (core 0 does it)
@@ -125,4 +150,5 @@ void UnicardDevice::draftWifiRevert() {
 void UnicardDevice::draftWifiSet(const char*, const char*) {}
 void UnicardDevice::draftWifiSaved(const char*) {}
 void UnicardDevice::draftWifiRevert() {}
+void UnicardDevice::draftScramble() {}
 #endif

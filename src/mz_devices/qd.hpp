@@ -90,6 +90,8 @@ public:
     void setDriveContent(const std::string& path);
     const std::string& getStdImagePath() const { return stdPath; }
     const std::string& currentImage() const { return stdPath; }
+    const std::string& configImage() const { return cfgPath; }
+    bool configWriteProtected() const { return cfgWriteProtected; }
     bool hasDisk() const { return (status & QDSTS_IMG_READY) != 0; }
     // The Settings Drives page: the configuration a Z80 reset or revert()
     // goes back to (nothing is mounted), and what the drive holds

@@ -34,7 +34,7 @@ bool mount_fatfs_disk()
 
 bool fatfs_is_mounted() { return flashfs_is_mounted; }
 
-// The default configuration (also SETTINGS "restore defaults", INIDEFAULT):
+// The default configuration (also Setup -> Config "Load default settings"):
 // every device section present, curated common options commented out;
 // docs/configuration.md is the full option reference. Section order matters - it is
 // device registration order, which decides read priority on shared ports.

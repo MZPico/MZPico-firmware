@@ -99,27 +99,28 @@ The SD driver's error report is included (`error_message_printf` +
 | boot: pico_rd image | 3912 | 2944 |
 | boot: Quick Disk config with a folder mount | 3616 | 2264 |
 | boot: SRAM card config | - | 2240 |
-| unicard FDDMOUNT, floppy, the old folder commits first | 4136 | 2384 |
-| unicard FDDMOUNT, floppy, mount only | 3312 | 2144 |
+| unicard FDDMOUNT, floppy, the old folder commits first | 4136 | 2392 |
+| unicard FDDMOUNT, floppy, mount only | 3312 | 2152 |
 | unicard FDDMOUNT, Quick Disk folder | 3728 | 2040 |
-| unicard SETCONFIG / WIFISET (ini rewrite) | 2672 | 2056 / 2072 |
+| unicard SETCONFIG / WIFISET (ini rewrite) | 2672 | 2112 / 2128 |
 | unicard INI / COPY / OPEN / READDIR | 2568 / 2360 / 2264 / 2096 | 1984 / 1752 / 1656 / 1488 |
-| unicard INICHECK (the check before a restart) | - | 1888 |
-| Settings, FORM: **a Drives change made at once, the old folder commits first** | - | **2592** |
-| Settings, FORM: a Drives change made at once, mount only | - | 2408 |
-| Settings, FORM: SAVE / DISCARD (disks mounted again, the old folder commits) | - | 2056 / 2488 |
-| Settings, FORM: page list, first opening (password scrambled, two ini rewrites; W) | - | 2200 |
-| Settings, FORM: a change written (ini rewrite) / a line moved | - | 2128 / 2064 |
-| Settings, FORM: deciding a change: RAM disks / power-on / SRAM card / built-in / Menu / Drives | - | 2032 / 1968 / 1904 / 1552 / 1128 / 928 |
-| Settings, FORM: showing a page: RAM disks, SRAM card / built-in / Menu / Drives | - | 1928 / 1224 / 1112 / 952 |
-| Settings, FORM: a window of the file picker | - | 1816 |
+| unicard INICHECK (the check before a restart) | - | 1928 |
+| Settings, FORM: **a Drives change made at once, the old folder commits first** | - | **2568** |
+| Settings, FORM: a Drives change made at once, mount only | - | 2384 |
+| Settings, FORM: SAVE / DISCARD (disks mounted again, the old folder commits) | - | 2128 / 2496 |
+| Settings, FORM: Config, previous or default settings loaded | - | 2376 |
+| Settings, FORM: page list, first opening (password scrambled, two ini rewrites; W) | - | 2184 |
+| Settings, FORM: a change written (ini rewrite) / a line moved | - | 2184 / 2168 |
+| Settings, FORM: deciding a change: RAM disks / power-on / SRAM card / built-in / Menu / Drives | - | 2040 / 1976 / 1912 / 1560 / 1136 / 936 |
+| Settings, FORM: showing a page: RAM disks, SRAM card / built-in / Menu / Drives | - | 1936 / 1232 / 1120 / 960 |
+| Settings, FORM: a window of the file picker | - | 1824 |
 | FDC read port (refill, a folder's commit) | 4216 | 2160 |
 | FDC write port (flush, a folder's commit) | 3696 | 2240 |
 | Quick Disk read / write (rescan, save engine) | 3352 / 3328 | 2224 / 2200 |
 | RAM disk / pico_rd / SRAM disk handlers | 1896 | 1288 |
-| Z80 reset: `flushAll` / `softResetAll` / of it Settings' unsaved changes | 3544 / 4064 / - | 2088 / 2448 / 440 |
+| Z80 reset: `flushAll` / `softResetAll` / of it Settings' unsaved changes | 3544 / 4064 / - | 2088 / 2464 / 496 |
 | Settings restart (`card_restart_now`) | 3552 | 2096 |
-| **deepest after boot** | **4272** | **2652** |
+| **deepest after boot** | **4272** | **2628** |
 
 So v0.7.0 was at or just over the 4 KB on the commit paths (and 4.7 KB over - 5.4 KB
 when it reported a syntax error - during every boot's ini parse, into heap that is free at that moment);

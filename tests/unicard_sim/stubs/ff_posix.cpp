@@ -55,7 +55,16 @@ static void fill_info(const std::string& hostpath, const std::string& name, FILI
 // stores half and reports it, 3 = a write fails, 4 = removing a file that
 // is not a .tmp fails, 5 = renaming fails
 int ffstub_fault = 0;
-FRESULT f_open(FIL* f, const char* path, BYTE mode) {
+// ... or the n-th call from now that touches a volume fails (ffstub_dead: and
+// all after it, as if the card lost its power there)
+int ffstub_fail_at = 0, ffstub_step = 0;
+bool ffstub_dead = false;
+static bool step_fails() {
+    if (!ffstub_fail_at) return false;
+    ffstub_step++;
+    return ffstub_dead ? ffstub_step >= ffstub_fail_at : ffstub_step == ffstub_fail_at;
+}
+FRESULT f_open(FIL* f, const char* path, BYTE mode) { if (step_fails()) return FR_DISK_ERR;
     if (ffstub_fault == 1 && (mode & FA_WRITE)) return FR_DENIED;
     int v; std::string a; if (!resolve(path, v, a)) return FR_INVALID_DRIVE;
     std::string h = host(v, a); struct stat st; bool exists = stat(h.c_str(), &st) == 0;
@@ -66,9 +75,9 @@ FRESULT f_open(FIL* f, const char* path, BYTE mode) {
     fseek(f->fp, 0, SEEK_END); f->obj.objsize = (FSIZE_t)ftell(f->fp); fseek(f->fp, 0, SEEK_SET); f->fptr = 0;
     return FR_OK;
 }
-FRESULT f_close(FIL* f) { if (f->fp) fclose(f->fp); f->fp = nullptr; return FR_OK; }
-FRESULT f_read(FIL* f, void* b, UINT n, UINT* br) { fseek(f->fp, f->fptr, SEEK_SET); *br = (UINT)fread(b, 1, n, f->fp); f->fptr += *br; return FR_OK; }
-FRESULT f_write(FIL* f, const void* b, UINT n, UINT* bw) { if (ffstub_fault == 3) { *bw = 0; return FR_DISK_ERR; } if (ffstub_fault == 2) n /= 2; fseek(f->fp, f->fptr, SEEK_SET); *bw = (UINT)fwrite(b, 1, n, f->fp); f->fptr += *bw; if (f->fptr > f->obj.objsize) f->obj.objsize = f->fptr; return FR_OK; }
+FRESULT f_close(FIL* f) { const bool bad = step_fails(); if (f->fp) fclose(f->fp); f->fp = nullptr; return bad ? FR_DISK_ERR : FR_OK; }
+FRESULT f_read(FIL* f, void* b, UINT n, UINT* br) { if (step_fails()) { *br = 0; return FR_DISK_ERR; } fseek(f->fp, f->fptr, SEEK_SET); *br = (UINT)fread(b, 1, n, f->fp); f->fptr += *br; return FR_OK; }
+FRESULT f_write(FIL* f, const void* b, UINT n, UINT* bw) { if (step_fails()) { *bw = 0; return FR_DISK_ERR; } if (ffstub_fault == 3) { *bw = 0; return FR_DISK_ERR; } if (ffstub_fault == 2) n /= 2; fseek(f->fp, f->fptr, SEEK_SET); *bw = (UINT)fwrite(b, 1, n, f->fp); f->fptr += *bw; if (f->fptr > f->obj.objsize) f->obj.objsize = f->fptr; return FR_OK; }
 FRESULT f_lseek(FIL* f, FSIZE_t p) { if (p > f->obj.objsize) { fseek(f->fp, 0, SEEK_END); while (f->obj.objsize < p) { fputc(0, f->fp); f->obj.objsize++; } } f->fptr = p; return FR_OK; }
 FRESULT f_truncate(FIL* f) { fflush(f->fp); if (ftruncate(fileno(f->fp), f->fptr)) return FR_DISK_ERR; f->obj.objsize = f->fptr; return FR_OK; }
 FRESULT f_sync(FIL* f) { fflush(f->fp); return FR_OK; }
@@ -80,9 +89,9 @@ FRESULT f_readdir(DIR* d, FILINFO* fi) {
     fill_info(*d->path + "/" + name, name, fi); return FR_OK;
 }
 FRESULT f_mkdir(const char* p) { int v; std::string a; if (!resolve(p, v, a)) return FR_INVALID_DRIVE; return mkdir(host(v, a).c_str(), 0777) ? FR_EXIST : FR_OK; }
-FRESULT f_unlink(const char* p) { if (ffstub_fault == 4 && !strstr(p, ".tmp")) return FR_DENIED; int v; std::string a; if (!resolve(p, v, a)) return FR_INVALID_DRIVE; std::string h = host(v, a); if (rmdir(h.c_str()) == 0) return FR_OK; return unlink(h.c_str()) ? FR_NO_FILE : FR_OK; }
-FRESULT f_rename(const char* o, const char* n) { if (ffstub_fault == 5) return FR_DENIED; int v1, v2; std::string a, b; if (!resolve(o, v1, a) || !resolve(n, v2, b)) return FR_INVALID_DRIVE; return rename(host(v1, a).c_str(), host(v2, b).c_str()) ? FR_NO_FILE : FR_OK; }
-FRESULT f_stat(const char* p, FILINFO* fi) { int v; std::string a; if (!resolve(p, v, a)) return FR_INVALID_DRIVE; struct stat st; std::string h = host(v, a); if (stat(h.c_str(), &st)) { std::string dir = h.substr(0, h.rfind('/')); return stat(dir.c_str(), &st) ? FR_NO_PATH : FR_NO_FILE; } size_t s = a.rfind('/'); fill_info(h, a.substr(s + 1), fi); return FR_OK; }
+FRESULT f_unlink(const char* p) { if (step_fails()) return FR_DISK_ERR; if (ffstub_fault == 4 && !strstr(p, ".tmp")) return FR_DENIED; int v; std::string a; if (!resolve(p, v, a)) return FR_INVALID_DRIVE; std::string h = host(v, a); if (rmdir(h.c_str()) == 0) return FR_OK; return unlink(h.c_str()) ? FR_NO_FILE : FR_OK; }
+FRESULT f_rename(const char* o, const char* n) { if (step_fails()) return FR_DISK_ERR; if (ffstub_fault == 5) return FR_DENIED; int v1, v2; std::string a, b; if (!resolve(o, v1, a) || !resolve(n, v2, b)) return FR_INVALID_DRIVE; { struct stat st; if (strcasecmp(a.c_str(), b.c_str()) && stat(host(v2, b).c_str(), &st) == 0) return FR_EXIST; } return rename(host(v1, a).c_str(), host(v2, b).c_str()) ? FR_NO_FILE : FR_OK; }
+FRESULT f_stat(const char* p, FILINFO* fi) { if (step_fails()) return FR_DISK_ERR; int v; std::string a; if (!resolve(p, v, a)) return FR_INVALID_DRIVE; struct stat st; std::string h = host(v, a); if (stat(h.c_str(), &st)) { std::string dir = h.substr(0, h.rfind('/')); return stat(dir.c_str(), &st) ? FR_NO_PATH : FR_NO_FILE; } size_t s = a.rfind('/'); fill_info(h, a.substr(s + 1), fi); return FR_OK; }
 FRESULT f_chdir(const char* p) { int v; std::string a; if (!resolve(p, v, a)) return FR_INVALID_DRIVE; struct stat st; if (stat(host(v, a).c_str(), &st) || !S_ISDIR(st.st_mode)) return FR_NO_PATH; g_cwd[v] = a; return FR_OK; }
 FRESULT f_chdrive(const char* p) { const char* q = p; int v = vol_of(q); if (v < 0 || !strchr(p, ':')) return FR_INVALID_DRIVE; g_drv = v; return FR_OK; }
 FRESULT f_getcwd(char* b, UINT n) { snprintf(b, n, "%s:%s", g_drv == 0 ? "sd" : "flash", g_cwd[g_drv].c_str()); return FR_OK; }

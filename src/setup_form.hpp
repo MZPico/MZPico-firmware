@@ -88,7 +88,7 @@ enum Widget : uint8_t {
     W_TEXT = 5,         // typed
     W_FILE = 6,         // a path: the file picker's row (typed until it exists)
     W_SLIDER = 7,       // level 0-100 (F_PAN: a left-right slider)
-    W_ACTION = 8,       // CR runs it: the Z80 program knows what it is
+    W_ACTION = 8,       // CR runs it: SET (after the question in edit[], if any), or the Z80 program knows what it is
     W_LINK = 9,         // CR opens the page named by its key
     W_ADD = 10,         // "Add a ..." row of a list
 };
@@ -108,7 +108,7 @@ enum Flag : uint8_t {
 enum PageFlag : uint8_t { PF_LIST = 0x01 };   // a scrolling list (else rows sit at their y); 0xF0: unsaved pages 8-11
 
 // The Z80 program's own pages, and K_FORM: a page it only knows as a form
-enum PageKind : uint8_t { K_CARD = 0, K_WIFI = 1, K_SOUND = 2, K_CONFIG = 3, K_CLOCK = 5, K_FORM = 6, K_EXIT = 7 };
+enum PageKind : uint8_t { K_CARD = 0, K_WIFI = 1, K_SOUND = 2, K_CLOCK = 5, K_FORM = 6, K_EXIT = 7 };
 
 struct Field {
     uint8_t widget, flags, y, num, aux[3];

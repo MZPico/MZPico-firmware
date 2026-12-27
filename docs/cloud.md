@@ -17,8 +17,10 @@ connects to your WiFi network and adds:
    **Other network…** and type its name.
 3. Type the password (`SHIFT` for uppercase) and press `CR`.
 
-The card joins at once and remembers the network: from now on it connects by
-itself at every start. The WiFi page shows the state and the card's IP
+4. When the page says "Connected", save: **Exit → Save and exit**. Without it
+   the card goes back to the network it was on before.
+
+From now on the card connects by itself at every start. The WiFi page shows the state and the card's IP
 address. Details: [Setup → WiFi](settings.md#wifi).
 
 Or put the credentials into `mzpico.ini`:
@@ -62,7 +64,7 @@ What this is for, and what it is not:
 - **It belongs to one card.** An SD card moved to another MZPico, or an ini
   copied from one, carries a password the other card cannot read. That card
   does not connect; its WiFi page says "Stored password unreadable" — press
-  `CR`, pick the network and enter the password once more.
+  `CR`, pick the network, enter the password once more and save (**Exit**).
 - **Older firmware ignores it.** After a downgrade to v0.7.0 or older the
   card does not connect until the password is entered again (those versions
   store it as plain `wifi_password`).
@@ -93,7 +95,7 @@ this is also how the time comes back after the card restarts.
 
 Choose your time zone in **Setup → Clock** (the default is Central
 Europe, with summer time). The server can be changed there too; `off`
-disables network time. See [Setup → Clock](settings.md#clock).
+disables network time. Save with **Exit → Save and restart**. See [Setup → Clock](settings.md#clock).
 
 ## REST API
 

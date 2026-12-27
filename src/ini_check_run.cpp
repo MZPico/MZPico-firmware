@@ -49,7 +49,7 @@ static IniCheckRecord* record(IniCheckRecord* r, uint8_t sev, uint8_t code, cons
     return r;
 }
 
-int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max, uint32_t held, const char* draft_path, const char* draft) {
+int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max, uint32_t held, const char* draft_path, const char* draft, const char* gone) {
     FIL* f = static_cast<FIL*>(fil);
     FILINFO* fno = static_cast<FILINFO*>(fno_);
     static IniCheckEnv env;              // not on the stack; core 1 only, never nested
@@ -62,6 +62,7 @@ int ini_check_run(void* fil, void* fno_, IniCheckRecord* out, int max, uint32_t 
     static const char* const files[2] = { "sd:/mzpico.ini", "flash:/mzpico.ini" };
     int n = 0;                           // records about files boot refuses
     for (int i = 0; i < 2 && n < max - 1; i++) {
+        if (gone && !strcasecmp(files[i], gone)) continue;
         char* text = nullptr;
         size_t len = 0;
         int l;

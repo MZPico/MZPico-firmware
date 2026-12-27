@@ -12,7 +12,6 @@
 #include "clock.hpp"
 #include "hardware/watchdog.h"
 #include "mz_devices.hpp"
-#include "fatfs_disk.h"
 #include "hw_config.h"   // sd_get_by_num (C++-guarded header)
 
 static void put32(uint8_t* p, uint32_t v) {
@@ -105,34 +104,4 @@ bool card_restart_marker_take(void) {
     bool m = RESTART_MARK == RESTART_MAGIC;
     RESTART_MARK = 0;
     return m;
-}
-
-int card_write_default_ini(const char* vol, FIL& f) {
-    char ini[16], bak[16];
-    if (strcmp(vol, "sd:") && strcmp(vol, "flash:")) return FR_INVALID_NAME;
-    strcpy(ini, vol); strcat(ini, "/mzpico.ini");
-    strcpy(bak, vol); strcat(bak, "/mzpico.bak");
-    bool had = f_stat(ini, &fno) == FR_OK;
-    if (had) {
-        FRESULT r = f_unlink(bak);
-        if (r != FR_OK && r != FR_NO_FILE) return r;
-        r = f_rename(ini, bak);
-        if (r != FR_OK) return r;
-    }
-    FRESULT r = f_open(&f, ini, FA_WRITE | FA_CREATE_ALWAYS);
-    if (r == FR_OK) {
-        UINT bw = 0;
-        const UINT n = (UINT)strlen(mzpico_default_ini);
-        r = f_write(&f, mzpico_default_ini, n, &bw);
-        FRESULT rc = f_close(&f);
-        if (r == FR_OK && bw != n) r = FR_DENIED;   // volume full
-        if (r == FR_OK) r = rc;
-    }
-    if (r != FR_OK) {
-        // A missing or cut-short mzpico.ini can halt the next boot (or
-        // drop [pico_mgr] - no menu): put the old one back
-        f_unlink(ini);
-        if (had) f_rename(bak, ini);
-    }
-    return r;
 }

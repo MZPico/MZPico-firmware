@@ -61,12 +61,11 @@ design and the exact contract MZPico follows are in
 | `0x91` | RESTART | Restart the card (after its status has been read) |
 | `0x92` | GETCONFIG | Read a section of the loaded configuration |
 | `0x93` | WIFISTATUS | WiFi state, IP address, configured network, flags (bit 0: the stored password is unreadable) |
-| `0x94` | INIDEFAULT | Write the default `mzpico.ini` on a volume (the old one kept as `.bak`) |
 | `0x95` | INFO | Capabilities |
 | `0x96` | SETSORT | Directory listing order and filter |
 | `0x97` | SERVEDSUM | Checksum of the bytes served since OPEN |
 | `0x98` | MOUNTS | What is in the floppy drives and the Quick Disk |
-| `0x99` | SETCONFIG | Change one key (or remove a section) of `mzpico.ini`; while Setup runs, of its [draft](#the-draft) |
+| `0x99` | SETCONFIG | Change one key (or remove a section) of `mzpico.ini` (`mzpico.bak` is not touched); while Setup runs, of its [draft](#the-draft) |
 | `0x9A` | COPY | Copy a file on the card (also from `cloud:/`) |
 | `0x9B` | CLOUDMAX | Largest cloud file that fits right now |
 | `0x9C` | WIFISET | Join a network and save it (while Setup runs: into its [draft](#the-draft)) |
@@ -88,7 +87,7 @@ once.
 
 | FORM op | Parameters | Does |
 |---------|------------|------|
-| 5 SAVE | – | Writes the draft to `mzpico.ini` in one go (a temporary file, then a rename). If it fails the draft stays, and so does the file, unless the rename itself failed: then only `mzpico.ini.tmp` is there, and SAVE can be sent again |
+| 5 SAVE | – | Writes the draft to `mzpico.ini` in one go: a temporary file, then `mzpico.ini` becomes `mzpico.bak` and the temporary file `mzpico.ini`. If a step fails the card tries to undo it; the draft stays and SAVE can be sent again. If the last rename fails and the way back too, there is no `mzpico.ini` until a SAVE works: the complete old file is `mzpico.bak`. FatFS codes of its own in status byte 3: 20 `flash:/` is full, 21 `sd:/` is full, 22 the file is on `flash:/` but `sd:/mzpico.ini` could not be renamed, so it stays in use |
 | 6 DISCARD | n = 0, or 1 when the program is left | Drops the draft and takes back what it changed at once (sound levels, drives, time zone, WiFi). n = 1 also closes the draft |
 
 - After SETCONFIG, WIFISET, SAVE and DISCARD without an error, status bytes 2
@@ -99,11 +98,16 @@ once.
   order of keys (except in `[menu]`) and defaults that are spelled out do not
   count as a change.
 - A change that needs several keys is made as a whole or refused.
+- The page "Config" changes the draft with FORM's SET like any other: key
+  `place` switches the volume SAVE writes to, `previous` loads `mzpico.bak`,
+  `default` the built-in file with the WiFi network of the current one. A
+  change of place alone is an unsaved change too. What is loaded does not act
+  before a restart.
 - WIFISET with a draft: an error means that nothing happened, the card is
   still on its old network.
 - GETCONFIG serves the saved configuration.
 - SAVE and DISCARD without a draft are answered with error 2.
-- A Z80 reset drops the draft, like DISCARD with n = 1.
+- A Z80 reset and the RESET command drop the draft, like DISCARD with n = 1.
 
 #### INICHECK (`0xB3`)
 

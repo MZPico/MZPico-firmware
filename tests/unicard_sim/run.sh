@@ -7,19 +7,19 @@ cd "$(dirname "$0")"
 R=../../src
 I="-I stubs -I $R -I $R/mz_devices -I $R/byte_source"
 # the pages in files of their own: setup_form.cpp calls into all of them
-PAGES="$R/setup_changes.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp"
+PAGES="$R/setup_changes.cpp $R/setup_page_config.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp"
 FORMS="$R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES"
 ENV="$R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp"
-UNICARD="stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/ini_check.cpp $R/ini_check_run.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $FORMS $ENV"
+UNICARD="stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/ini_check.cpp $R/ini_check_run.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $FORMS $ENV /tmp/unicard_sim_default_ini.cpp"
 FAILED=$(mktemp); trap 'rm -f "$FAILED"' EXIT
 build() { { g++ -std=c++17 -O1 -w "$@" || echo "$*" >> "$FAILED"; } & }
 
 sed -n '/^const char mzpico_default_ini\[\] =/,/^    "\\r\\n";/p' $R/fatfs_disk.c > /tmp/unicard_sim.default_ini.inc
 awk '/^const char mzpico_default_ini\[\] =/{p=1;next} p&&/^void /{exit} p' $R/fatfs_disk.c > /tmp/forms_default_ini.inc
-INC='-DDEFAULT_INI_INC="/tmp/unicard_sim.default_ini.inc"'
+{ echo '#include "default_ini.h"'; cat /tmp/unicard_sim.default_ini.inc; } > /tmp/unicard_sim_default_ini.cpp
 
 # the protocol, and the pages through FORM
-build -DUNICARD_HOST_SIM "$INC" $I sim.cpp $UNICARD -o /tmp/unicard_sim
+build -DUNICARD_HOST_SIM $I sim.cpp $UNICARD -o /tmp/unicard_sim
 # The Settings forms per board class (setup_form.cpp is compiled for one
 # board): the Devices page of the default ini, the port checks, which page a
 # change belongs to; the RAM disks page (issue #30); the SRAM card's rows
@@ -47,7 +47,7 @@ build -DUNICARD_HOST_SIM $I wifi.cpp $UNICARD $R/wifi_secret.cpp -o /tmp/unicard
 # list and the key catalog of a Deluxe W, the only two files that need to know
 D="-g -fsanitize=address,undefined"
 { { g++ -std=c++17 -O1 -w $D -DBOARD_DELUXE -DUSE_PICO_W -I $R -c $R/setup_form.cpp -o /tmp/draft_form.o && g++ -std=c++17 -O1 -w $D -DBOARD_DELUXE -DUSE_PICO_W -I $R -c $R/ini_catalog.cpp -o /tmp/draft_catalog.o &&
-    g++ -std=c++17 -O1 -w $D -Wl,--wrap=malloc -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM "$INC" $I draft.cpp $(echo $UNICARD | sed "s,$R/setup_form.cpp,/tmp/draft_form.o,; s,$R/ini_catalog.cpp,/tmp/draft_catalog.o,") $R/wifi_secret.cpp -o /tmp/unicard_draft; } || echo draft.cpp >> "$FAILED"; } &
+    g++ -std=c++17 -O1 -w $D -Wl,--wrap=malloc -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM $I draft.cpp $(echo $UNICARD | sed "s,$R/setup_form.cpp,/tmp/draft_form.o,; s,$R/ini_catalog.cpp,/tmp/draft_catalog.o,") $R/wifi_secret.cpp -o /tmp/unicard_draft; } || echo draft.cpp >> "$FAILED"; } &
 wait
 if [ -s "$FAILED" ]; then echo "did not compile:"; cat "$FAILED"; exit 1; fi
 

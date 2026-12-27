@@ -15,6 +15,7 @@
 #include "card_info.hpp"
 #include "ini_catalog.hpp"
 #include "setup_page_drives.hpp"
+#include "setup_page_config.hpp"
 #include "ini_check.hpp"
 #include "ini_edit.hpp"
 #include "ini_move.hpp"
@@ -332,10 +333,6 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdX_FORM:
         if (buf_[0] == form::OP_SAVE || buf_[0] == form::OP_DISCARD) cmdDraft(); else cmdForm();
         break;
-    case uc::cmdX_INIDEFAULT:
-        if (file_open_) { setError(uc::errBUSY); break; }
-        ffDone(static_cast<FRESULT>(card_write_default_ini(reinterpret_cast<char*>(buf_), fil_)));
-        break;
     case uc::cmdX_COPY:      cmdCopy(); break;
     default:
         if (UnicardNet::isCmd(cmd_)) { netExec(); break; }
@@ -359,6 +356,9 @@ void UnicardDevice::doCommand(uint8_t cmd) {
 
     switch (cmd) {
     case uc::cmdRESET:
+        // Setup's unsaved changes: the drives too (at a Z80 reset, which this
+        // imitates, they do that themselves)
+        if (draft_open_) draftDrop(false);
         softReset();
         break;
     case uc::cmdASCII:   cnv_ = false; setOk(); break;
@@ -474,7 +474,6 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         setOk();
         restart_armed_ = true;
         break;
-    case uc::cmdX_INIDEFAULT: beginParams("S"); break;
     case uc::cmdX_INI:        beginParams("BS"); break;
     case uc::cmdX_INICHECK:   cmdIniCheck(); break;
     case uc::cmdX_CARDINFO: {                  // see card_info.hpp
@@ -876,7 +875,7 @@ void UnicardDevice::cmdSetConfig() {
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused for the rewrite
     draftBegin();
     ffDone(draftEnd(applyConfig(sec, key, val)));
-    sts_note_ = draft_pages_;
+    sts_note_ = draftPages();
 }
 
 // One key into the loaded config and its file, with what follows from it
@@ -912,11 +911,14 @@ FRESULT UnicardDevice::applyConfig(const char* sec, const char* key, const char*
 FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char* val, const char* fileval) {
     if (picoConfigPath.empty()) return FR_NO_FILE;
     if (draft_open_) return draftKey(sec, key, fileval);
+    // the file first: what it did not take is not served either
+    const FRESULT r = ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
+    if (r != FR_OK) return r;
     auto it = picoConfig.begin();
     for (; it != picoConfig.end(); ++it) if (it->first == sec) break;
     if (!strcmp(key, "*") && !*val) {             // the whole section goes
         if (it != picoConfig.end()) picoConfig.erase(it);
-        return ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
+        return FR_OK;
     }
     if (it == picoConfig.end()) { picoConfig.emplace_back(sec, SectionConfig()); it = picoConfig.end() - 1; }
     auto& kv = it->second;
@@ -924,7 +926,7 @@ FRESULT UnicardDevice::setConfigKey(const char* sec, const char* key, const char
     for (; k < kv.size(); ++k) if (kv[k].first == key) break;
     if (*val) { if (k < kv.size()) kv[k].second = val; else kv.emplace_back(key, val); }
     else if (k < kv.size()) kv.erase(kv.begin() + k);
-    return ini_edit::file(fil_, fno_, picoConfigPath.c_str(), sec, key, fileval);
+    return FR_OK;
 }
 
 // An ini value as iniparser reads it back: unquoted values end at ';'/'#'
@@ -1180,6 +1182,8 @@ void UnicardDevice::cmdForm() {
         if (!ini) return;
         c.ini = ini;
     }
+    const bool config = !strcmp(page.c_str(), cfgpage::PAGE);
+    if (config) configState();
     static form::Header h;
     if (op == form::OP_ROWS) {
         form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
@@ -1187,7 +1191,7 @@ void UnicardDevice::cmdForm() {
         const bool ok = form::build(c, page.c_str(), h, formSink, this);
         iniFree(ini);
         if (!ok) { std::vector<uint8_t>().swap(form_recs_); setError(uc::errBAD_PARAM); return; }
-        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), draft_pages_, form_recs_.data());
+        form::pack_header(h, static_cast<unsigned>(form_recs_.size() / form::ROW_SIZE - 1), draftPages(), form_recs_.data());
         stream_ = Stream::FORM;
         streamNext();
         return;
@@ -1206,6 +1210,7 @@ void UnicardDevice::cmdForm() {
     // OP_SET: what it means, the write, then where the row went
     static form::Plan p;
     p.reset();
+    if (config) { draftConfig(key, p); return; }
     const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
     iniFree(ini);
     if (!ok) { setError(uc::errBAD_PARAM); return; }
@@ -1228,7 +1233,7 @@ void UnicardDevice::cmdForm() {
         if (!ini) { if (p.write || p.move) { form::pack_result(p, buf_); setOutput(buf_, form::RESULT_SIZE, false); } return; }
         c.ini = ini;
         // the Drives page: the running drive follows the file at once
-        if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p, draft_open_);
+        if (drives::is_page(page.c_str())) drives::applied(c, page.c_str(), p, draft_open_, loaded_ || restart_due_);
         p.row = form::find_row(c, p.find_page.c_str(), p.find_key.c_str());
         iniFree(ini);
     }
@@ -1361,9 +1366,20 @@ void UnicardDevice::cmdIniCheck() {
     if (file_open_) { setError(uc::errBUSY); return; }   // fil_ is reused
     chk_ = static_cast<IniCheckRecord*>(malloc(sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS));
     if (!chk_) { ffDone(FR_NOT_ENOUGH_CORE); return; }
-    // the list and the draft are not there at the next boot
-    const uint32_t held = sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS + 8 + (draft_ ? strlen(draft_) + 9 : 0);
-    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS, held, picoConfigPath.c_str(), draft_);
+    // the unsaved changes as the file the next Save makes; moved to flash:/,
+    // the one on sd:/ will be gone
+    char* text = draft_;
+    if (!text && place_) {
+        // it cannot be read, so Save could not move it either: there is no
+        // text to judge, and what is in the other place is not the question
+        const FRESULT r = ini_edit::load(fil_, fno_, picoConfigPath.c_str(), &text, nullptr);
+        if (r != FR_OK) { streamStop(); ffDone(r); return; }
+    }
+    // the list and this text are not there at the next boot
+    const uint32_t held = sizeof(IniCheckRecord) * INI_CHECK_MAX_RECORDS + 8 + (text ? strlen(text) + 9 : 0);
+    const int n = ini_check_run(&fil_, &fno_, chk_, INI_CHECK_MAX_RECORDS, held, draftPath(), text,
+                                place_ == cfgpage::FLASH ? picoConfigPath.c_str() : nullptr);
+    iniFree(text);
     if (n < 0) { streamStop(); ffDone(FR_NOT_ENOUGH_CORE); return; }
     chk_n_ = static_cast<uint8_t>(n);
     chk_i_ = 0;

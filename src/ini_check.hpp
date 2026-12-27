@@ -114,8 +114,9 @@ int ini_check(char* text, size_t len, const IniCheckEnv& env,
 // when the RAM disks page measures, so it is given back to the figure.
 // draft: unless nullptr, the text the file draft_path is about to get
 // (Settings' unsaved changes) - checked in the place of that file.
+// gone: a file that will not be there any more then.
 int ini_check_run(void* fil, void* fno, IniCheckRecord* out, int max, uint32_t held,
-                  const char* draft_path = nullptr, const char* draft = nullptr);
+                  const char* draft_path = nullptr, const char* draft = nullptr, const char* gone = nullptr);
 
 // ---- ini_check_env.cpp (firmware) / the test ----
 void ini_check_env(IniCheckEnv& env);

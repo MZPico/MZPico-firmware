@@ -42,7 +42,8 @@ enum : uint8_t {
     cmdCLOSE = 0x54, cmdTELL = 0x55, cmdSIZE = 0x56,
     cmdRTCSETD = 0x60, cmdRTCSETT = 0x61, cmdRTCGETD = 0x62, cmdRTCGETT = 0x63,
     // MZPico extensions (docs/design/unicard-migration-plan.md)
-    cmdX_LISTVOL = 0x90, cmdX_RESTART = 0x91, cmdX_INIDEFAULT = 0x94, cmdX_GETCONFIG = 0x92, cmdX_WIFISTATUS = 0x93,
+    cmdX_LISTVOL = 0x90, cmdX_RESTART = 0x91,   // 0x94 was INIDEFAULT (v0.7.0)
+    cmdX_GETCONFIG = 0x92, cmdX_WIFISTATUS = 0x93,
     cmdX_INFO = 0x95, cmdX_SETSORT = 0x96, cmdX_SERVEDSUM = 0x97, cmdX_MOUNTS = 0x98, cmdX_SETCONFIG = 0x99, cmdX_COPY = 0x9A, cmdX_CLOUDMAX = 0x9B, cmdX_WIFISET = 0x9C, cmdX_CARDINFO = 0x9D, cmdX_WIFISCAN = 0x9E, cmdX_INI = 0x9F,
     // MZPico extensions continue at 0xB0 (0x90-0x9F full, NET uses 0xA0-0xA9)
     cmdX_AUDIOSET = 0xB0,
@@ -156,6 +157,12 @@ private:
     FRESULT draftPut(FRESULT r, char* text, size_t len);
     void draftSettle();
     FRESULT draftSave();
+    uint16_t draftPages() const;       // the pages with a star: the text's and Config's
+    void draftConfig(const char* key, form::Plan& p);   // the Config page's rows
+    void configState();                // ... and what they show
+    FRESULT draftLoad(bool previous);
+    const char* draftPath() const;     // the file the next Save writes
+    void draftScramble();              // unicard_wifi.cpp
     void draftDrop(bool reset);
     bool draftLevel(MZDevice* d, uint8_t ctrl);
     void draftWifiSet(const char* ssid, const char* pass);   // these three: unicard_wifi.cpp
@@ -187,7 +194,7 @@ private:
     uint8_t sts_pos_ = 0;              // 0..3, 4 = parked (reads 0x00)
     bool sts_err_ = false;
     uint8_t err_code_ = 0;
-    uint16_t sts_note_ = 0;            // status bytes 2 and 3 of a change, save or discard: draft_pages_
+    uint16_t sts_note_ = 0;            // status bytes 2 and 3 of a change, save or discard: draftPages()
 
     const char* fmt_ = "";             // remaining parameter format ('B' byte, 'S' string)
     uint8_t buf_[PARAM_BUFFER_SIZE];   // parameter input / command output
@@ -277,6 +284,9 @@ private:
     bool draft_open_ = false;
     char* draft_ = nullptr;
     uint16_t draft_pages_ = 0;         // the pages it changes (form::changed_pages); 0 exactly when draft_ is nullptr
+    uint8_t place_ = 0;                // the next Save writes to this volume (cfgpage::Place); 0 = to the file in use
+    bool loaded_ = false;              // the draft came from "Load ... settings": it waits for a restart
+    bool restart_due_ = false;         // such settings were saved, the card runs the old ones until it restarts
     char* draft_keep_ = nullptr;       // during a change: the text to go back to if it fails
     // the sound levels before Settings changed them
     struct Level { MZDevice* dev; uint8_t ctrl, value; };

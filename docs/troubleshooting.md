@@ -13,9 +13,9 @@
   line, a wrong port list) stops the card at boot, and it looks dead. Put the
   card on USB (MZ-800 off) or take out the SD card, and fix or remove
   `mzpico.ini` on a PC — without one on the SD card, the one on the internal
-  flash is used. A backup made by Setup is `mzpico.bak` next to it:
-  rename it to `mzpico.ini`. After an edit on a PC, **Setup → Config →
-  Check the config** finds such mistakes before the card restarts — as long
+  flash is used. `mzpico.bak` next to it holds the settings from before the
+  last save in Setup: rename it to `mzpico.ini`. After an edit on a PC, **Setup → Config →
+  Check for problems** finds such mistakes before the card restarts — as long
   as the card still runs with the old configuration.
 - **No `mzpico.ini` at all?** Without one on the SD card *and* on the
   internal flash, the card stops at boot. A blank flash is formatted (with
@@ -87,6 +87,30 @@ Delete or move something: RAM disk images (`pico_rd.img`, `ramdisk.img`) are
 usually the largest files on `flash:/`. The settings you had are not damaged,
 and the unsaved ones stay in memory as long as you do not leave Setup.
 Firmware up to v0.7.0 says "Disk error" instead.
+The backup `mzpico.bak` needs no room while saving (the old file only changes
+its name); an older `mzpico.bak` is given up first if that makes the save fit.
+You can also keep the settings on the other volume: Setup → Config →
+**Settings stored on**.
+
+## "sd:/ ini could not be moved"
+
+You moved the settings from `sd:/` to `flash:/`. They are written on
+`flash:/`, but `sd:/mzpico.ini` could not be renamed to `mzpico.bak`, and as
+long as it is there the card reads it first. Usually the SD card is
+write-protected: unlock it and save again.
+
+## Only `mzpico.bak` is left
+
+A save was cut off while it renamed the files: the power went off, or the
+card (a worn or loose SD card) refused both the last step and the way back. If
+Setup is still open, save again. Otherwise rename `mzpico.bak` to
+`mzpico.ini` on a PC: it is complete and holds the settings from before that
+save. A `mzpico.ini.tmp` next to it has the new ones, but it may be
+incomplete: use it only if you have looked through it and nothing is missing
+at its end. The card does not read `mzpico.bak` by itself: with nothing else it stops
+at the start, with a `mzpico.ini` on the other volume it uses that one.
+(After the explorer's "add to boot menu" the complete file is called
+`mzpico.ini.old`.)
 
 ## Restarting the card from Setup freezes the screen
 
@@ -104,11 +128,11 @@ Press RESET once: the card has restarted by then and the menu appears.
   needed): the saved password was scrambled by another MZPico — the SD card
   was moved from another card, or the `mzpico.ini` was copied from one. Each
   card can only read what it wrote itself. Press `CR`, pick the network and
-  enter the password again. (The same message appears if the
+  enter the password again, then save (**Exit → Save and exit**). (The same message appears if the
   `wifi_password_enc` line was damaged by hand-editing.)
 - **After a downgrade** to firmware v0.7.0 or older the card no longer
   connects: those versions do not know `wifi_password_enc`. Enter the
-  password again on Setup → WiFi (or put `wifi_password=` into the ini).
+  password again on its Settings → WiFi page (or put `wifi_password=` into the ini).
 - Hand-edited ini: a non-empty `wifi_password=` line always wins over
   `wifi_password_enc=`. To switch to an open network delete both lines.
 
@@ -120,7 +144,7 @@ Press RESET once: the card has restarted by then and the menu appears.
   Setup → Clock.
 - An hour or more off: pick your time zone in Setup → Clock. If the page
   says "Zone not understood", the zone text is wrong and Central Europe is
-  used — pick a zone from the list.
+  used — pick a zone from the list. Save it with **Exit → Save and exit**.
 
 ## Writing to the internal flash is slow
 

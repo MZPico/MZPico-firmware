@@ -91,14 +91,16 @@ the flash volume ever fails, the card still boots.
 
 You rarely need to edit it: **[Setup](settings.md)** (`S` in the boot
 menu) changes every setting on the MZ-800 itself — WiFi, sound, the clock,
-devices, images, ports — and keeps backups. The file reference, for editing
-on a PC, is [Configuration](configuration.md).
+devices, images, ports. Save on its **Exit** page to keep what you changed.
+Some changes, such as devices and their ports, are used only after the card
+restarts: choose *Save and restart* there. The file reference, for editing on a PC, is [Configuration](configuration.md).
 
 ## Resetting the MZ-800
 
 - One press of the MZ-800's **RESET** is a fast in-place reset of the card:
-  images mounted from the explorer are unmounted (the ones from
-  `mzpico.ini` stay), RAM disks keep their contents, and the WiFi connection
+  images mounted from the explorer are unmounted (the configured ones
+  stay; settings [loaded as a whole](settings.md#config) wait for the card's
+  restart), RAM disks keep their contents, and the WiFi connection
   survives.
 - **Two presses within a few seconds** restart the card completely. Press
   RESET once more afterwards if the menu does not appear (the card restarted

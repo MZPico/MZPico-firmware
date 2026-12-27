@@ -22,10 +22,18 @@ All notable changes to the MZPico firmware.
   levels, drives, the time zone and WiFi still act at once; dropping the
   changes takes them back, and so do **RESET and power-off**. A save that
   fails (a full `flash:/`) loses nothing: the changes stay and can be saved
-  again. Copy, restore and defaults on the Config page want the changes saved
-  or dropped first. The explorer's "add to boot menu" writes at once as
+  again. The explorer's "add to boot menu" writes at once as
   before. Protocol: `FORM` ops SAVE and DISCARD
   ([docs/unicard.md](docs/unicard.md#the-draft)).
+- **The Config page works like the other pages**
+  ([#59](https://github.com/MZPico/MZPico-firmware/issues/59)). *Settings
+  stored on* `sd:/` or `flash:/` moves the file with the next save; *Load
+  previous settings* and *Load default settings* put a whole set of settings
+  into Setup, with a star on every page that differs, and nothing is written
+  or used before you save and restart. The default settings keep the WiFi
+  network. Every save keeps the file from before as `mzpico.bak`; loading and
+  saving it goes back and forth. The page's old copy, swap and "write the
+  defaults" actions are gone, and with them the command `INIDEFAULT` 0x94.
 - **The Options page is now the last row of Devices**, *All settings
   (expert)...*: the same editor for every section and key of `mzpico.ini`.
 - **Setup grows from an ini editor into pages for everything the card
@@ -199,7 +207,7 @@ All notable changes to the MZPico firmware.
   Saving and restarting (*Exit*) list the problems of the `mzpico.ini` the
   card is about to load: with an error ("the menu may not come back") the
   answer defaults to No, with warnings only to Yes; without problems it
-  restarts as before. *Config → Check the config* shows the same list at
+  restarts as before. *Config → Check for problems* shows the same list at
   any time; `CR` on a problem opens the settings of its section and checks
   again afterwards. The check, the Devices page and boot use one port table,
   one list parser and one rule for two devices on a port
@@ -238,17 +246,28 @@ All notable changes to the MZPico firmware.
   the cursor, and "change this row" - the card checks the value, changes
   it through the SETCONFIG path and answers with the message to
   show). A new page of settings now costs flash on the Pico and nothing on
-  the Z80: setup's end of memory went from 0xC650 to 0xA043 with
-  all the new pages (12 KB free below the stack).
-  WiFi, Clock, Config and the Sound page's live preview and test tone stay
+  the Z80: setup's end of memory went from 0xC650 to 0x9966 with
+  all the new pages (14 KB free below the stack).
+  WiFi, Clock and the Sound page's live preview and test tone stay
   hand-written. `INI` 0x9F is unchanged (the Clock page still reads
   `[clock]` with it). One difference in a
   corner: a section with more keys than the list holds (28) shows the next
   hidden key after one is deleted, because the list is read from the file
   again after every change.
 
+- **The explorer says what lasts and what does not.** The `F1` panel is about
+  the file only (firmware version and IP address are in Setup), the `F3`
+  mount manager says "Mounted here: until RESET" and where to keep a disk
+  (Setup, Drives), and "add to boot menu" where the entry is edited.
+- **A power-off while `mzpico.ini` is saved** leaves a complete file in every
+  case: the old one is renamed, not deleted, before the new one takes its
+  name.
+
 ### Fixed
 
+- **Boot menu, `C` (cassette):** the screen was not cleared, so the prompt was
+  written into the menu ("Make ready CMTico") and the menu stayed on screen
+  while the card waited for the tape. Loading itself worked. Since v0.4.0.
 - **Changing a setting was refused ("Access denied") in a section with many
   blank lines** of an ini with LF line ends, and an ini could grow past the
   16 KB the card reads back. Both are older than this version.
