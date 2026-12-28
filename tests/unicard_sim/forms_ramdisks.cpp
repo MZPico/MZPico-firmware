@@ -165,7 +165,7 @@ int main(int argc, char** argv) {
             if (!strcmp(l, "RAMdisk") && recs[i * form::PAGE_SIZE] == form::K_FORM) at = (int)i;
             if (!strcmp(l, "Clock")) clock = (int)i;
         }
-        CHECK(at > 0 && clock == at + 1 && n <= 11, "RAMdisk in the page list (%d, Clock %d, %u pages)", at, clock, n);
+        CHECK(at > 0 && clock == at + 1 && n <= form::MAX_PAGES, "RAMdisk in the page list (%d, Clock %d, %u pages)", at, clock, n);
         CHECK(!page(def, "rdadv=").ok && !page(def, "rdadv=fdc").ok && !page(def, "rdadv=ramdisk").ok, "rdadv= of nothing");
     }
 

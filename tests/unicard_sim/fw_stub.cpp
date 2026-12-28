@@ -1,4 +1,4 @@
-// The firmware update (page "update") without the hardware: what was armed, and
+// The firmware update (page "Update") without the hardware: what was armed, and
 // where the file lies on a card that has no FAT here (tests/fw_update has one)
 #include "fw_lba.hpp"
 #include "fw_update.hpp"

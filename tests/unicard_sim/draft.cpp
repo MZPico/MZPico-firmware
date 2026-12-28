@@ -415,7 +415,7 @@ int main() {
     // --- 14. the stars follow every kind of change
     {
         open_with(BASE);
-        CHECK(g_labels.size() == 11 && g_labels[10] == "Exit" && g_labels[1] == "WiFi", "the page list of a Deluxe W");
+        CHECK(g_labels.size() == 12 && g_labels[11] == "Exit" && g_labels[1] == "WiFi", "the page list of a Deluxe W");
         set("dev=qd", form::ACT_NEXT, "qd", "enabled"); CHECK(stars() == "Devices", "'%s'", stars().c_str());
         CHECK(names(setconfig("psg", "volume", "35").pages()) == "Sound Devices", "SETCONFIG tells the same (a page above the eighth)");
         set("menu=key_e", form::ACT_NEXT, "", "Move up"); CHECK(stars("card") == "Sound Menu Devices", "any page's header: '%s'", stars("card").c_str());
@@ -643,7 +643,7 @@ int main() {
     set("dev=qd", form::ACT_NEXT, "qd", "enabled");
     CHECK(star(), "default ini");
     printf("default ini: %zu bytes\n", strlen(mzpico_default_ini));
-    // --- 16. the page "update" (issue #62): a firmware file, checked and armed
+    // --- 16. the page "Update" (issue #62): a firmware file, checked and armed
     {
         extern fwup_job* g_fw_armed; extern const char* g_fw_result; extern bool g_fw_ready;
         std::string img(400 * 256, '\x5a'), u;
@@ -663,23 +663,23 @@ int main() {
         }
         writefile(root + "/fw.uf2", u); writefile(root + "/cut.uf2", u.substr(0, 512 * 399));
         auto pick = [&](const char* f) {           // as Setup: the same SET until it is finished
-            std::string r = set("update", form::ACT_SET, "", "file", f);
-            for (int i = 0; i < 50 && r.find("!Checking") == 0; i++) r = set("update", form::ACT_SET, "", "file", "+");
+            std::string r = set("Update", form::ACT_SET, "", "file", f);
+            for (int i = 0; i < 50 && r.find("!Checking") == 0; i++) r = set("Update", form::ACT_SET, "", "file", "+");
             return r;
         };
-        auto lines = [&]() { std::string l; auto r = rows("update"); for (size_t i = 1; i < r.size(); i++) l += str(r[i], 4) + "|"; return l; };
+        auto lines = [&]() { std::string l; auto r = rows("Update"); for (size_t i = 1; i < r.size(); i++) l += str(r[i], 4) + "|"; return l; };
         open_with(BASE);
         CHECK(lines() == "File      pick...|Running   " + std::string("dev") + "|", "nothing picked: %s", lines().c_str());
-        CHECK(set("update", form::ACT_SET, "", "file", "+") == "#-1" && set("update", form::ACT_SET, "", "install") == "#-1", "nothing to go on with or to install");
-        CHECK(set("update", form::ACT_SET, "", "file", "sd:/fw.uf2").find("!Checking the file: ") == 0, "the first answer: not finished");
-        CHECK(set("update", form::ACT_SET, "", "install") == "#-1" && !g_fw_armed, "not while it is checked");
+        CHECK(set("Update", form::ACT_SET, "", "file", "+") == "#-1" && set("Update", form::ACT_SET, "", "install") == "#-1", "nothing to go on with or to install");
+        CHECK(set("Update", form::ACT_SET, "", "file", "sd:/fw.uf2").find("!Checking the file: ") == 0, "the first answer: not finished");
+        CHECK(set("Update", form::ACT_SET, "", "install") == "#-1" && !g_fw_armed, "not while it is checked");
         CHECK(pick("sd:/cut.uf2") == "!The file is damaged" && lines().find("Install") == std::string::npos, "a cut file");
         CHECK(pick("sd:/a.dsk") == "!Not a UF2 file", "another file");
         CHECK(pick("sd:/fw.uf2") == "The file is complete", "a good one: %s", pick("sd:/fw.uf2").c_str());
         CHECK(lines().find("File      fw.uf2|") == 0 && lines().find("|New       v1.2.3|Signature none|Install|") != std::string::npos, "%s", lines().c_str());
         CHECK(!g_fw_armed, "picking arms nothing");
         const int before = g_restarts;
-        CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed && g_fw_armed->blocks == 400 && g_fw_armed->extents == 1 && g_fw_armed->ext[0].lba == 5000, "armed");
+        CHECK(set("Update", form::ACT_SET, "", "install") == "" && g_fw_armed && g_fw_armed->blocks == 400 && g_fw_armed->extents == 1 && g_fw_armed->ext[0].lba == 5000, "armed");
         CHECK(g_restarts == before, "the restart is the Z80's to ask for");
         cmd(uc::cmdX_RESTART); st4();
         CHECK(g_restarts == before + 1 && g_fw_armed, "... and then runs it");
@@ -688,23 +688,23 @@ int main() {
         open_with(BASE);
         pick("sd:/fw.uf2");
         setconfig("qd", "enabled", "false");
-        CHECK(lines().find("Install") != std::string::npos && set("update", form::ACT_SET, "", "install") == "!Save or discard first: Exit" && !g_fw_armed, "not with unsaved changes");
+        CHECK(lines().find("Install") != std::string::npos && set("Update", form::ACT_SET, "", "install") == "!Save or discard first: Exit" && !g_fw_armed, "not with unsaved changes");
         discard();
-        CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed, "after the discard");
-        CHECK(!rows("update").empty() && !g_fw_armed, "another request in place of the restart: disarmed");
-        CHECK(set("update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && !fwup::session.job(), "no file: nothing armed");
+        CHECK(set("Update", form::ACT_SET, "", "install") == "" && g_fw_armed, "after the discard");
+        CHECK(!rows("Update").empty() && !g_fw_armed, "another request in place of the restart: disarmed");
+        CHECK(set("Update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && !fwup::session.job(), "no file: nothing armed");
         g_fw_ready = false; pick("sd:/fw.uf2");
-        CHECK(set("update", form::ACT_SET, "", "install") == "!The SD card is not ready" && !g_fw_armed, "no SD card");
+        CHECK(set("Update", form::ACT_SET, "", "install") == "!The SD card is not ready" && !g_fw_armed, "no SD card");
         g_fw_ready = true;
         discard(true);
         CHECK(!fwup::session.job(), "Setup left: the memory is free");
         open_with(BASE);
-        for (int k = 1; k < 4; k++) { g_mallocs = 0; g_fail_at = k; const std::string r = set("update", form::ACT_SET, "", "file", "sd:/fw.uf2"); g_fail_at = 0; CHECK(r[0] == '!' || r[0] == '#', "allocation %d: %s", k, r.c_str()); }
+        for (int k = 1; k < 4; k++) { g_mallocs = 0; g_fail_at = k; const std::string r = set("Update", form::ACT_SET, "", "file", "sd:/fw.uf2"); g_fail_at = 0; CHECK(r[0] == '!' || r[0] == '#', "allocation %d: %s", k, r.c_str()); }
         // how the last one ended is on the Card page
         CHECK(row("card", "Update") == "(no row)", "no update yet");
         g_fw_result = "installed"; CHECK(row("card", "Update") == "Update   installed", "%s", row("card", "Update").c_str()); g_fw_result = "";
         device_count = 1; strcpy(devices[0].name, "flash");
-        CHECK(lines().find("File") == 0 && rows("update")[1][1] & form::F_LOCK, "no SD card: nothing to pick");
+        CHECK(lines().find("File") == 0 && rows("Update")[1][1] & form::F_LOCK, "no SD card: nothing to pick");
         strcpy(devices[0].name, "sd"); device_count = 2;
         discard(true);
 
@@ -723,8 +723,8 @@ int main() {
         };
         g_sim_server = [](const char* u, CloudRawSink* s, CloudCompleteFn d, void* c) { if (sink) return false; url = u; sink = s; done = d; ctx = c; asked++; if (!hold) answer(); return true; };
         auto run = [&](const char* key) {          // as Setup: the same SET until it is finished
-            std::string r = set("update", form::ACT_SET, "", key), all = r;
-            for (int i = 0; i < 100 && (r.find("!Asking") == 0 || r.find("!Downloading") == 0 || r.find("!Checking") == 0); i++) { r = set("update", form::ACT_SET, "", key, "+"); if (all.find(r) == std::string::npos) all += "|" + r; }
+            std::string r = set("Update", form::ACT_SET, "", key), all = r;
+            for (int i = 0; i < 100 && (r.find("!Asking") == 0 || r.find("!Downloading") == 0 || r.find("!Checking") == 0); i++) { r = set("Update", form::ACT_SET, "", key, "+"); if (all.find(r) == std::string::npos) all += "|" + r; }
             return all;
         };
         auto ends = [](const std::string& s, const char* e) { const size_t n = strlen(e); return s.size() >= n && !s.compare(s.size() - n, n, e); };
@@ -738,7 +738,7 @@ int main() {
         const std::string there = root + "/mzpico-update.uf2", tmp = root + "/mzpico-update.tmp";
         auto exists = [](const std::string& f) { return access(f.c_str(), F_OK) == 0; };
         // where the cursor goes: the row's text
-        auto at = [&]() { const uint8_t r = g_last_row; auto l = rows("update"); return r + 1u < l.size() ? str(l[r + 1], 4) : std::string("?"); };
+        auto at = [&]() { const uint8_t r = g_last_row; auto l = rows("Update"); return r + 1u < l.size() ? str(l[r + 1], 4) : std::string("?"); };
 
         open_with(BASE);
         CHECK(lines().find("Latest") == std::string::npos, "a board without WiFi");
@@ -747,7 +747,7 @@ int main() {
         CHECK(asked == 0, "asked without being told to");
         CHECK(run("latest") == "WiFi is not connected", "%s", run("latest").c_str());
         g_sim_wifi_state = CloudWifiState::CONNECTED;
-        CHECK(set("update", form::ACT_SET, "", "latest", "+") == "#-1" && set("update", form::ACT_SET, "", "download", "+") == "#-1", "nothing to go on with");
+        CHECK(set("Update", form::ACT_SET, "", "latest", "+") == "#-1" && set("Update", form::ACT_SET, "", "download", "+") == "#-1", "nothing to go on with");
         CHECK(run("download") == "No newer version", "%s", run("download").c_str());
         file = sign("test"); latest = "v1.2.3 " + std::to_string(file.size()) + "\n";
         CHECK(run("latest") == "!Asking the server|There is a newer version" && at() == "Download", "%s, %s", run("latest").c_str(), at().c_str());
@@ -757,8 +757,8 @@ int main() {
         CHECK(r.find("!Downloading: 0%|!Downloading: 8%") == 0 && r.find("|!Checking the file: ") != std::string::npos && ends(r, "|!Checking the signature|The file is complete") && at() == "Install", "%s, %s", r.c_str(), at().c_str());
         CHECK(lines() == "File      mzpico-update.uf2|Running   dev|Latest    v1.2.3|New       v1.2.3|Signature good|Install|", "%s", lines().c_str());
         CHECK(exists(there) && !exists(tmp) && readfile(there) == file && !g_fw_armed, "the file");
-        CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed, "it can be installed");
-        CHECK(set("update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && lines().find("|Download|") != std::string::npos, "offered again: %s", lines().c_str());
+        CHECK(set("Update", form::ACT_SET, "", "install") == "" && g_fw_armed, "it can be installed");
+        CHECK(set("Update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && lines().find("|Download|") != std::string::npos, "offered again: %s", lines().c_str());
         // the same file picked by hand
         CHECK(pick("sd:/mzpico-update.uf2") == "The file is complete" && lines().find("Signature good|") != std::string::npos, "%s", lines().c_str());
         // no good signature: refused and gone, while such a file on the SD card is up to the user
@@ -766,7 +766,7 @@ int main() {
             file = strcmp(k, "none") ? sign(k) : u; unlink(there.c_str());
             r = run("download");
             CHECK(ends(r, "|Refused: no good signature") && at() == "Download" && !exists(there) && !exists(tmp), "%s: %s, %s", k, r.c_str(), at().c_str());
-            CHECK(set("update", form::ACT_SET, "", "install") == "#-1" && lines().find("Install") == std::string::npos, "%s: Install", k);
+            CHECK(set("Update", form::ACT_SET, "", "install") == "#-1" && lines().find("Install") == std::string::npos, "%s: Install", k);
         }
         writefile(root + "/bad.uf2", file);
         CHECK(pick("sd:/bad.uf2") == "The signature is NOT VALID" && lines().find("|Signature NOT VALID|Install|") != std::string::npos, "%s", lines().c_str());
@@ -774,17 +774,17 @@ int main() {
         CHECK(ends(run("download"), "|The file is complete"), "the spare key");
         // ESC: while it asks, downloads, checks
         hold = true;
-        CHECK(set("update", form::ACT_SET, "", "latest") == "!Asking the server" && set("update", form::ACT_SET, "", "latest", "") == "Stopped", "stopped asking");
+        CHECK(set("Update", form::ACT_SET, "", "latest") == "!Asking the server" && set("Update", form::ACT_SET, "", "latest", "") == "Stopped", "stopped asking");
         CHECK(run("latest") == "Still busy, try again", "%s", run("latest").c_str());
         hold = false; answer();
         CHECK(ends(run("latest"), "There is a newer version"), "again");
-        CHECK(set("update", form::ACT_SET, "", "download") == "!Downloading: 0%" && exists(tmp) && set("update", form::ACT_SET, "", "download", "") == "Stopped" && !exists(tmp) && !fwup::fetch.busy(), "stopped downloading");
-        unlink(there.c_str()); r = set("update", form::ACT_SET, "", "download");
-        for (int i = 0; i < 50 && r.find("!Checking") != 0; i++) r = set("update", form::ACT_SET, "", "download", "+");
-        CHECK(r.find("!Checking") == 0 && set("update", form::ACT_SET, "", "download", "") == "Stopped" && fwup::session.state() == fwup::IDLE && !exists(tmp) && !exists(there), "stopped checking: %s", r.c_str());
+        CHECK(set("Update", form::ACT_SET, "", "download") == "!Downloading: 0%" && exists(tmp) && set("Update", form::ACT_SET, "", "download", "") == "Stopped" && !exists(tmp) && !fwup::fetch.busy(), "stopped downloading");
+        unlink(there.c_str()); r = set("Update", form::ACT_SET, "", "download");
+        for (int i = 0; i < 50 && r.find("!Checking") != 0; i++) r = set("Update", form::ACT_SET, "", "download", "+");
+        CHECK(r.find("!Checking") == 0 && set("Update", form::ACT_SET, "", "download", "") == "Stopped" && fwup::session.state() == fwup::IDLE && !exists(tmp) && !exists(there), "stopped checking: %s", r.c_str());
         // a Z80 reset in the middle, with core 0 still writing
         hold = true;
-        set("update", form::ACT_SET, "", "download");
+        set("Update", form::ACT_SET, "", "download");
         dev->softReset();
         CHECK(!fwup::fetch.busy(), "reset");
         hold = false; answer();
@@ -792,12 +792,12 @@ int main() {
         CHECK(!fwup::Fetch::held(), "the memory of the stopped download is not freed");
         CHECK(ends(run("download"), "|The file is complete") && !exists(tmp), "after the reset");
         // memory: every allocation of it fails once
-        for (int k = 1; k < 12; k++) { set("update", form::ACT_SET, "", "file", ""); g_mallocs = 0; g_fail_at = k; r = run("download"); g_fail_at = 0;
+        for (int k = 1; k < 12; k++) { set("Update", form::ACT_SET, "", "file", ""); g_mallocs = 0; g_fail_at = k; r = run("download"); g_fail_at = 0;
             CHECK(ends(r, "Not enough memory") || ends(r, "The file is complete") || r[0] == '#', "allocation %d: %s", k, r.c_str()); }
         // no SD card
         device_count = 1; strcpy(devices[0].name, "flash");
-        set("update", form::ACT_SET, "", "file", ""); latest = "v1.2.3 204800\n"; run("latest");
-        { auto l = rows("update"); CHECK(str(l.back(), 4) == "Download" && l.back()[1] & form::F_LOCK, "no SD card: %s", lines().c_str()); }
+        set("Update", form::ACT_SET, "", "file", ""); latest = "v1.2.3 204800\n"; run("latest");
+        { auto l = rows("Update"); CHECK(str(l.back(), 4) == "Download" && l.back()[1] & form::F_LOCK, "no SD card: %s", lines().c_str()); }
         strcpy(devices[0].name, "sd"); device_count = 2;
         g_sim_server = nullptr; g_sim_wifi_state = CloudWifiState::NOT_SUPPORTED;
         discard(true);

@@ -1,6 +1,5 @@
 #pragma once
-// The Setup page "update" (issues #62 and #63), opened with CR on the Card
-// page: a firmware file is picked from the SD card or downloaded, checked and
+// The Setup page "Update" (issues #62 and #63): a firmware file is picked from the SD card or downloaded, checked and
 // installed.
 //
 //   file      W_FILE: SET opens the file. Its answer is RES_MORE until the

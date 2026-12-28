@@ -826,8 +826,9 @@ static const struct PageEntry { uint8_t kind; const char* label; uint8_t board; 
     { K_CLOCK, "Clock", 0 },
     { K_FORM, menu_page::LIST, 0 }, // the boot menu's entries, what starts at power-on
     { K_FORM, cfgpage::PAGE, 0 },   // where the ini is, whole settings loaded (setup_page_config.cpp)
-    { K_FORM, rxpage::PAGE, 2 },    // files from a PC's browser (setup_page_receive.cpp)
     { K_FORM, DEVICES, 0 },         // advanced: on/off and base ports, every key
+    { K_FORM, rxpage::PAGE, 2 },    // files from a PC's browser (setup_page_receive.cpp)
+    { K_FORM, updpage::PAGE, 0 },   // another firmware version (setup_page_update.cpp)
     { K_EXIT, "Exit", 0 },          // last: save, restart, leave
 };
 static_assert(sizeof(PAGES) / sizeof(PAGES[0]) <= MAX_PAGES, "a bit per page, and the Z80's table");

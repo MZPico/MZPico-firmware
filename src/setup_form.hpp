@@ -53,7 +53,7 @@
 // checked against the other devices' ports, src/dev_ports.hpp - and a link
 // to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
 // page's advanced rows), "RAMdisk" and "rdadv=<section>" (the RAM disks
-// page and its cow details: setup_page_ramdisks.hpp), "update" (a firmware
+// page and its cow details: setup_page_ramdisks.hpp), "Update" (a firmware
 // file: setup_page_update.hpp). Values are read from the loaded ini on
 // every call and written through the SETCONFIG path; nothing is cached but
 // the unsaved draft.

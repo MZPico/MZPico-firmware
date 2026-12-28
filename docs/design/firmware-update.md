@@ -2,7 +2,7 @@
 
 From the SD card (issue [#62](https://github.com/MZPico/MZPico-firmware/issues/62))
 and over the air ([#63](https://github.com/MZPico/MZPico-firmware/issues/63)). For users:
-[Setup → Card](../settings.md#updating-the-firmware).
+[Setup → Update](../settings.md#update).
 
 | Part | File |
 |------|------|
@@ -11,7 +11,7 @@ and over the air ([#63](https://github.com/MZPico/MZPico-firmware/issues/63)). F
 | The file being checked, a piece per call; the job for the installer | `src/fw_session.*`, `src/fw_lba.*` |
 | The signature | `src/fw_sign.*`, `src/fw_keys.inc`, `scripts/fw_sign.py`, `src/fw_mbedtls.h` |
 | The latest version and its file from the server | `src/fw_fetch.*`, `cloud_submit_raw()` in `src/cloud_fs.cpp`; the server: mz-catalog, `workers/api-shim/firmware.js` |
-| Setup's page `update` | `src/setup_page_update.*`, `src/mz_devices/unicard_update.cpp`, `fw_install()` in the manager's `setup.c` |
+| Setup's page `Update` | `src/setup_page_update.*`, `src/mz_devices/unicard_update.cpp`, `fw_install()` in the manager's `setup.c` |
 | Replacing the firmware | `src/fw_install.*` (the order), `src/fw_update.*` (the hardware) |
 
 ## The mark

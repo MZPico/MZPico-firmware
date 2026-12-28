@@ -38,7 +38,7 @@ NTP time and NET multiplayer, at the cost of some RAM.
 3. The Pico reboots with the new firmware.
 
 From v0.8.0 on, the next versions can be installed from the SD card, without a
-PC: [Setup → Card](settings.md#updating-the-firmware).
+PC: [Setup → Update](settings.md#update).
 
 Updating the firmware never touches the files on the flash volume or the SD
 card — with one exception:

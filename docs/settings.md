@@ -23,7 +23,7 @@ Setup is the program on the MZ-800 itself that changes how the card works
 | Keep what I changed, or drop it | [Exit](#exit) → *Save*, *Save and exit*, *Discard changes* |
 | Make a change take effect | [Exit](#exit) → *Save and restart* |
 | See the firmware version, free space, the SD card | [Card](#card) |
-| Install another firmware version from the SD card | [Card](#updating-the-firmware) → `CR` |
+| Install another firmware version, from the SD card or (Pico W) over WiFi | [Update](#update) |
 
 ## The screen
 
@@ -41,14 +41,15 @@ need:
 | [Clock](#clock) | every board |
 | [Menu](#menu) | every board |
 | [Config](#config) | every board |
-| [Receive](#receive) | Pico W boards |
 | [Devices](#devices) | every board |
+| [Receive](#receive) | Pico W boards |
+| [Update](#update) | every board |
 | [Exit](#exit) | every board |
 
 | Key | Action |
 |-----|--------|
 | Cursor Up / Down | Pick a page |
-| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network, and `A` opens its advanced settings; on the Card page `CR` opens the [firmware update](#updating-the-firmware), `R` refreshes) |
+| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network, and `A` opens its advanced settings; on the Card page `R` refreshes) |
 | inside a page | Up / Down pick a row, `CR` edits or runs it, `ESC` back to the page list |
 | `ESC` (in the page list) | To the [Exit](#exit) page: from there Setup is saved and left |
 
@@ -126,61 +127,6 @@ What the card is and what it holds:
 
 `R` refreshes the page. The first look at a large SD card can take a few
 seconds (its free space is counted once).
-
-### Updating the firmware
-
-`CR` on the Card page. A new firmware version is installed from the SD card,
-without a PC; the files and settings on `flash:/` and `sd:/` stay. A Pico W can
-also [download it](#downloading-it-pico-w).
-
-1. Copy the release's `.uf2` for **your** board, flash size and Pico
-   ([which file](getting-started.md#firmware-files)) to the SD card.
-2. *File*: `CR` and pick it. The card reads the whole file and checks that it
-   is complete and made for this very board; anything else is refused, and so
-   are the flash formatter and firmware from before v0.8.0, which does not
-   say what board it is for.
-3. The page shows the running and the new version. *Install*, `Y`.
-4. **Do not switch off.** The screen counts the seconds; it should take well
-   under a minute. Then the new firmware answers, the Card page shows its
-   version and the line *Update: installed*, and any key leads to the boot
-   menu.
-
-The way back to an older version is the same, as far back as v0.8.0.
-
-*Signature* says where the file comes from:
-
-| Signature | |
-|-----------|---|
-| `good` | An official release, unchanged |
-| `none` | Your own build, or a release that was not signed. *Unsigned file!* - install it only if you trust where it is from |
-| `NOT VALID` | Signed, but changed since, or signed by somebody else. Do not install it unless you know why |
-| `not checked` | The running firmware has no key to check signatures with |
-
-Unsaved changes have to be saved or discarded first: the card restarts.
-
-#### Downloading it (Pico W)
-
-Needs WiFi and an SD card with some 2 MB free. The card never looks for a new
-version by itself.
-
-1. *Latest*: `CR` asks `api.mzpico.com` for the latest release. The request
-   says which board it is for, nothing else.
-2. *Download* appears when that is newer than the running version: `CR`, `Y`.
-   The file goes to `sd:/mzpico-update.uf2` and is checked; `ESC` (hold it for a
-   moment) stops it. Nothing is installed yet.
-3. *Install*, as above.
-
-A downloaded file is refused, and deleted, unless its signature is good and it
-is the version that was offered.
-
-#### If something goes wrong
-
-**If the power fails** while the firmware is being written, the card has no
-firmware for the moment: the MZ-800 starts without the boot menu. Nothing on
-`flash:/` is lost. Connect the Pico to a PC - it shows up as the `RPI-RP2`
-drive by itself - and copy the same `.uf2` onto it, as in
-[Flashing](getting-started.md#flashing). When the line on the Card page says
-*not done*, nothing was changed and the old firmware runs.
 
 ## WiFi
 
@@ -599,41 +545,6 @@ The page shows the first `[pico_rd]` and the first `[ramdisk]` section; more
 of them, the I/O ports and every other key are on [Devices](#devices), in its
 per-device pages and [All settings](#all-settings). Those do not check the fit.
 
-## Receive
-
-*(Pico W)* Files from a PC onto the SD card or the internal flash, over
-WiFi: the card stays in the MZ-800, and the PC needs only a browser.
-
-![Setup: the Receive page, waiting for files](../resources/screenshots/settings-receive.png)
-
-1. **Into** is the folder the files go to. `CR` opens the list of folders:
-   go into one and pick `<this folder>`, or press `F1` with the cursor on
-   it. `DEL` goes back to the SD card's root (without an SD card: `flash:/`).
-2. Go to **Start**, press `CR`, then `Y`. The page shows a four-digit code:
-   `Code 4567: waiting`.
-3. On the PC open the address the page shows, type the code and drop the
-   files on the page (or pick them).
-4. The MZ-800 shows how far each file is. `ESC` ends it.
-
-![The web page that sends files to the card](../resources/screenshots/receive-page.png)
-
-Good to know:
-
-- The card takes files **only while this page is waiting for them**, and only
-  with the code, a new one at every start. Ten wrong codes end it.
-- A file that exists already is replaced only after the browser has asked
-  you. A file that is in use (a mounted disk image) is refused, and so is
-  replacing files in a folder a drive shows as a disk: eject it first
-  ([Drives](#drives)).
-- A file gets its name when all of it has arrived. If the connection breaks
-  or you press `ESC`, nothing of it stays and the old file is untouched.
-- Letters with accents lose them in the file name, and characters the card
-  cannot use become `_`.
-- An `mzpico.ini` sent this way counts after **Restart the card**
-  ([Exit](#exit)). It cannot be replaced while Setup has unsaved changes.
-- Your network carries the files unencrypted, as it does everything the card
-  sends and receives.
-
 ## Devices
 
 Which devices the card emulates and on which I/O ports — an advanced page:
@@ -780,6 +691,97 @@ The key list with types, ranges and defaults comes from the firmware, so it
 always matches the firmware version — see [Configuration](configuration.md).
 
 ![Setup: editing a section](../resources/screenshots/settings-options-keys.png)
+
+## Receive
+
+*(Pico W)* Files from a PC onto the SD card or the internal flash, over
+WiFi: the card stays in the MZ-800, and the PC needs only a browser.
+
+![Setup: the Receive page, waiting for files](../resources/screenshots/settings-receive.png)
+
+1. **Into** is the folder the files go to. `CR` opens the list of folders:
+   go into one and pick `<this folder>`, or press `F1` with the cursor on
+   it. `DEL` goes back to the SD card's root (without an SD card: `flash:/`).
+2. Go to **Start**, press `CR`, then `Y`. The page shows a four-digit code:
+   `Code 4567: waiting`.
+3. On the PC open the address the page shows, type the code and drop the
+   files on the page (or pick them).
+4. The MZ-800 shows how far each file is. `ESC` ends it.
+
+![The web page that sends files to the card](../resources/screenshots/receive-page.png)
+
+Good to know:
+
+- The card takes files **only while this page is waiting for them**, and only
+  with the code, a new one at every start. Ten wrong codes end it.
+- A file that exists already is replaced only after the browser has asked
+  you. A file that is in use (a mounted disk image) is refused, and so is
+  replacing files in a folder a drive shows as a disk: eject it first
+  ([Drives](#drives)).
+- A file gets its name when all of it has arrived. If the connection breaks
+  or you press `ESC`, nothing of it stays and the old file is untouched.
+- Letters with accents lose them in the file name, and characters the card
+  cannot use become `_`.
+- An `mzpico.ini` sent this way counts after **Restart the card**
+  ([Exit](#exit)). It cannot be replaced while Setup has unsaved changes.
+- Your network carries the files unencrypted, as it does everything the card
+  sends and receives.
+
+## Update
+
+Installs another firmware version from the SD card, without a PC; the files and settings on `flash:/` and `sd:/` stay. A Pico W can
+also [download it](#downloading-it-pico-w).
+
+![Setup: the Update page](../resources/screenshots/settings-update.png)
+
+1. Copy the release's `.uf2` for **your** board, flash size and Pico
+   ([which file](getting-started.md#firmware-files)) to the SD card.
+2. *File*: `CR` and pick it. The card reads the whole file and checks that it
+   is complete and made for this very board; anything else is refused, and so
+   are the flash formatter and firmware from before v0.8.0, which does not
+   say what board it is for.
+3. The page shows the running and the new version. *Install*, `Y`.
+4. **Do not switch off.** The screen counts the seconds; it should take well
+   under a minute. Then the new firmware answers, the Card page shows its
+   version and the line *Update: installed*, and any key leads to the boot
+   menu.
+
+The way back to an older version is the same, as far back as v0.8.0.
+
+*Signature* says where the file comes from:
+
+| Signature | |
+|-----------|---|
+| `good` | An official release, unchanged |
+| `none` | Your own build, or a release that was not signed. *Unsigned file!* - install it only if you trust where it is from |
+| `NOT VALID` | Signed, but changed since, or signed by somebody else. Do not install it unless you know why |
+| `not checked` | The running firmware has no key to check signatures with |
+
+Unsaved changes have to be saved or discarded first: the card restarts.
+
+### Downloading it (Pico W)
+
+Needs WiFi and an SD card with some 2 MB free. The card never looks for a new
+version by itself.
+
+1. *Latest*: `CR` asks `api.mzpico.com` for the latest release. The request
+   says which board it is for, nothing else.
+2. *Download* appears when that is newer than the running version: `CR`, `Y`.
+   The file goes to `sd:/mzpico-update.uf2` and is checked; `ESC` (hold it for a
+   moment) stops it. Nothing is installed yet.
+3. *Install*, as above.
+
+A downloaded file is refused, and deleted, unless its signature is good and it
+is the version that was offered.
+
+### If something goes wrong
+
+**If the power fails** while the firmware is being written, the card has no
+firmware for the moment: the MZ-800 starts without the boot menu. Nothing on
+`flash:/` is lost. Connect the Pico to a PC - it shows up as the `RPI-RP2`
+drive by itself - and copy the same `.uf2` onto it, as in
+[Flashing](getting-started.md#flashing). When the line on the Card page says
+*not done*, nothing was changed and the old firmware runs.
 
 ## Exit
 
