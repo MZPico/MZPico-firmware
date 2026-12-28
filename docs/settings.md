@@ -604,6 +604,8 @@ per-device pages and [All settings](#all-settings). Those do not check the fit.
 *(Pico W)* Files from a PC onto the SD card or the internal flash, over
 WiFi: the card stays in the MZ-800, and the PC needs only a browser.
 
+![The web page that sends files to the card](../resources/screenshots/receive-page.png)
+
 ```
 Files from a PC, over WiFi
 http://192.168.1.50:8080
