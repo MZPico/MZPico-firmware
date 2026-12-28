@@ -285,6 +285,9 @@ target_link_libraries(mzpico
 
 if(USE_PICO_W)
     # Polling architecture (we will poll on core1)
+    # The network library for size: 14 KB of the Pico W image, which is nearly full
+    file(GLOB_RECURSE LWIP_SOURCES ${PICO_SDK_PATH}/lib/lwip/src/*.c)
+    set_source_files_properties(${LWIP_SOURCES} PROPERTIES COMPILE_OPTIONS "-Os")
     target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http pico_lwip_sntp)
     target_compile_definitions(mzpico PRIVATE USE_PICO_W PICO_CYW43_ARCH_POLL)
     # the scrambled WiFi password (src/wifi_secret.cpp): board ID, nonce
