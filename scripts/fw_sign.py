@@ -74,7 +74,7 @@ def load(path):
             page[SIG_AT:SIG_AT + 64] = bytes(64)
         h.update(page)
     if at is None:
-        sys.exit("%s: no MZPico firmware (or from before v0.9.0)" % path)
+        sys.exit("%s: no MZPico firmware (or from before v0.8.0)" % path)
     return data, at, h.digest()
 
 

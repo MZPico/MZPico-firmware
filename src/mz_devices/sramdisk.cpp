@@ -58,6 +58,9 @@ int SRamDisk::readConfig(dictionary *ini) {
     return setDriveContent(image, in_ram);
 }
 
+// Never inlined: where `src` is a known array GCC 14 (the release build) copies
+// from a second one of its own making, 34 KB for the menu and the explorer
+__attribute__((noinline, noclone))
 int SRamDisk::loadMzf(const uint8_t* src, size_t src_size, bool in_ram) {
     size = std::max<size_t>(size, src_size);
 
