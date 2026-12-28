@@ -1,0 +1,95 @@
+// See fw_session.hpp. FatFS only; where a piece of the file lies on the SD
+// card is asked in fw_lba.cpp (the host test of the protocol has no FAT).
+#include "fw_session.hpp"
+#include "fw_lba.hpp"
+#include <new>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+namespace fwup {
+
+Session session;
+
+struct Session::Work {
+    FIL f;                              // ~600 bytes: never on the 4 KB core stack
+    bool opened;
+    fwimg::Checker check;
+    fwup_job job;                       // its sector buffer is the read buffer while checking
+};
+
+const char* Session::version() const { return state_ == READY ? w_->check.version() : ""; }
+
+uint8_t Session::percent() const {
+    return !w_ || !w_->check.blocks() ? 0 : (uint8_t)(w_->check.done() * 100 / w_->check.blocks());
+}
+
+fwup_job* Session::job() { return state_ == READY ? &w_->job : nullptr; }
+
+void Session::drop() {
+    if (w_) {
+        if (w_->opened) f_close(&w_->f);
+        delete w_;
+    }
+    w_ = nullptr;
+    state_ = IDLE;
+    path_[0] = 0;
+}
+
+bool Session::fail(const char* why) {
+    drop();
+    snprintf(why_, sizeof(why_), "%s", why);
+    return false;
+}
+
+bool Session::open(const char* path) {
+    drop();
+    // the installer reads the SD card itself; flash:/ is no place to read from
+    // while the flash is written
+    if (strncasecmp(path, "sd:/", 4)) return fail("Pick it from the SD card");
+    if (strlen(path) >= sizeof(path_)) return fail("The path is too long");
+    w_ = new (std::nothrow) Work();
+    if (!w_) return fail("Not enough memory");
+    if (f_open(&w_->f, path, FA_READ) != FR_OK) return fail("The file does not open");
+    w_->opened = true;
+    if ((uint64_t)f_size(&w_->f) > 0x7FFFFFFF) return fail(fwimg::text(fwimg::NOT_UF2));
+    if (const fwimg::Err e = w_->check.begin(fw_mark, (uint32_t)f_size(&w_->f))) return fail(fwimg::text(e));
+    strcpy(path_, path);
+    state_ = CHECKING;
+    return true;
+}
+
+bool Session::step() {
+    if (state_ != CHECKING) return state_ == READY;
+    fwimg::Checker& c = w_->check;
+    fwup_job& j = w_->job;
+    const uint32_t chunk = lba_chunk(w_->f, FWUP_SECTOR / fwimg::BLOCK);
+    for (uint32_t left = 128; left && c.done() < c.blocks(); ) {       // 64 KB a call
+        uint32_t n = c.blocks() - c.done();
+        if (n > chunk) n = chunk;
+        UINT got = 0;
+        if (f_read(&w_->f, j.sector, n * fwimg::BLOCK, &got) != FR_OK || got != n * fwimg::BLOCK) return fail("The SD card has an error");
+        const uint32_t lba = lba_of(w_->f, c.done());
+        fwup_extent* x = j.extents ? &j.ext[j.extents - 1] : nullptr;
+        if (x && x->lba + x->blocks == lba) x->blocks += n;
+        else {
+            if (j.extents == FWUP_EXTENTS) return fail("In too many pieces: copy it");
+            j.ext[j.extents++] = { lba, n };
+        }
+        for (uint32_t i = 0; i < n; i++)
+            if (const fwimg::Err e = c.block(j.sector + i * fwimg::BLOCK)) return fail(fwimg::text(e));
+        left -= n < left ? n : left;
+    }
+    if (c.done() < c.blocks()) return true;
+    if (f_size(&w_->f) % fwimg::BLOCK) return fail(fwimg::text(fwimg::INCOMPLETE));
+    if (const fwimg::Err e = c.finish()) return fail(fwimg::text(e));
+    f_close(&w_->f);
+    w_->opened = false;
+    j.blocks = c.blocks();
+    j.crc = c.crc();
+    state_ = READY;
+    return true;
+}
+
+}  // namespace fwup

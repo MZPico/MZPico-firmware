@@ -5,12 +5,12 @@
 set -e
 cd "$(dirname "$0")"
 R=../../src
-I="-I stubs -I $R -I $R/mz_devices -I $R/byte_source"
+I="-DPICO_FLASH_SIZE_BYTES=2097152 -DMZPICO_FS_BASE=0xE0000 -I stubs -I $R -I $R/mz_devices -I $R/byte_source"
 # the pages in files of their own: setup_form.cpp calls into all of them
-PAGES="$R/setup_changes.cpp $R/setup_page_config.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp"
+PAGES="$R/setup_changes.cpp $R/setup_page_config.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp $R/setup_page_update.cpp $R/fw_mark.cpp"
 FORMS="$R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES"
 ENV="$R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp"
-UNICARD="stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/ini_check.cpp $R/ini_check_run.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $FORMS $ENV /tmp/unicard_sim_default_ini.cpp"
+UNICARD="stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/mz_devices/unicard_update.cpp $R/fw_image.cpp $R/fw_session.cpp fw_stub.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/ini_check.cpp $R/ini_check_run.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $FORMS $ENV /tmp/unicard_sim_default_ini.cpp"
 FAILED=$(mktemp); trap 'rm -f "$FAILED"' EXIT
 build() { { g++ -std=c++17 -O1 -w "$@" || echo "$*" >> "$FAILED"; } & }
 
@@ -29,9 +29,9 @@ for name in $BOARDS; do
     case $name in
     frugal) B="" ;; deluxe) B="-DBOARD_DELUXE" ;; deluxe_w) B="-DBOARD_DELUXE -DUSE_PICO_W" ;; frugal_w) B="-DUSE_PICO_W" ;;
     esac
-    build $B -DFORMS_BOARD=\"$name\" -I $R -I /tmp forms.cpp $FORMS forms_env.cpp forms_sram_env.cpp -o /tmp/forms_test_$name
-    build $B -DFORMS_BOARD=\"$name\" -I $R -I /tmp forms_ramdisks.cpp $R/ini_check.cpp $FORMS forms_sram_env.cpp -o /tmp/forms_ramdisks_$name
-    build $B -DFORMS_BOARD=\"$name\" -I $R -I /tmp forms_sram.cpp $R/ini_check.cpp $FORMS -o /tmp/forms_sram_$name
+    build $B -DFORMS_BOARD=\"$name\" -DPICO_FLASH_SIZE_BYTES=2097152 -DMZPICO_FS_BASE=0xE0000 -I $R -I /tmp forms.cpp $FORMS forms_env.cpp forms_sram_env.cpp -o /tmp/forms_test_$name
+    build $B -DFORMS_BOARD=\"$name\" -DPICO_FLASH_SIZE_BYTES=2097152 -DMZPICO_FS_BASE=0xE0000 -I $R -I /tmp forms_ramdisks.cpp $R/ini_check.cpp $FORMS forms_sram_env.cpp -o /tmp/forms_ramdisks_$name
+    build $B -DFORMS_BOARD=\"$name\" -DPICO_FLASH_SIZE_BYTES=2097152 -DMZPICO_FS_BASE=0xE0000 -I $R -I /tmp forms_sram.cpp $R/ini_check.cpp $FORMS -o /tmp/forms_sram_$name
 done
 # The Drives page against the real floppy controller and Quick Disk: what a
 # SET mounts, what a discard and a Z80 reset bring back

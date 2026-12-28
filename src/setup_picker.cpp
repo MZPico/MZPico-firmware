@@ -38,6 +38,7 @@ bool accepts(uint8_t accept, const char* name) {
     case A_MZQ_DIR: return ext_is(name, "MZQ");
     case A_MZF:     return ext_is(name, "MZF|M12");
     case A_RUN:     return ext_is(name, "MZF|M12|DSK|MZQ");
+    case A_UF2:     return ext_is(name, "UF2");
     default:        return true;
     }
 }
@@ -48,6 +49,7 @@ const char* hint(uint8_t accept) {
     case A_MZQ_DIR: return "An MZQ image or a folder";
     case A_MZF:     return "An MZF program";
     case A_RUN:     return "A program or a disk image";
+    case A_UF2:     return "A firmware file (.uf2)";
     default:        return "Any file";
     }
 }

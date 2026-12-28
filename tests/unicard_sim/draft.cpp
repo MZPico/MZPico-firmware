@@ -10,6 +10,9 @@
 #include "file.hpp"
 #include "ini_check.hpp"
 #include "wifi_secret.hpp"
+#include "card_info.hpp"
+#include "fw_session.hpp"
+#include "fw_update.hpp"
 #include "default_ini.h"   // mzpico_default_ini[] (src/fatfs_disk.c)
 #include <cstdio>
 #include <cstring>
@@ -634,6 +637,70 @@ int main() {
     set("dev=qd", form::ACT_NEXT, "qd", "enabled");
     CHECK(star(), "default ini");
     printf("default ini: %zu bytes\n", strlen(mzpico_default_ini));
+    // --- 16. the page "update" (issue #62): a firmware file, checked and armed
+    {
+        extern fwup_job* g_fw_armed; extern const char* g_fw_result; extern bool g_fw_ready;
+        std::string img(400 * 256, '\x5a'), u;
+        auto p32 = [](std::string& s, size_t o, uint32_t v) { for (int i = 0; i < 4; i++) s[o + i] = (char)(v >> 8 * i); };
+        p32(img, 256, 0x20042000); p32(img, 260, 0x10000201);
+        uint32_t c = ~0u;                          // the second stage's checksum
+        for (int k = 0; k < 252; k++) { c ^= (uint32_t)(uint8_t)img[k] << 24; for (int i = 0; i < 8; i++) c = c >> 31 ? c << 1 ^ 0x04C11DB7 : c << 1; }
+        p32(img, 252, c);
+        FwMark m = fw_mark; strcpy(m.version, "v1.2.3");
+        memcpy(&img[200 * 256], &m, sizeof(m));
+        for (uint32_t i = 0; i < 400; i++) {
+            std::string b(512, 0);
+            const uint32_t h[8] = { 0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + i * 256, 256, i, 400, 0xE48BFF56 };
+            for (int k = 0; k < 8; k++) p32(b, k * 4, h[k]);
+            memcpy(&b[32], &img[i * 256], 256); p32(b, 508, 0x0AB16F30);
+            u += b;
+        }
+        writefile(root + "/fw.uf2", u); writefile(root + "/cut.uf2", u.substr(0, 512 * 399));
+        auto pick = [&](const char* f) {           // as Setup: the same SET until it is finished
+            std::string r = set("update", form::ACT_SET, "", "file", f);
+            for (int i = 0; i < 50 && r.find("!Checking") == 0; i++) r = set("update", form::ACT_SET, "", "file", "+");
+            return r;
+        };
+        auto lines = [&]() { std::string l; auto r = rows("update"); for (size_t i = 1; i < r.size(); i++) l += str(r[i], 4) + "|"; return l; };
+        open_with(BASE);
+        CHECK(lines() == "File      pick...|Running   " + std::string("dev") + "|", "nothing picked: %s", lines().c_str());
+        CHECK(set("update", form::ACT_SET, "", "file", "+") == "#-1" && set("update", form::ACT_SET, "", "install") == "#-1", "nothing to go on with or to install");
+        CHECK(set("update", form::ACT_SET, "", "file", "sd:/fw.uf2").find("!Checking the file: ") == 0, "the first answer: not finished");
+        CHECK(set("update", form::ACT_SET, "", "install") == "#-1" && !g_fw_armed, "not while it is checked");
+        CHECK(pick("sd:/cut.uf2") == "!The file is damaged" && lines().find("Install") == std::string::npos, "a cut file");
+        CHECK(pick("sd:/a.dsk") == "!Not a UF2 file", "another file");
+        CHECK(pick("sd:/fw.uf2") == "The file is complete", "a good one: %s", pick("sd:/fw.uf2").c_str());
+        CHECK(lines().find("File      fw.uf2|") == 0 && lines().find("|New       v1.2.3|Signature none|Install|") != std::string::npos, "%s", lines().c_str());
+        CHECK(!g_fw_armed, "picking arms nothing");
+        const int before = g_restarts;
+        CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed && g_fw_armed->blocks == 400 && g_fw_armed->extents == 1 && g_fw_armed->ext[0].lba == 5000, "armed");
+        CHECK(g_restarts == before, "the restart is the Z80's to ask for");
+        cmd(uc::cmdX_RESTART); st4();
+        CHECK(g_restarts == before + 1 && g_fw_armed, "... and then runs it");
+        dev->softReset();
+        CHECK(!g_fw_armed && !fwup::session.job(), "a Z80 reset forgets it");
+        open_with(BASE);
+        pick("sd:/fw.uf2");
+        setconfig("qd", "enabled", "false");
+        CHECK(lines().find("Install") != std::string::npos && set("update", form::ACT_SET, "", "install") == "!Save or discard first: Exit" && !g_fw_armed, "not with unsaved changes");
+        discard();
+        CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed, "after the discard");
+        CHECK(set("update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && !fwup::session.job(), "no file: nothing armed");
+        g_fw_ready = false; pick("sd:/fw.uf2");
+        CHECK(set("update", form::ACT_SET, "", "install") == "!The SD card is not ready" && !g_fw_armed, "no SD card");
+        g_fw_ready = true;
+        discard(true);
+        CHECK(!fwup::session.job(), "Setup left: the memory is free");
+        open_with(BASE);
+        for (int k = 1; k < 4; k++) { g_mallocs = 0; g_fail_at = k; const std::string r = set("update", form::ACT_SET, "", "file", "sd:/fw.uf2"); g_fail_at = 0; CHECK(r[0] == '!' || r[0] == '#', "allocation %d: %s", k, r.c_str()); }
+        // how the last one ended is on the Card page
+        CHECK(row("card", "Update") == "(no row)", "no update yet");
+        g_fw_result = "installed"; CHECK(row("card", "Update") == "Update   installed", "%s", row("card", "Update").c_str()); g_fw_result = "";
+        device_count = 1; strcpy(devices[0].name, "flash");
+        CHECK(lines().find("File") == 0 && rows("update")[1][1] & form::F_LOCK, "no SD card: nothing to pick");
+        strcpy(devices[0].name, "sd"); device_count = 2;
+        discard(true);
+    }
     delete dev;
 
     printf("draft: %d checks, %d failures\n", checks, fails);

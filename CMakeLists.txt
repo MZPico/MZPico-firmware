@@ -164,6 +164,14 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/heap_diag.c
     ${SRC_ROOT}/core_stack.c
     ${SRC_ROOT}/card_info.cpp
+    ${SRC_ROOT}/fw_mark.cpp
+    ${SRC_ROOT}/fw_image.cpp
+    ${SRC_ROOT}/fw_session.cpp
+    ${SRC_ROOT}/fw_lba.cpp
+    ${SRC_ROOT}/fw_install.c
+    ${SRC_ROOT}/fw_update.cpp
+    ${SRC_ROOT}/setup_page_update.cpp
+    ${SRC_ROOT}/mz_devices/unicard_update.cpp
     ${SRC_ROOT}/clock.cpp
     ${SRC_ROOT}/tz.c
     ${SRC_ROOT}/ini_catalog.cpp
@@ -264,6 +272,9 @@ set_source_files_properties(
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_changes.cpp
     ${SRC_ROOT}/setup_page_config.cpp
+    ${SRC_ROOT}/setup_page_update.cpp
+    ${SRC_ROOT}/mz_devices/unicard_update.cpp
+    ${SRC_ROOT}/fw_session.cpp
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp
     ${SRC_ROOT}/mz_devices/setup_drives_live.cpp
@@ -294,6 +305,12 @@ mzpico_flash_limit(mzpico)
 # FatFS file dates: clock.cpp brings in a pending NTP result before the
 # fatfs-sdk get_fattime (my_rtc.c) reads the RTC
 target_link_options(mzpico PRIVATE "LINKER:--wrap=get_fattime")
+
+# The firmware update (src/fw_install.c) runs while the flash is erased: fail
+# the build if anything it reaches is in flash
+add_custom_command(TARGET mzpico POST_BUILD
+    COMMAND python3 ${SCRIPTS_ROOT}/fw_install_check.py $<TARGET_FILE:mzpico> ${CMAKE_OBJDUMP}
+    VERBATIM)
 
 # Create UF2, bin, and hex files
 pico_add_extra_outputs(mzpico)

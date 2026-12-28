@@ -37,6 +37,9 @@ NTP time and NET multiplayer, at the cost of some RAM.
 2. Copy the `.uf2` file onto the drive that appears (`RPI-RP2`).
 3. The Pico reboots with the new firmware.
 
+From v0.9.0 on, the next versions can be installed from the SD card, without a
+PC: [Setup → Card](settings.md#updating-the-firmware).
+
 Updating the firmware never touches the files on the flash volume or the SD
 card — with one exception:
 

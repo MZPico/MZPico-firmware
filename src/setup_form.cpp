@@ -10,6 +10,7 @@
 #include "setup_page_drives.hpp"
 #include "setup_page_ramdisks.hpp"
 #include "setup_page_config.hpp"
+#include "setup_page_update.hpp"
 #include "setup_page_menu.hpp"
 #include "setup_page_sram.hpp"
 #include "wifi_secret.hpp"
@@ -762,6 +763,7 @@ static void build_card(const Ctx& c, Header& h, Sink sink, void* user) {
     y++;
     size_text(line, sizeof(line), le32(b + 20)); info(sink, user, y++, "flash:/  ", line);
     size_text(line, sizeof(line), le32(b + 24)); info(sink, user, y++, "  free   ", line);
+    if (c.update && c.update[0]) info(sink, user, 20, "Update   ", c.update);
     y++;
     if (!b[28]) { info(sink, user, y++, "sd:/     ", "no card"); return; }
     size_text(line, sizeof(line), le32(b + 30)); info(sink, user, y++, "sd:/     ", line);
@@ -784,7 +786,7 @@ static void build_card(const Ctx& c, Header& h, Sink sink, void* user) {
 // -------------------- the pages --------------------
 
 bool needs_ini(const char* page) {
-    return strcmp(page, "card") != 0 && strcmp(page, cfgpage::PAGE) != 0;
+    return strcmp(page, "card") != 0 && strcmp(page, cfgpage::PAGE) != 0 && strcmp(page, updpage::PAGE) != 0;
 }
 
 bool needs_card(const char* page) {
@@ -1049,6 +1051,7 @@ __attribute__((noinline)) static bool plan_here(const Ctx& c, const char* page, 
 
 bool build(const Ctx& c, const char* page, Header& h, Sink sink, void* user) {
     if (!strcmp(page, cfgpage::PAGE)) return cfgpage::build(h, sink, user);
+    if (!strcmp(page, updpage::PAGE)) return updpage::build(h, sink, user);
     const bool rd = rdpage::is_page(page), drv = !rd && drives::is_page(page), menu = !rd && !drv && menu_page::is_page(page);
     if (rd || drv || menu) memset(&h, 0, sizeof(h));
     if (rd) return rdpage::build(c, page, h, sink, user);

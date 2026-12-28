@@ -25,7 +25,7 @@
 //                edited) line1[29]@136 line2[29]@165 (the two help lines
 //                under a list: the whole value, the description).
 //   op 3 SET     changes the row `key` of `section` on `page`; n = Act.
-//                RESULT_SIZE bytes of output: code@0 (0 done, 1 refused),
+//                RESULT_SIZE bytes of output: code@0 (Res),
 //                row@1 (the row to select next, 0xFF none), msg[29]@2 (what
 //                to tell the user), name[32]@31 (page "types": the section
 //                that was added). A failed write is the usual FatFS error.
@@ -53,7 +53,8 @@
 // checked against the other devices' ports, src/dev_ports.hpp - and a link
 // to "=<section>"), "net" (Pico W: the NET relay keys of [cloud], the WiFi
 // page's advanced rows), "RAMdisk" and "rdadv=<section>" (the RAM disks
-// page and its cow details: setup_page_ramdisks.hpp). Values are read from the loaded ini on
+// page and its cow details: setup_page_ramdisks.hpp), "update" (a firmware
+// file: setup_page_update.hpp). Values are read from the loaded ini on
 // every call and written through the SETCONFIG path; nothing is cached but
 // the unsaved draft.
 #include <stdint.h>
@@ -77,6 +78,13 @@ enum Act : uint8_t {
     ACT_NEXT = 1,       // a toggle flips, a choice takes its next value
     ACT_DEFAULT = 2,    // back to the default: the key goes
     ACT_PROBE = 3,      // may a new key `key` be added? (nothing is written)
+};
+
+// OP_SET's code
+enum Res : uint8_t {
+    RES_DONE = 0,
+    RES_NO = 1,         // refused, msg says why
+    RES_MORE = 2,       // not finished: show msg, then the same SET with the value "+"
 };
 
 enum Widget : uint8_t {
@@ -126,6 +134,7 @@ struct Ctx {
     const char* ini;        // the loaded mzpico.ini, NUL-terminated (pages that need it)
     const uint8_t* card;    // the CARDINFO record (page "card")
     const char* version;    // firmware version text
+    const char* update = nullptr;   // how the last firmware update ended (page "card"), "" = none
 };
 
 bool needs_ini(const char* page);
