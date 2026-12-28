@@ -3,6 +3,9 @@
 #include "fw_session.hpp"
 #include "fw_image.hpp"
 #include "fw_install.h"
+#include "fw_fetch.hpp"
+#include "fw_update.hpp"
+#include "cloud_fs.hpp"
 #include "ff.h"
 #include "diskio.h"
 #include <csetjmp>
@@ -25,12 +28,14 @@ static Bytes sd(80 << 20);
 static int sd_fail_at = -1, sd_reads;          // the installer's n-th read fails
 static bool sd_dead;                           // ... and every later one
 static int sd_fault;                           // FatFS reads fail
+static bool sd_wfault;                         // ... its writes
 extern "C" {
 DSTATUS disk_status(BYTE) { return 0; }
 DSTATUS disk_initialize(BYTE) { return 0; }
 DRESULT disk_read(BYTE, BYTE* b, LBA_t s, UINT n) { if (sd_fault) return RES_ERROR; memcpy(b, &sd[s * 512], n * 512); return RES_OK; }
-DRESULT disk_write(BYTE, const BYTE* b, LBA_t s, UINT n) { memcpy(&sd[s * 512], b, n * 512); return RES_OK; }
+DRESULT disk_write(BYTE, const BYTE* b, LBA_t s, UINT n) { if (sd_wfault) return RES_ERROR; memcpy(&sd[s * 512], b, n * 512); return RES_OK; }
 DRESULT disk_ioctl(BYTE, BYTE c, void* p) {
+    if (c == CTRL_SYNC && sd_wfault) return RES_ERROR;
     if (c == GET_SECTOR_COUNT) *(LBA_t*)p = sd.size() / 512;
     if (c == GET_SECTOR_SIZE) *(WORD*)p = 512;
     if (c == GET_BLOCK_SIZE) *(DWORD*)p = 1;
@@ -159,6 +164,195 @@ static void install_ok(const char* what, const Bytes& img) {
     CHECK(!memcmp(&chip[0], img.data(), img.size()), "%s: the flash holds something else", what);
     CHECK(!memcmp(&chip[FS], &before[FS], CHIP - FS), "%s: flash:/ was touched", what);
     CHECK(!bad_erase && boots(chip), "%s: a bad flash operation, or it does not boot", what);
+}
+
+// ---- signatures and the download ----
+static string env(const char* n) { const char* v = getenv(n); return v ? v : ""; }
+static int run(const string& c) { return system((c + " >/dev/null 2>&1").c_str()); }
+// `u` signed by scripts/fw_sign.py with the key `name`
+static Bytes signed_by(const Bytes& u, const string& name) {
+    const string d = env("FW_KEYS"), f = d + "/x.uf2", keys = d + (name == "other" ? "/other.inc" : "/keys.inc");
+    { std::ofstream o(f, std::ios::binary); o.write((const char*)u.data(), (long)u.size()); }
+    CHECK(run("python3 " + env("FW_SIGN") + " sign --keys " + keys + " --key " + d + "/" + name + ".pem " + f) == 0, "fw_sign.py sign, key %s", name.c_str());
+    CHECK((run("python3 " + env("FW_SIGN") + " verify --keys " + d + "/keys.inc " + f) == 0) == (name != "other"), "fw_sign.py verify, key %s", name.c_str());
+    std::ifstream i(f, std::ios::binary);
+    return Bytes((std::istreambuf_iterator<char>(i)), {});
+}
+
+static uint32_t now_ms;
+uint32_t fw_update_ms(void) { return now_ms; }
+static CloudWifiState wifi = CloudWifiState::CONNECTED;
+CloudWifiState cloud_wifi_state(void) { return wifi; }
+
+// The server, and core 0 in front of it: a request is answered `delay` polls
+// after it was made
+static struct {
+    Bytes file;
+    string latest, last;
+    int requests, delay, wait;
+    int lose_every, cut_every;                 // every n-th answer: none, a short one
+    bool dead, busy;
+    CloudRawSink* sink; CloudCompleteFn done; void* ctx;
+    size_t biggest;
+} srv;
+bool cloud_submit_raw(const char* url, CloudRawSink* s, CloudCompleteFn d, void* c) {
+    if (srv.busy || srv.sink) return false;
+    srv.last = url; srv.sink = s; srv.done = d; srv.ctx = c; srv.wait = srv.delay; srv.requests++;
+    return true;
+}
+static void core0() {
+    if (!srv.sink || srv.wait-- > 0) return;
+    CloudRawSink* s = srv.sink;
+    srv.sink = nullptr;
+    string body = "not found\n";
+    unsigned from, len; char board[32], ver[32];
+    int r = 0;
+    if (srv.last == "/firmware/latest?board=deluxe_2m") body = srv.latest;
+    else if (sscanf(srv.last.c_str(), "/firmware/file?board=%31[^&]&version=%31[^&]&from=%u&len=%u", board, ver, &from, &len) == 4 &&
+             !strcmp(board, "deluxe_2m") && srv.latest.find(string(ver) + " ") == 0 && from < srv.file.size())
+        body.assign((const char*)&srv.file[from], std::min<size_t>(len, srv.file.size() - from));
+    if (body.size() > srv.biggest) srv.biggest = body.size();
+    if (srv.dead || (srv.lose_every && srv.requests % srv.lose_every == 0)) { r = CLOUD_ERR_TIMEOUT; body.clear(); }
+    if (srv.cut_every && srv.requests % srv.cut_every == 0) body.resize(body.size() / 2);
+    memcpy(s->buffer, body.data(), std::min<size_t>(body.size(), s->capacity));
+    s->length = (uint32_t)body.size();
+    if (body.size() > s->capacity) r = CLOUD_ERR_TOO_LARGE;
+    srv.done(srv.ctx, r, "");
+}
+static bool pump() {                           // as Setup: until it is over
+    for (int i = 0; i < 200000 && fwup::fetch.busy(); i++) { core0(); now_ms += 10; if (!fwup::fetch.step()) return false; }
+    CHECK(!fwup::fetch.busy(), "it never ends");
+    return true;
+}
+static bool look() { return fwup::fetch.look() && pump(); }
+static bool load() { return fwup::fetch.load() && pump(); }
+static bool check_offered() {
+    fwup::Session& s = fwup::session;
+    if (!s.open(fwup::Fetch::TEMP_PATH, fwup::fetch.latest(), fwup::Fetch::FILE_PATH)) return false;
+    while (s.state() == fwup::CHECKING) s.step();
+    return s.state() == fwup::READY;
+}
+static bool exists(const char* p) { FILINFO i; return f_stat(p, &i) == FR_OK; }
+static void serve(const Bytes& u, const char* version) { srv.file = u; srv.latest = string(version) + " " + std::to_string(u.size()) + "\n"; }
+
+static void over_the_air(const Bytes& img) {
+    fwup::Session& s = fwup::session;
+    fwup::Fetch& f = fwup::fetch;
+    const char* const TMP = "sd:/mzpico-update.tmp";
+    #define WHY(x, w) CHECK(!strcmp((x).why(), w), "\"%s\", not \"%s\"", (x).why(), w)
+
+    // versions
+    struct { const char *a, *b; bool n; } v[] = {
+        { "v0.9.0", "v0.8.0", true }, { "v0.8.0", "v0.8.0", false }, { "v0.8.0", "v0.9.0", false }, { "v0.10.0", "v0.9.9", true }, { "v1.0.0", "v0.99.99", true },
+        { "v0.9.0", "v0.9.0-rc3", true }, { "v0.8.0", "v0.9.0-rc3", false }, { "v0.9.0-rc3", "v0.8.0", false }, { "v0.9.0", "", true }, { "v0.9.0", "dev", true },
+        { "", "v0.8.0", false }, { "v0.9", "v0.8.0", false }, { "v0.9.0.1", "v0.8.0", false }, { "0.9.0", "v0.8.0", false }, { "v0.9.0 ", "v0.8.0", false }, { "v0.0.0", "", true }, { "v1234.0.0", "", false } };
+    for (auto& x : v) CHECK(fwimg::newer(x.a, x.b) == x.n, "newer(%s, %s)", x.a, x.b);
+
+    // signatures, of files on the SD card: all of them can be installed
+    const Bytes plain = uf2(img), good = signed_by(plain, "test"), spare = signed_by(plain, "spare"), other = signed_by(plain, "other");
+    size_t differs = 0;
+    for (size_t i = 0; i < plain.size(); i++) differs += plain[i] != good[i];
+    CHECK(good.size() == plain.size() && differs > 0 && differs <= 64, "signing changes 64 bytes: %zu", differs);
+    Bytes touched = good; touched[512 * 300 + 40] ^= 1;
+    Bytes badsig = good;
+    const size_t at = 512 * (img.size() / 256 / 2) + 32 + 56;
+    badsig[at + 5] ^= 0x10;
+    Bytes huge = good; memset(&huge[at], 0xFF, 64);
+    struct { const char* what; const Bytes* u; fwsig::Result r; } sigs[] = {
+        { "unsigned", &plain, fwsig::NONE }, { "signed", &good, fwsig::GOOD }, { "the spare key", &spare, fwsig::GOOD }, { "a foreign key", &other, fwsig::BAD },
+        { "a changed image", &touched, fwsig::BAD }, { "a changed signature", &badsig, fwsig::BAD }, { "a signature out of range", &huge, fwsig::BAD } };
+    for (auto& x : sigs) {
+        put_file("sd:/sig.uf2", *x.u);
+        CHECK(check("sd:/sig.uf2") && s.signature() == x.r, "%s: %d (%s)", x.what, s.signature(), s.why());
+        serve(*x.u, "v0.9.0");
+        CHECK(look() && load(), "%s: the download: %s", x.what, f.why());
+        f_unlink(fwup::Fetch::FILE_PATH);
+        const bool ok = check_offered();
+        CHECK(!exists(TMP) && exists(fwup::Fetch::FILE_PATH) == ok && (!ok || !strcmp(s.path(), fwup::Fetch::FILE_PATH)), "%s: the files", x.what);
+        CHECK(ok == (x.r == fwsig::GOOD), "%s, downloaded: %s", x.what, ok ? "accepted" : s.why());
+        if (!ok) WHY(s, "Refused: no good signature");
+    }
+    // signed and installed: the chip holds the file's image, signature and all
+    serve(good, "v0.9.0");
+    CHECK(look() && load() && check_offered(), "%s/%s", f.why(), s.why());
+    Bytes simg(img); for (size_t i = 0; i < 64; i++) simg[(img.size() / 256 / 2) * 256 + 56 + i] = good[at + i];
+    if (s.job()) install_ok("a downloaded file", simg);
+    CHECK(s.job() && s.job()->extents == 1, "it is in one piece: %u", s.job() ? s.job()->extents : 0);
+    CHECK(!exists(TMP) && srv.biggest == 16384, "pieces of %zu", srv.biggest);
+
+    // an older release sold as a newer one, correctly signed
+    { FwMark m = ::other("v0.8.5"); const Bytes o = signed_by(uf2(image(2141, &m, 1)), "test"); serve(o, "v0.9.1");
+      CHECK(look() && f.newer() && load() && !check_offered(), "a replayed release"); WHY(s, "Refused: another version"); }
+    // the versions the server may answer
+    struct { const char* a; bool ok, newer; } ans[] = {
+        { "v0.9.0 1096192\n", true, true }, { "v0.8.0 1096192\n", true, false }, { "v0.7.0 1096192\n", true, false },
+        { "", false, false }, { "no file for this board\n", false, false }, { "v0.9.0\n", false, false }, { "v0.9.0 0\n", false, false }, { "v0.9.0 1000\n", false, false },
+        { "v0.9.0 99999744\n", false, false }, { "v0.9.0-rc1 1096192\n", false, false }, { "v0.9.0&x=1 1096192\n", false, false }, { "<html> <body>\n", false, false } };
+    for (auto& x : ans) {
+        srv.latest = x.a;
+        const bool ok = look();
+        if (!ok) WHY(f, strstr(x.a, "no file") ? "No version for this board" : "The server has a problem");
+        CHECK(ok == x.ok && f.newer() == x.newer && !f.latest()[0] == !ok, "answer \"%s\": %d %d", x.a, ok, f.newer());
+        if (!x.newer) CHECK(!f.load() && !f.busy(), "\"%s\" was downloaded", x.a);
+    }
+    srv.latest = string(500, 'x');
+    CHECK(!look(), "a long answer");
+
+    // a bad connection: slow, answers lost and cut
+    serve(good, "v0.9.0");
+    srv.delay = 7; srv.lose_every = 5; srv.cut_every = 7;
+    CHECK(look() && load() && check_offered(), "a bad connection: %s/%s", f.why(), s.why());
+    srv.lose_every = srv.cut_every = 0;
+    // it breaks off for good
+    CHECK(look() && f.load(), "%s", f.why());
+    for (int i = 0; i < 100; i++) { core0(); now_ms += 10; f.step(); }
+    CHECK(f.percent() > 0 && f.percent() < 100, "%u%%", f.percent());
+    srv.dead = true;
+    { const uint32_t t = now_ms; const int n = srv.requests; CHECK(!pump(), "no server"); WHY(f, "The server does not answer");
+      CHECK(now_ms - t > 29000 && now_ms - t < 35000 && srv.requests - n < 40, "after %u ms and %d requests", now_ms - t, srv.requests - n); }
+    CHECK(!exists(TMP), "the unfinished file is left");
+    CHECK(!look(), "no server, no version"); WHY(f, "The server does not answer");
+    srv.dead = false;
+    wifi = CloudWifiState::DISCONNECTED;
+    CHECK(!f.look() && !f.busy(), "no WiFi"); WHY(f, "WiFi is not connected");
+    wifi = CloudWifiState::CONNECTED;
+    // the cloud is busy with something else at first
+    srv.busy = true; CHECK(f.look(), "%s", f.why());
+    for (int i = 0; i < 20; i++) { now_ms += 10; CHECK(f.step(), "busy: %s", f.why()); }
+    srv.busy = false; CHECK(pump() && f.newer(), "%s", f.why());
+
+    // stopped while core 0 works on a piece: it still writes into the buffer
+    CHECK(f.load(), "%s", f.why());
+    f.cancel(true);
+    CHECK(!f.busy() && !exists(TMP), "stopped");
+    CHECK(!f.load() && !exists(TMP), "not while the old piece is on its way"); WHY(f, "Still busy, try again");
+    fwup::Fetch::reap(); CHECK(fwup::Fetch::held(), "freed while core 0 writes into it");
+    for (int i = 0; i < 20; i++) core0();
+    fwup::Fetch::reap(); CHECK(!fwup::Fetch::held(), "its memory is not freed");
+    CHECK(load() && check_offered(), "then again: %s/%s", f.why(), s.why());
+    // a Z80 reset leaves the unfinished file; the next download replaces it
+    CHECK(f.load(), "%s", f.why()); for (int i = 0; i < 40; i++) { core0(); f.step(); } f.cancel(false);
+    for (int i = 0; i < 20; i++) core0();
+    CHECK(exists(TMP) && load() && check_offered() && !exists(TMP), "after a reset: %s/%s", f.why(), s.why());
+    srv.delay = 0;
+    // the SD card fails for a moment, at a piece, at the end and at a stop: the
+    // file must not stay locked
+    for (int how = 0; how < 3; how++) {
+        CHECK(f.load(), "%s", f.why());
+        while (f.busy() && f.percent() < (how == 1 ? 99 : 40)) { core0(); if (how == 1 && srv.sink == nullptr && srv.last.find("len=16384") == string::npos) break; f.step(); }
+        sd_wfault = true;
+        if (how == 2) f.cancel(true); else CHECK(!pump(), "a write error is not noticed (%d)", how);
+        sd_wfault = false;
+        fwup::Fetch::reap(); for (int i = 0; i < 3; i++) core0();
+        CHECK(load() && check_offered(), "after a write error (%d): %s/%s", how, f.why(), s.why());
+    }
+
+    // the SD card is full
+    { FIL b; FATFS* v0; DWORD fre; f_getfree("sd:", &fre, &v0);
+      f_unlink(fwup::Fetch::FILE_PATH); f_getfree("sd:", &fre, &v0);
+      f_open(&b, "sd:/big", FA_WRITE | FA_CREATE_ALWAYS); f_lseek(&b, (FSIZE_t)(fre - 100) * v0->csize * 512); f_close(&b);
+      CHECK(look() && !load(), "a full SD card"); WHY(f, "The SD card is full");
+      CHECK(!exists(TMP), "a full SD card: the unfinished file is left"); f_unlink("sd:/big"); }
 }
 
 int main(int argc, char** argv) {
@@ -306,6 +500,7 @@ int main(int argc, char** argv) {
         CHECK(old_fw > 0 && usb > 0 && new_fw > 0, "the cuts missed something");
         CHECK(!bad_erase, "a bad flash operation");
     }
+    over_the_air(img);
     fwup::session.drop();
     printf("fw_update: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

@@ -1,5 +1,6 @@
 // The check of a firmware file: see fw_image.hpp
 #include "fw_image.hpp"
+#include <stddef.h>
 #include <string.h>
 
 namespace fwimg {
@@ -17,6 +18,28 @@ const char* text(uint8_t err) {
     case LAYOUT:     return "Other flash:/ layout: by USB";
     default:         return "";
     }
+}
+
+// "v1.2.3" as one number, *rest = what follows; 0 = not one
+static uint32_t number(const char* v, const char** rest) {
+    uint32_t n = 0;
+    if (*v++ != 'v') return 0;
+    for (int part = 0; part < 3; part++) {
+        uint32_t k = 0;
+        int digits = 0;
+        for (; *v >= '0' && *v <= '9' && digits < 3; v++, digits++) k = k * 10 + (uint32_t)(*v - '0');
+        if (!digits || (part < 2 && *v++ != '.')) return 0;
+        n = n * 1000 + k;
+    }
+    *rest = v;
+    return n + 1;
+}
+
+bool newer(const char* v, const char* than) {
+    const char *a = "", *b = "";
+    const uint32_t x = number(v, &a), y = number(than, &b);
+    if (!x || *a) return false;
+    return !y || x > y || (x == y && *b);
 }
 
 uint32_t crc32(uint32_t crc, const uint8_t* p, uint32_t n) {
@@ -47,6 +70,7 @@ Err Checker::begin(const FwMark& own, uint32_t size) {
     own_ = &own;
     memset(&mark_, 0, sizeof(mark_));
     i_ = 0; crc_ = 0; marked_ = false;
+    mbedtls_sha256_starts(&sha_, 0);
     n_ = size / BLOCK;
     if (!n_) return NOT_UF2;
     return OK;                             // a size that is no whole number of blocks: finish(), after "no UF2 file"
@@ -74,7 +98,13 @@ Err Checker::block(const uint8_t* b) {
         if (mark_.flash_mb != own_->flash_mb) return FLASH;
         if (mark_.wifi != own_->wifi) return WIFI;
         if (mark_.fs_base != own_->fs_base) return LAYOUT;
-    }
+        // the signature is not part of what is signed: its bytes count as zeros
+        static const uint8_t zero[sizeof(mark_.sig)] = {};
+        constexpr uint32_t at = offsetof(FwMark, sig), end = at + sizeof(zero);
+        mbedtls_sha256_update(&sha_, p, at);
+        mbedtls_sha256_update(&sha_, zero, sizeof(zero));
+        mbedtls_sha256_update(&sha_, p + end, PAGE - end);
+    } else mbedtls_sha256_update(&sha_, p, PAGE);
     crc_ = crc32(crc_, p, PAGE);
     i_++;
     return OK;
@@ -82,6 +112,7 @@ Err Checker::block(const uint8_t* b) {
 
 Err Checker::finish() {
     if (i_ != n_) return INCOMPLETE;
+    mbedtls_sha256_finish(&sha_, digest_);
     return marked_ ? OK : NO_MARK;
 }
 

@@ -16,6 +16,8 @@ struct FwMark {
     uint8_t wifi;           // 1 = the Pico W build
     uint32_t fs_base;       // where flash:/ starts: another one means another layout
     char version[32];       // "v0.9.0", empty = a build without a version
+    uint8_t sig[64];        // the file's signature (fw_sign.hpp), all zero = none:
+                            // written into the .uf2 by scripts/fw_sign.py
 };
 
 // In a file of its own: a compiler that saw the contents could put a second

@@ -110,6 +110,22 @@ jobs:
           make
         working-directory: build
 
+      - name: Sign the firmware
+        # For the update over the air (docs/design/firmware-update.md): a card
+        # installs a downloaded file only with a signature by a key in
+        # src/fw_keys.inc. Without keys there is nothing to sign; with keys
+        # and no secret the release fails: its cards could never be updated.
+        # The formatter is not signed, it is no update.
+        env:
+          FW_SIGN_KEY: ${{ secrets.FW_SIGN_KEY }}
+        run: |
+          KEYS=$(python3 scripts/fw_sign.py keys)
+          if [ "$KEYS" = 0 ]; then
+            echo "::warning::src/fw_keys.inc has no key: the files are not signed"
+            exit 0
+          fi
+          python3 scripts/fw_sign.py sign build/mzpico_deluxe_*.uf2 build/mzpico_frugal_*.uf2
+
       - name: Create Release
         uses: softprops/action-gh-release@v1
         with:
