@@ -25,6 +25,10 @@ public:
     // given up. Nothing waits for core 0: a request on its way keeps its memory
     // until it ends. tidy: the unfinished file is deleted
     void cancel(bool tidy);
+    // frees the memory of a request given up, once core 0 is done with it: the
+    // Unicard device calls it at every command
+    static void reap();
+    static bool held() { return orphan_ != nullptr; }
     void forget() { latest_[0] = 0; }
     bool busy() const { return state_ != IDLE; }
     State state() const { return state_; }
@@ -42,7 +46,6 @@ private:
     bool looked();
     bool loaded();
     static void done(void* ctx, int result, const char* msg);
-    static void reap();
     Work* w_ = nullptr;
     static Work* orphan_;           // cancelled, core 0 still writes into it
     State state_ = IDLE;

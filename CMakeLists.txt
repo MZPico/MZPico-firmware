@@ -196,6 +196,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/fw_lba.cpp
     ${SRC_ROOT}/fw_sign.cpp
     ${SRC_ROOT}/fw_fetch.cpp
+    ${SRC_ROOT}/piece_file.cpp
     ${MBEDTLS_SOURCES}
     ${SRC_ROOT}/fw_install.c
     ${SRC_ROOT}/fw_update.cpp
@@ -307,6 +308,7 @@ set_source_files_properties(
     ${SRC_ROOT}/fw_image.cpp
     ${SRC_ROOT}/fw_sign.cpp
     ${SRC_ROOT}/fw_fetch.cpp
+    ${SRC_ROOT}/piece_file.cpp
     ${MBEDTLS_SOURCES}
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp

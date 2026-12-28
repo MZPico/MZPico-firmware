@@ -107,7 +107,8 @@ file picker never shows a download that was not checked.
 
 The Z80 repeats its `FORM SET` as for the check, so no command waits for the
 network. `""` for a SET at work (ESC) stops it. A request that is on its way when
-it is stopped keeps its buffer until it ends (`Fetch::orphan_`); a Z80 reset does
+it is stopped keeps its buffer until it ends (`Fetch::orphan_`; the next command after that
+frees it); a Z80 reset does
 the same, and leaves the unfinished file for the next download to replace.
 
 `cloud_submit_*` has two users now, the Unicard device's `cloud:/` and this one:
@@ -119,8 +120,9 @@ Without a release and without the real keys:
 
 ```
 python3 scripts/fw_sign.py keygen test.pem > test.inc
-cmake .. -DBOARD=DELUXE -DFLASH_SIZE=2M -DUSE_PICO_W=ON -DVERSION=v0.8.9 \
+cmake -S . -B build-ota -DBOARD=DELUXE -DFLASH_SIZE=2M -DUSE_PICO_W=ON -DVERSION=v0.8.9 \
       -DFW_KEYS=$PWD/test.inc -DFW_SERVER=192.168.1.10:8080
+cmake --build build-ota -j4
 ```
 
 Install that build, make another with `-DVERSION=v0.9.0`, sign it
