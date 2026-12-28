@@ -2,7 +2,7 @@
 
 All notable changes to the MZPico firmware.
 
-## v0.8.0 (unreleased)
+## v0.8.0 — 2026-12-28
 
 ### Highlights
 
