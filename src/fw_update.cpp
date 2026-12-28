@@ -149,3 +149,5 @@ void fw_update_run(void) {
     (void)save_and_disable_interrupts();
     install_and_reboot(j);
 }
+
+uint32_t fw_update_ms(void) { return to_ms_since_boot(get_absolute_time()); }

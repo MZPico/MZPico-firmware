@@ -16,6 +16,8 @@ struct Session::Work {
     FIL f;                              // ~600 bytes: never on the 4 KB core stack
     bool opened;
     fwimg::Checker check;
+    fwsig::Verify verify;
+    bool read;                          // the whole file; verify is at work
     fwup_job job;                       // its sector buffer is the read buffer while checking
 };
 
@@ -24,6 +26,8 @@ const char* Session::version() const { return state_ == READY ? w_->check.versio
 uint8_t Session::percent() const {
     return !w_ || !w_->check.blocks() ? 0 : (uint8_t)(w_->check.done() * 100 / w_->check.blocks());
 }
+
+bool Session::verifying() const { return state_ == CHECKING && w_->read; }
 
 fwup_job* Session::job() { return state_ == READY ? &w_->job : nullptr; }
 
@@ -35,6 +39,7 @@ void Session::drop() {
     w_ = nullptr;
     state_ = IDLE;
     path_[0] = 0;
+    offered_[0] = 0;
 }
 
 bool Session::fail(const char* why) {
@@ -43,7 +48,7 @@ bool Session::fail(const char* why) {
     return false;
 }
 
-bool Session::open(const char* path) {
+bool Session::open(const char* path, const char* offered) {
     drop();
     // the installer reads the SD card itself; flash:/ is no place to read from
     // while the flash is written
@@ -56,6 +61,7 @@ bool Session::open(const char* path) {
     if ((uint64_t)f_size(&w_->f) > 0x7FFFFFFF) return fail(fwimg::text(fwimg::NOT_UF2));
     if (const fwimg::Err e = w_->check.begin(fw_mark, (uint32_t)f_size(&w_->f))) return fail(fwimg::text(e));
     strcpy(path_, path);
+    if (offered) snprintf(offered_, sizeof(offered_), "%s", offered);
     state_ = CHECKING;
     return true;
 }
@@ -64,6 +70,7 @@ bool Session::step() {
     if (state_ != CHECKING) return state_ == READY;
     fwimg::Checker& c = w_->check;
     fwup_job& j = w_->job;
+    if (w_->read) return w_->verify.step() ? finish() : true;
     const uint32_t chunk = lba_chunk(w_->f, FWUP_SECTOR / fwimg::BLOCK);
     for (uint32_t left = 128; left && c.done() < c.blocks(); ) {       // 64 KB a call
         uint32_t n = c.blocks() - c.done();
@@ -88,6 +95,19 @@ bool Session::step() {
     w_->opened = false;
     j.blocks = c.blocks();
     j.crc = c.crc();
+    w_->read = true;
+    w_->verify.begin(c.digest(), c.signature());
+    return true;
+}
+
+// The signature is checked too
+bool Session::finish() {
+    signature_ = w_->verify.result();
+    if (signature_ == fwsig::NO_MEMORY) return fail("Not enough memory");
+    if (offered_[0]) {
+        if (signature_ != fwsig::GOOD) return fail("Refused: no good signature");
+        if (strcmp(offered_, w_->check.version())) return fail("Refused: another version");
+    }
     state_ = READY;
     return true;
 }

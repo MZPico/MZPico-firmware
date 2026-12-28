@@ -35,6 +35,7 @@ FRESULT f_read(FIL*, void*, UINT, UINT*);
 FRESULT f_write(FIL*, const void*, UINT, UINT*);
 FRESULT f_lseek(FIL*, FSIZE_t);
 FRESULT f_truncate(FIL*);
+FRESULT f_expand(FIL*, FSIZE_t, BYTE);
 FRESULT f_sync(FIL*);
 FRESULT f_opendir(DIR*, const char*);
 FRESULT f_closedir(DIR*);

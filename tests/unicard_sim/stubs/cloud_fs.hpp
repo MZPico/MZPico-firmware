@@ -1,7 +1,8 @@
 #pragma once
 #include <cstdint>
 enum class CloudWifiState : uint8_t { INIT = 0, STARTING, CONNECTING, CONNECTED, DISCONNECTED, ERROR, NOT_SUPPORTED };
-inline CloudWifiState cloud_wifi_state(void) { return CloudWifiState::NOT_SUPPORTED; }
+inline CloudWifiState g_sim_wifi_state = CloudWifiState::NOT_SUPPORTED;
+inline CloudWifiState cloud_wifi_state(void) { return g_sim_wifi_state; }
 inline void cloud_wifi_ip(uint8_t out[4]) { out[0] = out[1] = out[2] = out[3] = 0; }
 inline void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
 #ifdef WIFI_SECRET_SIM   // wifi.cpp: WIFISET goes through, the test sees what the card would join with
@@ -25,6 +26,9 @@ struct CloudFileSink { uint8_t *buffer; uint32_t capacity; uint32_t length; uint
 typedef void (*CloudCompleteFn)(void *ctx, int result, const char *msg);
 inline bool cloud_submit_dir(const char *, CloudDirSink *, CloudCompleteFn, void *) { return false; }
 inline bool cloud_submit_file(const char *, CloudFileSink *, CloudCompleteFn, void *) { return false; }
+struct CloudRawSink { uint8_t *buffer; uint32_t capacity; uint32_t length; };
+inline bool (*g_sim_server)(const char *url, CloudRawSink *, CloudCompleteFn, void *) = nullptr;   // draft.cpp
+inline bool cloud_submit_raw(const char *u, CloudRawSink *s, CloudCompleteFn f, void *c) { return g_sim_server && g_sim_server(u, s, f, c); }
 struct CloudScanResult { char ssid[33]; int8_t rssi; uint8_t auth; uint8_t channel; };
 constexpr int CLOUD_SCAN_MAX = 16;
 inline bool cloud_wifi_scan(CloudCompleteFn, void *) { return false; }

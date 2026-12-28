@@ -154,6 +154,32 @@ target_compile_definitions(mzpico PRIVATE
 pico_generate_pio_header(mzpico ${SRC_ROOT}/bus_io.pio)
 pico_generate_pio_header(mzpico ${SRC_ROOT}/i2s_audio.pio)
 
+# The signature of a firmware file (src/fw_sign.cpp): the few files of the SDK's
+# mbedtls that needs, with a configuration of their own
+set(MBEDTLS_ROOT ${PICO_SDK_PATH}/lib/mbedtls)
+set(MBEDTLS_SOURCES "")
+foreach(F sha256 ecdsa ecp ecp_curves bignum bignum_core platform_util constant_time asn1parse asn1write)
+    list(APPEND MBEDTLS_SOURCES ${MBEDTLS_ROOT}/library/${F}.c)
+endforeach()
+target_include_directories(mzpico PRIVATE ${MBEDTLS_ROOT}/include)
+target_compile_definitions(mzpico PRIVATE MBEDTLS_CONFIG_FILE="fw_mbedtls.h")
+
+# For test builds only: other public keys than src/fw_keys.inc, another server
+# than api.mzpico.com (docs/design/firmware-update.md, "Trying it out")
+set(FW_KEYS "" CACHE FILEPATH "Test builds: file with the public keys for firmware signatures")
+set(FW_SERVER "" CACHE STRING "Test builds: HOST:PORT of the firmware update server")
+if(FW_KEYS)
+    message(WARNING "Firmware signatures are checked with the keys in ${FW_KEYS}: a test build")
+    target_compile_definitions(mzpico PRIVATE FW_KEYS_FILE="${FW_KEYS}")
+endif()
+if(FW_SERVER)
+    message(WARNING "Firmware updates come from ${FW_SERVER}: a test build")
+    string(REPLACE ":" ";" _FW_SERVER "${FW_SERVER}")
+    list(GET _FW_SERVER 0 _FW_HOST)
+    list(GET _FW_SERVER 1 _FW_PORT)
+    target_compile_definitions(mzpico PRIVATE FW_HOST="${_FW_HOST}" FW_PORT=${_FW_PORT})
+endif()
+
 target_sources(mzpico PUBLIC
     ${SRC_ROOT}/main.cpp
     ${SRC_ROOT}/device.cpp
@@ -168,6 +194,9 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/fw_image.cpp
     ${SRC_ROOT}/fw_session.cpp
     ${SRC_ROOT}/fw_lba.cpp
+    ${SRC_ROOT}/fw_sign.cpp
+    ${SRC_ROOT}/fw_fetch.cpp
+    ${MBEDTLS_SOURCES}
     ${SRC_ROOT}/fw_install.c
     ${SRC_ROOT}/fw_update.cpp
     ${SRC_ROOT}/setup_page_update.cpp
@@ -275,6 +304,10 @@ set_source_files_properties(
     ${SRC_ROOT}/setup_page_update.cpp
     ${SRC_ROOT}/mz_devices/unicard_update.cpp
     ${SRC_ROOT}/fw_session.cpp
+    ${SRC_ROOT}/fw_image.cpp
+    ${SRC_ROOT}/fw_sign.cpp
+    ${SRC_ROOT}/fw_fetch.cpp
+    ${MBEDTLS_SOURCES}
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp
     ${SRC_ROOT}/mz_devices/setup_drives_live.cpp

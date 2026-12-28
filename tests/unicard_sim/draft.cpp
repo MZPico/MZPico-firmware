@@ -13,6 +13,8 @@
 #include "card_info.hpp"
 #include "fw_session.hpp"
 #include "fw_update.hpp"
+#include "fw_fetch.hpp"
+#include "cloud_fs.hpp"
 #include "default_ini.h"   // mzpico_default_ini[] (src/fatfs_disk.c)
 #include <cstdio>
 #include <cstring>
@@ -69,10 +71,13 @@ static std::string row(const char* page, const char* begins) {
     return "(no row)";
 }
 // SET: the message, "!" before it when refused, "#<code>" for an error
+static std::string readfile(const std::string& f) { std::ifstream i(f, std::ios::binary); return { std::istreambuf_iterator<char>(i), {} }; }
+static uint8_t g_last_row;
 static std::string set(const char* page, uint8_t act, const char* sec, const char* key, const std::string& val = "") {
     const St s = fcmd(form::OP_SET, act, page, sec, key, val);
     if (!s.ok()) return "#" + std::to_string(s.ff());
     Rec r(form::RESULT_SIZE); for (auto& b : r) b = rd();
+    g_last_row = r[1];
     return (r[0] ? "!" : "") + str(r, 2);
 }
 static St setconfig(const char* sec, const char* key, const char* val) { cmd(uc::cmdX_SETCONFIG); wstr(sec); wstr(key); wstr(val); return st4(); }
@@ -699,6 +704,99 @@ int main() {
         device_count = 1; strcpy(devices[0].name, "flash");
         CHECK(lines().find("File") == 0 && rows("update")[1][1] & form::F_LOCK, "no SD card: nothing to pick");
         strcpy(devices[0].name, "sd"); device_count = 2;
+        discard(true);
+
+        // --- 17. ... over the air (issue #63): the latest version, its file, the signature
+        static std::string file, latest, url; static bool hold; static int asked;
+        static CloudRawSink* sink; static CloudCompleteFn done; static void* ctx;
+        static auto answer = []() {
+            if (!sink) return;
+            unsigned from, len;
+            std::string b = "no\n";
+            if (url == "/firmware/latest?board=frugal_2m") b = latest;
+            else if (sscanf(url.c_str(), "/firmware/file?board=frugal_2m&version=v1.2.3&from=%u&len=%u", &from, &len) == 2) b = file.substr(from, len);
+            memcpy(sink->buffer, b.data(), std::min<size_t>(b.size(), sink->capacity)); sink->length = (uint32_t)b.size();
+            sink = nullptr;
+            done(ctx, 0, "");
+        };
+        g_sim_server = [](const char* u, CloudRawSink* s, CloudCompleteFn d, void* c) { if (sink) return false; url = u; sink = s; done = d; ctx = c; asked++; if (!hold) answer(); return true; };
+        auto run = [&](const char* key) {          // as Setup: the same SET until it is finished
+            std::string r = set("update", form::ACT_SET, "", key), all = r;
+            for (int i = 0; i < 100 && (r.find("!Asking") == 0 || r.find("!Downloading") == 0 || r.find("!Checking") == 0); i++) { r = set("update", form::ACT_SET, "", key, "+"); if (all.find(r) == std::string::npos) all += "|" + r; }
+            return all;
+        };
+        auto ends = [](const std::string& s, const char* e) { const size_t n = strlen(e); return s.size() >= n && !s.compare(s.size() - n, n, e); };
+        auto sign = [&](const char* key) {
+            const std::string d = getenv("FW_KEYS"), f = d + "/draft.uf2";
+            writefile(f, u);
+            const std::string keys = d + (strcmp(key, "other") ? "/keys.inc" : "/other.inc");
+            CHECK(system(("python3 " + std::string(getenv("FW_SIGN")) + " sign --keys " + keys + " --key " + d + "/" + key + ".pem " + f + " >/dev/null").c_str()) == 0, "fw_sign.py");
+            return readfile(f);
+        };
+        const std::string there = root + "/mzpico-update.uf2", tmp = root + "/mzpico-update.tmp";
+        auto exists = [](const std::string& f) { return access(f.c_str(), F_OK) == 0; };
+        // where the cursor goes: the row's text
+        auto at = [&]() { const uint8_t r = g_last_row; auto l = rows("update"); return r + 1u < l.size() ? str(l[r + 1], 4) : std::string("?"); };
+
+        open_with(BASE);
+        CHECK(lines().find("Latest") == std::string::npos, "a board without WiFi");
+        g_sim_wifi_state = CloudWifiState::DISCONNECTED;
+        CHECK(lines() == "File      pick...|Running   dev|Latest    look for it...|", "%s", lines().c_str());
+        CHECK(asked == 0, "asked without being told to");
+        CHECK(run("latest") == "WiFi is not connected", "%s", run("latest").c_str());
+        g_sim_wifi_state = CloudWifiState::CONNECTED;
+        CHECK(set("update", form::ACT_SET, "", "latest", "+") == "#-1" && set("update", form::ACT_SET, "", "download", "+") == "#-1", "nothing to go on with");
+        CHECK(run("download") == "No newer version", "%s", run("download").c_str());
+        file = sign("test"); latest = "v1.2.3 " + std::to_string(file.size()) + "\n";
+        CHECK(run("latest") == "!Asking the server|There is a newer version" && at() == "Download", "%s, %s", run("latest").c_str(), at().c_str());
+        CHECK(lines().find("|Latest    v1.2.3|Download|") != std::string::npos, "%s", lines().c_str());
+        CHECK(!exists(there), "looking downloads nothing");
+        std::string r = run("download");
+        CHECK(r.find("!Downloading: 0%|!Downloading: 8%") == 0 && r.find("|!Checking the file: ") != std::string::npos && ends(r, "|!Checking the signature|The file is complete") && at() == "Install", "%s, %s", r.c_str(), at().c_str());
+        CHECK(lines() == "File      mzpico-update.uf2|Running   dev|Latest    v1.2.3|New       v1.2.3|Signature good|Install|", "%s", lines().c_str());
+        CHECK(exists(there) && !exists(tmp) && readfile(there) == file && !g_fw_armed, "the file");
+        CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed, "it can be installed");
+        CHECK(set("update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && lines().find("|Download|") != std::string::npos, "offered again: %s", lines().c_str());
+        // the same file picked by hand
+        CHECK(pick("sd:/mzpico-update.uf2") == "The file is complete" && lines().find("Signature good|") != std::string::npos, "%s", lines().c_str());
+        // no good signature: refused and gone, while such a file on the SD card is up to the user
+        for (const char* k : { "none", "other" }) {
+            file = strcmp(k, "none") ? sign(k) : u;
+            r = run("download");
+            CHECK(ends(r, "|Refused: no good signature") && at() == "Download" && !exists(there) && !exists(tmp), "%s: %s, %s", k, r.c_str(), at().c_str());
+            CHECK(set("update", form::ACT_SET, "", "install") == "#-1" && lines().find("Install") == std::string::npos, "%s: Install", k);
+        }
+        writefile(root + "/bad.uf2", file);
+        CHECK(pick("sd:/bad.uf2") == "The signature is NOT VALID" && lines().find("|Signature NOT VALID|Install|") != std::string::npos, "%s", lines().c_str());
+        file = sign("spare");
+        CHECK(ends(run("download"), "|The file is complete"), "the spare key");
+        // ESC: while it asks, downloads, checks
+        hold = true;
+        CHECK(set("update", form::ACT_SET, "", "latest") == "!Asking the server" && set("update", form::ACT_SET, "", "latest", "") == "Stopped", "stopped asking");
+        CHECK(run("latest") == "Still busy, try again", "%s", run("latest").c_str());
+        hold = false; answer();
+        CHECK(ends(run("latest"), "There is a newer version"), "again");
+        CHECK(set("update", form::ACT_SET, "", "download") == "!Downloading: 0%" && exists(tmp) && set("update", form::ACT_SET, "", "download", "") == "Stopped" && !exists(tmp) && !fwup::fetch.busy(), "stopped downloading");
+        r = set("update", form::ACT_SET, "", "download");
+        for (int i = 0; i < 50 && r.find("!Checking") != 0; i++) r = set("update", form::ACT_SET, "", "download", "+");
+        CHECK(r.find("!Checking") == 0 && set("update", form::ACT_SET, "", "download", "") == "Stopped" && fwup::session.state() == fwup::IDLE, "stopped checking: %s", r.c_str());
+        // a Z80 reset in the middle, with core 0 still writing
+        hold = true;
+        set("update", form::ACT_SET, "", "download");
+        dev->softReset();
+        CHECK(!fwup::fetch.busy(), "reset");
+        hold = false; answer();
+        open_with(BASE);
+        CHECK(ends(run("download"), "|The file is complete") && !exists(tmp), "after the reset");
+        // memory: every allocation of it fails once
+        for (int k = 1; k < 12; k++) { set("update", form::ACT_SET, "", "file", ""); g_mallocs = 0; g_fail_at = k; r = run("download"); g_fail_at = 0;
+            CHECK(ends(r, "Not enough memory") || ends(r, "The file is complete") || r[0] == '#', "allocation %d: %s", k, r.c_str()); }
+        // no SD card
+        device_count = 1; strcpy(devices[0].name, "flash");
+        set("update", form::ACT_SET, "", "file", ""); latest = "v1.2.3 204800\n"; run("latest");
+        { auto l = rows("update"); CHECK(str(l.back(), 4) == "Download" && l.back()[1] & form::F_LOCK, "no SD card: %s", lines().c_str()); }
+        strcpy(devices[0].name, "sd"); device_count = 2;
+        g_sim_server = nullptr; g_sim_wifi_state = CloudWifiState::NOT_SUPPORTED;
         discard(true);
     }
     delete dev;

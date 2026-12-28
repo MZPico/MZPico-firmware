@@ -80,6 +80,7 @@ FRESULT f_read(FIL* f, void* b, UINT n, UINT* br) { if (step_fails()) { *br = 0;
 FRESULT f_write(FIL* f, const void* b, UINT n, UINT* bw) { if (step_fails()) { *bw = 0; return FR_DISK_ERR; } if (ffstub_fault == 3) { *bw = 0; return FR_DISK_ERR; } if (ffstub_fault == 2) n /= 2; fseek(f->fp, f->fptr, SEEK_SET); *bw = (UINT)fwrite(b, 1, n, f->fp); f->fptr += *bw; if (f->fptr > f->obj.objsize) f->obj.objsize = f->fptr; return FR_OK; }
 FRESULT f_lseek(FIL* f, FSIZE_t p) { if (p > f->obj.objsize) { fseek(f->fp, 0, SEEK_END); while (f->obj.objsize < p) { fputc(0, f->fp); f->obj.objsize++; } } f->fptr = p; return FR_OK; }
 FRESULT f_truncate(FIL* f) { fflush(f->fp); if (ftruncate(fileno(f->fp), f->fptr)) return FR_DISK_ERR; f->obj.objsize = f->fptr; return FR_OK; }
+FRESULT f_expand(FIL*, FSIZE_t, BYTE) { return FR_DENIED; }   // no room in one piece: the caller has another way
 FRESULT f_sync(FIL* f) { fflush(f->fp); return FR_OK; }
 FRESULT f_opendir(DIR* d, const char* path) { int v; std::string a; if (!resolve(path, v, a)) return FR_INVALID_DRIVE; void* dd = posix_opendir(host(v, a).c_str()); if (!dd) return FR_NO_PATH; d->d = dd; d->path = new std::string(host(v, a)); return FR_OK; }
 FRESULT f_closedir(DIR* d) { if (d->d) posix_closedir(d->d); d->d = nullptr; delete d->path; d->path = nullptr; return FR_OK; }

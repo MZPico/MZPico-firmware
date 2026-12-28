@@ -16,3 +16,4 @@ void fw_update_run(void);
 // since a later restart
 const char* fw_update_result(void);
 void fw_update_forget(void);               // a plain restart
+uint32_t fw_update_ms(void);               // a clock, for the download (fw_fetch.cpp)

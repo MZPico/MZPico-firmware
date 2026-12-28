@@ -33,6 +33,7 @@ bool cloud_wifi_remember(const char *, const char *) { return false; }
 void cloud_wifi_revert(void) {}
 bool cloud_wifi_scan(CloudCompleteFn, void *) { return false; }
 int cloud_wifi_scan_results(const CloudScanResult **out) { *out = nullptr; return 0; }
+bool cloud_submit_raw(const char *, CloudRawSink *, CloudCompleteFn, void *) { return false; }
 #endif
 
 
@@ -79,12 +80,17 @@ static char g_http_url[128];
 static bool g_http_in_flight = false;
 static volatile bool g_http_cb_armed = false;
 
-// Async cloud command handoff (core 1 writeControl -> core 0 poll loop)
+// Async cloud command handoff (core 1 writeControl -> core 0 poll loop).
+// `running`: core 0 is at it and still needs the fields - the two users (the
+// unicard's cloud:/ and the firmware download) do not know of each other
+enum class CloudCmd : uint8_t { DIR, FILE, RAW };
 static struct {
     volatile bool pending;
-    bool list_dir;
+    volatile bool running;
+    CloudCmd what;
     CloudDirSink *dir_sink;
     CloudFileSink *file_sink;
+    CloudRawSink *raw_sink;
     CloudCompleteFn done;
     void *done_ctx;
     char path[160];
@@ -92,6 +98,7 @@ static struct {
 
 static int cloud_list_dir(const char *path, CloudDirSink *sink, char *msg, size_t msg_len);
 static int cloud_download(const char *path, CloudFileSink *sink, char *msg, size_t msg_len);
+static int cloud_raw(const char *url, CloudRawSink *sink);
 
 // Internal helpers
 static inline void set_state(CloudWifiState s, int err = 0) {
@@ -310,15 +317,16 @@ static bool is_wifi_connecting(void) {
            g_state == CloudWifiState::CONNECTING;
 }
 
-static bool cloud_submit(const char *path, bool list_dir, CloudDirSink *dsink, CloudFileSink *fsink,
+static bool cloud_submit(const char *path, CloudCmd what, CloudDirSink *dsink, CloudFileSink *fsink, CloudRawSink *rsink,
                          CloudCompleteFn done, void *done_ctx) {
-    if (g_cloud_cmd.pending) return false;
+    if (g_cloud_cmd.pending || g_cloud_cmd.running) return false;
     // An abandoned (timed-out) request still owns the HTTP client state
     // until its lwIP callbacks finish; don't start a new exchange under it
     if (g_http_in_flight && !g_http_req.complete) return false;
-    g_cloud_cmd.list_dir = list_dir;
+    g_cloud_cmd.what = what;
     g_cloud_cmd.dir_sink = dsink;
     g_cloud_cmd.file_sink = fsink;
+    g_cloud_cmd.raw_sink = rsink;
     g_cloud_cmd.done = done;
     g_cloud_cmd.done_ctx = done_ctx;
     snprintf(g_cloud_cmd.path, sizeof(g_cloud_cmd.path), "%s", path);
@@ -328,23 +336,37 @@ static bool cloud_submit(const char *path, bool list_dir, CloudDirSink *dsink, C
 }
 
 bool cloud_submit_dir(const char *path, CloudDirSink *sink, CloudCompleteFn done, void *done_ctx) {
-    return cloud_submit(path, true, sink, nullptr, done, done_ctx);
+    return cloud_submit(path, CloudCmd::DIR, sink, nullptr, nullptr, done, done_ctx);
 }
 
 bool cloud_submit_file(const char *path, CloudFileSink *sink, CloudCompleteFn done, void *done_ctx) {
-    return cloud_submit(path, false, nullptr, sink, done, done_ctx);
+    return cloud_submit(path, CloudCmd::FILE, nullptr, sink, nullptr, done, done_ctx);
+}
+
+bool cloud_submit_raw(const char *url, CloudRawSink *sink, CloudCompleteFn done, void *done_ctx) {
+    return cloud_submit(url, CloudCmd::RAW, nullptr, nullptr, sink, done, done_ctx);
 }
 
 static void handle_cloud_command(void) {
     if (!g_cloud_cmd.pending) return;
+    g_cloud_cmd.running = true;
+    __asm volatile("" ::: "memory");
     g_cloud_cmd.pending = false;
 
     char msg[64] = {0};
-    int ret = g_cloud_cmd.list_dir
-        ? cloud_list_dir(g_cloud_cmd.path, g_cloud_cmd.dir_sink, msg, sizeof(msg))
-        : cloud_download(g_cloud_cmd.path, g_cloud_cmd.file_sink, msg, sizeof(msg));
+    int ret = 0;
+    switch (g_cloud_cmd.what) {
+    case CloudCmd::DIR:  ret = cloud_list_dir(g_cloud_cmd.path, g_cloud_cmd.dir_sink, msg, sizeof(msg)); break;
+    case CloudCmd::FILE: ret = cloud_download(g_cloud_cmd.path, g_cloud_cmd.file_sink, msg, sizeof(msg)); break;
+    case CloudCmd::RAW:  ret = cloud_raw(g_cloud_cmd.path, g_cloud_cmd.raw_sink); break;
+    }
 
-    if (g_cloud_cmd.done) g_cloud_cmd.done(g_cloud_cmd.done_ctx, ret, msg);
+    // free for the next one before it is told: its answer may be the next one
+    const CloudCompleteFn done = g_cloud_cmd.done;
+    void *const ctx = g_cloud_cmd.done_ctx;
+    __asm volatile("" ::: "memory");
+    g_cloud_cmd.running = false;
+    if (done) done(ctx, ret, msg);
 }
 
 static void handle_reconnect_request(void) {
@@ -757,7 +779,7 @@ static void normalize_cloud_path(const char *path, char *normalized_path, size_t
 // Z80 is not in EXWAIT during any of this — it polls the manager status.
 static bool http_request_and_wait(const char *hostname, const char *url, void *context,
                                    err_t (*recv_fn)(void*, struct altcp_pcb*, struct pbuf*, err_t),
-                                   uint32_t timeout_ms, int *result_out) {
+                                   uint32_t timeout_ms, int *result_out, uint16_t port = 80) {
     if (g_http_in_flight && !g_http_req.complete) return false; // abandoned request still active
 
     snprintf(g_http_hostname, sizeof(g_http_hostname), "%s", hostname);
@@ -765,7 +787,7 @@ static bool http_request_and_wait(const char *hostname, const char *url, void *c
     memset(&g_http_req, 0, sizeof(g_http_req));
     g_http_req.hostname = g_http_hostname;
     g_http_req.url = g_http_url;
-    g_http_req.port = 80;
+    g_http_req.port = port;
     g_http_req.headers_fn = http_client_header_print_fn;
     g_http_req.recv_fn = recv_fn;
     g_http_req.callback_arg = context;
@@ -967,6 +989,39 @@ static int cloud_download(const char *path, CloudFileSink *sink, char *msg, size
     }
     sink->length = total;
     return 0;
+}
+
+// ---- a plain GET (cloud_submit_raw) ----
+// A test build may ask a server of its own (tests/fw_update/server.py)
+#ifndef FW_HOST
+#define FW_HOST "api.mzpico.com"
+#endif
+#ifndef FW_PORT
+#define FW_PORT 80
+#endif
+
+static err_t cloud_raw_fn(void *arg, struct altcp_pcb *conn, struct pbuf *p, err_t err) {
+    if (err != ERR_OK || !p) return err;
+    altcp_recved(conn, p->tot_len);
+    if (g_http_cb_armed) {                 // else abandoned: the sink may be gone
+        CloudRawSink *s = (CloudRawSink *)arg;
+        if (s->length <= s->capacity) {
+            const uint32_t room = s->capacity - s->length;
+            pbuf_copy_partial(p, s->buffer + s->length, (u16_t)(p->tot_len < room ? p->tot_len : room), 0);
+            s->length += p->tot_len;       // more than capacity: too large
+        }
+    }
+    pbuf_free(p);
+    return ERR_OK;
+}
+
+static int cloud_raw(const char *url, CloudRawSink *sink) {
+    if (cloud_wifi_state() != CloudWifiState::CONNECTED) return CLOUD_ERR_NOT_CONNECTED;
+    int result;
+    sink->length = 0;
+    if (!http_request_and_wait(FW_HOST, url, sink, cloud_raw_fn, 10000, &result, FW_PORT)) return CLOUD_ERR_TIMEOUT;
+    if (result != 0) return CLOUD_ERR_FAILED;
+    return sink->length > sink->capacity ? CLOUD_ERR_TOO_LARGE : 0;
 }
 
 #endif // USE_PICO_W

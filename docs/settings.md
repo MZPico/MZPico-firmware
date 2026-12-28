@@ -128,7 +128,8 @@ seconds (its free space is counted once).
 ### Updating the firmware
 
 `CR` on the Card page. A new firmware version is installed from the SD card,
-without a PC; the files and settings on `flash:/` and `sd:/` stay.
+without a PC; the files and settings on `flash:/` and `sd:/` stay. A Pico W can
+also [download it](#downloading-it-pico-w).
 
 1. Copy the release's `.uf2` for **your** board, flash size and Pico
    ([which file](getting-started.md#firmware-files)) to the SD card.
@@ -144,11 +145,33 @@ without a PC; the files and settings on `flash:/` and `sd:/` stay.
 
 The way back to an older version is the same, as far back as v0.9.0.
 
-*Unsigned file!* - the card cannot tell an official release from any other
-MZPico firmware. Install only files you downloaded from the project's
-releases page or built yourself.
+*Signature* says where the file comes from:
+
+| Signature | |
+|-----------|---|
+| `good` | An official release, unchanged |
+| `none` | Your own build, or a release that was not signed. *Unsigned file!* - install it only if you trust where it is from |
+| `NOT VALID` | Signed, but changed since, or signed by somebody else. Do not install it unless you know why |
+| `not checked` | The running firmware has no key to check signatures with |
 
 Unsaved changes have to be saved or discarded first: the card restarts.
+
+#### Downloading it (Pico W)
+
+Needs WiFi and an SD card with some 2 MB free. The card never looks for a new
+version by itself.
+
+1. *Latest*: `CR` asks `api.mzpico.com` for the latest release. The request
+   says which board it is for, nothing else.
+2. *Download* appears when that is newer than the running version: `CR`, `Y`.
+   The file goes to `sd:/mzpico-update.uf2` and is checked; `ESC` (hold it for a
+   moment) stops it. Nothing is installed yet.
+3. *Install*, as above.
+
+A downloaded file is refused, and deleted, unless its signature is good and it
+is the version that was offered.
+
+#### If something goes wrong
 
 **If the power fails** while the firmware is being written, the card has no
 firmware for the moment: the MZ-800 starts without the boot menu. Nothing on

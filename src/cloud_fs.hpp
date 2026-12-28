@@ -63,6 +63,16 @@ struct CloudFileSink {
     uint8_t *const *segs;
 };
 typedef void (*CloudCompleteFn)(void *ctx, int result, const char *msg);
+// A plain GET of a small answer (the firmware update, fw_fetch.cpp): the body
+// as it comes, no chunked framing. length > capacity: it did not fit. The
+// answer's status is not looked at. False: another request is not finished, or
+// no WiFi in this build
+struct CloudRawSink {
+    uint8_t *buffer;
+    uint32_t capacity;
+    uint32_t length;
+};
+bool cloud_submit_raw(const char *url, CloudRawSink *sink, CloudCompleteFn done, void *done_ctx);
 
 // WiFi scan (the setup program's network list). Results: strongest first,
 // one entry per network name (the strongest access point), hidden networks
