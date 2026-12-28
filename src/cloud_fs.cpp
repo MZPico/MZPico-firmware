@@ -795,6 +795,9 @@ static bool http_request_and_wait(const char *hostname, const char *url, void *c
     g_http_cb_armed = true;
     if (http_client_request_async(cyw43_arch_async_context(), &g_http_req) != 0) {
         g_http_cb_armed = false;
+        // not started (the WiFi is gone, no memory): nothing will ever
+        // complete it, and a set flag would refuse every later request
+        g_http_in_flight = false;
         return false;
     }
     g_http_in_flight = true;

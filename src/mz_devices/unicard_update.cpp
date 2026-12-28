@@ -80,13 +80,12 @@ void UnicardDevice::updateSet(const char* key, const char* val, form::Plan& p) {
         bool ok = true;
         if (!more && busy) {                            // ESC
             fetch.cancel(true);
-            if (checking) s.drop();
+            if (checking) s.drop(true);
             strcpy(p.msg, "Stopped");
         } else if (checking) {
             ok = s.step();
             check_more(ok, p);
-            // refused: it must not be there for the picker either
-            if (!ok) { p.code = form::RES_DONE; f_unlink(fwup::Fetch::FILE_PATH); }
+            if (!ok) p.code = form::RES_DONE;           // refused, and gone
             to_install = ok && p.code == form::RES_DONE;
         } else {
             if (more) ok = fetch.step();
@@ -99,7 +98,7 @@ void UnicardDevice::updateSet(const char* key, const char* val, form::Plan& p) {
             if (!ok) strcpy(p.msg, fetch.why());
             else if (fetch.busy()) fetch_more(p);
             else if (load) {
-                ok = s.open(fwup::Fetch::FILE_PATH, fetch.latest());
+                ok = s.open(fwup::Fetch::TEMP_PATH, fetch.latest(), fwup::Fetch::FILE_PATH);
                 check_more(ok, p);
                 if (!ok) p.code = form::RES_DONE;
             } else strcpy(p.msg, fetch.newer() ? "There is a newer version" : "Yours is up to date");

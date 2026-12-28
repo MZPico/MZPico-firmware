@@ -226,7 +226,7 @@ static bool look() { return fwup::fetch.look() && pump(); }
 static bool load() { return fwup::fetch.load() && pump(); }
 static bool check_offered() {
     fwup::Session& s = fwup::session;
-    if (!s.open(fwup::Fetch::FILE_PATH, fwup::fetch.latest())) return false;
+    if (!s.open(fwup::Fetch::TEMP_PATH, fwup::fetch.latest(), fwup::Fetch::FILE_PATH)) return false;
     while (s.state() == fwup::CHECKING) s.step();
     return s.state() == fwup::READY;
 }
@@ -264,7 +264,9 @@ static void over_the_air(const Bytes& img) {
         CHECK(check("sd:/sig.uf2") && s.signature() == x.r, "%s: %d (%s)", x.what, s.signature(), s.why());
         serve(*x.u, "v0.9.0");
         CHECK(look() && load(), "%s: the download: %s", x.what, f.why());
+        f_unlink(fwup::Fetch::FILE_PATH);
         const bool ok = check_offered();
+        CHECK(!exists(TMP) && exists(fwup::Fetch::FILE_PATH) == ok && (!ok || !strcmp(s.path(), fwup::Fetch::FILE_PATH)), "%s: the files", x.what);
         CHECK(ok == (x.r == fwsig::GOOD), "%s, downloaded: %s", x.what, ok ? "accepted" : s.why());
         if (!ok) WHY(s, "Refused: no good signature");
     }
@@ -287,6 +289,7 @@ static void over_the_air(const Bytes& img) {
     for (auto& x : ans) {
         srv.latest = x.a;
         const bool ok = look();
+        if (!ok) WHY(f, strstr(x.a, "no file") ? "No version for this board" : "The server has a problem");
         CHECK(ok == x.ok && f.newer() == x.newer && !f.latest()[0] == !ok, "answer \"%s\": %d %d", x.a, ok, f.newer());
         if (!x.newer) CHECK(!f.load() && !f.busy(), "\"%s\" was downloaded", x.a);
     }
@@ -326,7 +329,7 @@ static void over_the_air(const Bytes& img) {
     // a Z80 reset leaves the unfinished file; the next download replaces it
     CHECK(f.load(), "%s", f.why()); for (int i = 0; i < 40; i++) { core0(); f.step(); } f.cancel(false);
     for (int i = 0; i < 20; i++) core0();
-    CHECK(exists(TMP) && load() && !exists(TMP) && check_offered(), "after a reset: %s/%s", f.why(), s.why());
+    CHECK(exists(TMP) && load() && check_offered() && !exists(TMP), "after a reset: %s/%s", f.why(), s.why());
     srv.delay = 0;
 
     // the SD card is full

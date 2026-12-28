@@ -18,9 +18,11 @@ enum State : uint8_t { IDLE = 0, CHECKING, READY };
 
 struct Session {
     // false: refused, why() says it (at most 28 characters)
-    bool open(const char* path, const char* offered = nullptr);
+    // offered: a downloaded file. It needs a good signature and that version;
+    // then it is renamed to keep_as, and else it is deleted
+    bool open(const char* path, const char* offered = nullptr, const char* keep_as = nullptr);
     bool step();                        // state() is CHECKING: call again
-    void drop();
+    void drop(bool tidy = false);       // tidy: a downloaded file that is not checked yet is deleted
     State state() const { return state_; }
     const char* why() const { return why_; }
     const char* path() const { return path_; }
@@ -38,6 +40,7 @@ private:
     char why_[29] = "";
     char path_[64] = "";
     char offered_[32] = "";
+    const char* keep_as_ = nullptr;     // until the check is over
     fwsig::Result signature_ = fwsig::NONE;
 };
 
