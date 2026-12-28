@@ -16,7 +16,7 @@ Issue [#62](https://github.com/MZPico/MZPico-firmware/issues/62). For users:
 `fw_mark`: magic, board, flash size, Pico W or not, where `flash:/` starts,
 version. It is aligned to a flash page, so it is the start of a UF2 block's
 payload. All of it has to match the running card, so an update can neither
-install the wrong variant nor move `flash:/`. Releases before v0.9.0 have none
+install the wrong variant nor move `flash:/`. Releases before v0.8.0 have none
 and are refused. New fields go to the end; later firmware must keep reading
 this one's.
 
