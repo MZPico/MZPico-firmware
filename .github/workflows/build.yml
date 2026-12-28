@@ -37,16 +37,9 @@ jobs:
       run: |
         mkdir build
 
-    # with two throwaway signing keys where the firmware has signatures: a
-    # release has them, and they take some KB
     - name: Run CMake
       run: |
-        KEYS=
-        if [ -f ../scripts/fw_sign.py ]; then
-          for k in 1 2; do python3 ../scripts/fw_sign.py keygen $RUNNER_TEMP/$k.pem; done > $RUNNER_TEMP/keys.inc
-          KEYS=-DFW_KEYS=$RUNNER_TEMP/keys.inc
-        fi
-        cmake .. -DBOARD=${{ matrix.board }} -DFLASH_SIZE=${{ matrix.flash }} -DUSE_PICO_W=${{ matrix.wifi }} $KEYS
+        cmake .. -DBOARD=${{ matrix.board }} -DFLASH_SIZE=${{ matrix.flash }} -DUSE_PICO_W=${{ matrix.wifi }}
       working-directory: build
 
     - name: Build with make
