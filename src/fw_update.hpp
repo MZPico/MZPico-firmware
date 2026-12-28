@@ -1,6 +1,6 @@
 #pragma once
 // Installing a checked firmware file (issue #62), started by Setup's page
-// "update": arm() keeps the job, the RESTART command that follows ends in
+// "Update": arm() keeps the job, the RESTART command that follows ends in
 // card_restart_now(), and that calls run() in place of the plain restart. So
 // listen_loop knows nothing of it.
 #include "fw_install.h"

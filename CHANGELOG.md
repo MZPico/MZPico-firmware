@@ -43,7 +43,7 @@ All notable changes to the MZPico firmware.
 
 | Page | Boards | What it does |
 |---|---|---|
-| **Card** | all | Firmware, board, flash and SD card information. New: `CR` = update the firmware |
+| **Card** | all | Firmware, board, flash and SD card information. |
 | **WiFi** | Pico W | Pick a network and connect. New: `A` = the server for NET games (*Relay host*, *Relay port*) |
 | **Sound** | Deluxe | Volume and stereo position, heard at once |
 | **Drives** | all | A disk image or a folder for floppy drives 1-4 and the Quick Disk, folder format, write protection; in the running drive at once |
@@ -51,8 +51,9 @@ All notable changes to the MZPico firmware.
 | **Clock** | all | Date, time, time zone, NTP server |
 | **Menu** | all | Your own boot menu entries: add, rename, change the key, move, remove; what starts at power-on |
 | **Config** | all | Where the settings are stored, previous settings, default settings, *Check for problems* |
-| **Receive** | Pico W | Files from a PC over WiFi |
 | **Devices** | all | Devices on or off and their ports; the SRAM card's options; *All settings (expert)* |
+| **Receive** | Pico W | Files from a PC over WiFi |
+| **Update** | all | Another firmware version, from the SD card or (Pico W) over the air |
 | **Exit** | all | *Save and exit*, *Save and restart*, *Save*, *Discard changes*, *Exit, do not save* |
 
 - **Exit is the only way out.** `ESC` in the page list moves to that page
@@ -81,7 +82,7 @@ All notable changes to the MZPico firmware.
 
 - **From the SD card, every board**
   ([#62](https://github.com/MZPico/MZPico-firmware/issues/62)): copy the `.uf2`
-  file to the card, then Setup → Card, `CR`, *File*, *Install*. The file is
+  file to the card, then Setup → **Update**, *File*, *Install*. The file is
   checked first: it has to be complete and made for your board. Your files and
   settings stay.
 - **Over the air, Pico W**

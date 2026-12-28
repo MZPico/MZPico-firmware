@@ -1,4 +1,4 @@
-// The Setup page "update": see setup_page_update.hpp.
+// The Setup page "Update": see setup_page_update.hpp.
 #include "setup_page_update.hpp"
 #include "setup_form_int.hpp"
 #include "setup_picker.hpp"
@@ -7,7 +7,7 @@
 
 namespace updpage {
 
-const char PAGE[] = "update";
+const char PAGE[] = "Update";
 State now;
 
 static void line(const char* label, const char* value, form::Sink sink, void* user) {

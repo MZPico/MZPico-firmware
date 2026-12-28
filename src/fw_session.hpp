@@ -1,5 +1,5 @@
 #pragma once
-// A firmware file picked in Setup (page "update"): opened, checked a piece per
+// A firmware file picked in Setup (page "Update"): opened, checked a piece per
 // call - the Z80 stands still during a call, and a whole file takes seconds -
 // and, once it is found good, kept as a job for the installer. One at a time,
 // core 1 only; its memory (~8 KB) is there only between open() and drop().

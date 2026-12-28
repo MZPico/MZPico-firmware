@@ -1,4 +1,4 @@
-// The Setup page "update" (issues #62 and #63, setup_page_update.hpp): what
+// The Setup page "Update" (issues #62 and #63, setup_page_update.hpp): what
 // the page shows, the file check and the download - a piece per SET - and the
 // arming of the installer.
 #include "unicard.hpp"

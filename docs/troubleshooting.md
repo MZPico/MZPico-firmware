@@ -12,7 +12,7 @@
 - **Did a firmware update from the SD card not finish?** (Power off while it
   was writing.) The card then has no firmware and waits as the `RPI-RP2`
   drive on a PC: copy the `.uf2` onto it
-  ([Updating the firmware](settings.md#updating-the-firmware)).
+  ([Setup → Update](settings.md#update)).
 - **A recent configuration change?** A mistake in `mzpico.ini` (a malformed
   line, a wrong port list) stops the card at boot, and it looks dead. Put the
   card on USB (MZ-800 off) or take out the SD card, and fix or remove

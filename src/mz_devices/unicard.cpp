@@ -1145,7 +1145,7 @@ void UnicardDevice::formSink(const form::Field& f, void* user) {
 
 void UnicardDevice::cmdForm() {
     closeDir();
-    // RESTART follows the page "update"'s install at once. Anything else in
+    // RESTART follows the page "Update"'s install at once. Anything else in
     // between: it failed, and a later restart must not install
     fw_update_disarm();
     const uint8_t op = buf_[0], n = buf_[1];

@@ -162,7 +162,7 @@ private:
     void configState();                // ... and what they show
     FRESULT draftLoad(bool previous);
     const char* draftPath() const;     // the file the next Save writes
-    void updateState();                // the page "update" (unicard_update.cpp): what it shows,
+    void updateState();                // the page "Update" (unicard_update.cpp): what it shows,
     void updateSet(const char* key, const char* val, form::Plan& p);   // ... its rows, and its end
     void updateDrop();
     void receiveState();               // the page "Receive" (unicard_receive.cpp)
