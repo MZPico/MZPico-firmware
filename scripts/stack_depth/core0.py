@@ -42,6 +42,7 @@ PATHS = [
     P('core0 thread: everything (W: WiFi poll loop)', 'main', ignore=NOUSB),
     P('core0 thread: cyw43_arch_poll (lwIP input, REST, relay)', T + '>cyw43_arch_poll', ignore=LN),
     P('core0 thread: REST request', T + '>cyw43_arch_poll>async_context_poll_poll>async_context_base_execute_once>cyw43_do_poll>cyw43_poll_func>cyw43_ll_process_packets>cyw43_cb_process_ethernet>ethernet_input>ip4_input>tcp_input>rest_recv', ignore=LN),
+    P('core0 thread: received files to storage', T + '>rest_api_poll', ignore=LN),
     P('core0 thread: cloud HTTP (http_request_and_wait)', T + '>http_request_and_wait', ignore=LN),
     P('core0 thread: net relay poll', T + '>net_relay_poll', ignore=LN),
     P('core0 thread: audio poll', T + '>i2s_audio_poll'),

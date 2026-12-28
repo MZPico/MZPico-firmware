@@ -3,7 +3,7 @@
 #include "fw_image.hpp"
 #include "fw_update.hpp"
 #include <cloud_fs.hpp>            // <>: the host test of the protocol has its own
-#include "ff.h"
+#include "piece_file.hpp"
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +18,6 @@ static const char TEMP_PATH[] = "sd:/mzpico-update.tmp";
 
 constexpr uint32_t PIECE = 16 * 1024;           // less if the memory is short,
 constexpr uint32_t PIECE_MIN = 4 * 1024;        // ... but whole SD card blocks
-constexpr uint32_t RESERVE = 4 * 1024;          // for lwIP, as CLOUD_HEAP_RESERVE
 constexpr uint32_t GIVE_UP_MS = 30000;          // without a new piece
 constexpr uint32_t PAUSE_MS = 1000;             // before a failed request is repeated
 
@@ -64,7 +63,7 @@ void Fetch::cancel(bool tidy) {
     state_ = IDLE;
     if (!w_) return;
     if (w_->opened) {
-        f_close(&w_->f);
+        file_close(&w_->f);
         w_->opened = false;
         if (tidy) f_unlink(TEMP_PATH);
     }
@@ -88,16 +87,8 @@ bool Fetch::begin(uint32_t buffer) {
     if (cloud_wifi_state() != CloudWifiState::CONNECTED) return fail("WiFi is not connected");
     w_ = new (std::nothrow) Work();
     if (!w_) return fail("Not enough memory");
-    for (;; buffer /= 2) {
-        w_->sink.buffer = static_cast<uint8_t*>(malloc(buffer));
-        void* reserve = malloc(RESERVE);
-        free(reserve);
-        if (w_->sink.buffer && reserve) break;
-        free(w_->sink.buffer);
-        w_->sink.buffer = nullptr;
-        if (buffer <= PIECE_MIN) return fail("Not enough memory");
-    }
-    w_->sink.capacity = buffer;
+    w_->sink.buffer = piece_buffer(buffer, buffer < PIECE_MIN ? buffer : PIECE_MIN, &w_->sink.capacity);
+    if (!w_->sink.buffer) return fail("Not enough memory");
     w_->since_ms = fw_update_ms();
     return true;
 }
@@ -132,11 +123,8 @@ bool Fetch::load() {
     if (f_open(&w_->f, TEMP_PATH, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return fail("The SD card does not write");
     w_->opened = true;
     // room for all of it now, in one piece if there is one
-    if (f_expand(&w_->f, size_, 1) != FR_OK) {
-        if (f_lseek(&w_->f, size_) != FR_OK) return fail("The SD card has an error");
-        if (f_tell(&w_->f) != size_) return fail("The SD card is full");
-        if (f_lseek(&w_->f, 0) != FR_OK) return fail("The SD card has an error");
-    }
+    const FRESULT r = file_room(&w_->f, size_);
+    if (r != FR_OK) return fail(r == FR_DENIED ? "The SD card is full" : "The SD card has an error");
     state_ = LOADING;
     ask();
     return true;
@@ -167,7 +155,7 @@ bool Fetch::loaded() {
     w_->since_ms = fw_update_ms();
     if (w_->pos < size_) { ask(); return true; }
     w_->opened = false;
-    if (f_close(&w_->f) != FR_OK) { f_unlink(TEMP_PATH); return fail("The SD card does not write"); }
+    if (file_close(&w_->f) != FR_OK) { f_unlink(TEMP_PATH); return fail("The SD card does not write"); }
     f_unlink(FILE_PATH);
     if (f_rename(TEMP_PATH, FILE_PATH) != FR_OK) { f_unlink(TEMP_PATH); return fail("The SD card does not write"); }
     cancel(false);

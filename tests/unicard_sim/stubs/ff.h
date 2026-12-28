@@ -22,7 +22,7 @@ typedef enum { FR_OK = 0, FR_DISK_ERR, FR_INT_ERR, FR_NOT_READY, FR_NO_FILE, FR_
 #define FF_USE_LFN 1
 #define FF_MAX_LFN 255
 typedef struct { FSIZE_t objsize; } FFOBJID;
-typedef struct { FFOBJID obj; FSIZE_t fptr; FILE* fp; } FIL;
+typedef struct { FFOBJID obj; FSIZE_t fptr; FILE* fp; BYTE flag; } FIL;
 typedef struct { void* d; std::string* path; } DIR;
 typedef struct { FSIZE_t fsize; WORD fdate; WORD ftime; BYTE fattrib; char altname[13]; char fname[FF_MAX_LFN + 1]; } FILINFO;
 typedef struct { DWORD n_fatent; WORD csize; } FATFS;

@@ -6,6 +6,7 @@
 #include "file.hpp"
 #include "cloud_fs.hpp"
 #include "fw_fetch.hpp"
+#include "receive.hpp"
 #include "fw_session.hpp"
 #include "fw_update.hpp"
 #include "setup_page_update.hpp"
@@ -35,6 +36,7 @@ void UnicardDevice::updateState() {
 void UnicardDevice::updateDrop() {
     fw_update_disarm();
     fetch.cancel(false);
+    rx::stop(false);
     fwup::session.drop();
 }
 

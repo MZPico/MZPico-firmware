@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         const unsigned n = form::pages(recs, 16);
         std::string l;
         for (unsigned i = 0; i < n; i++) l += std::string(reinterpret_cast<char*>(recs + i * form::PAGE_SIZE + 1)) + "/" + std::to_string(recs[i * form::PAGE_SIZE]) + " ";
-        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Drives/6 RAMdisk/6 Clock/5 Menu/6 Config/6 Devices/6 Exit/7 ";
+        const std::string want = std::string("Card/0 ") + (WIFI ? "WiFi/1 " : "") + (DELUXE ? "Sound/2 " : "") + "Drives/6 RAMdisk/6 Clock/5 Menu/6 Config/6 " + (WIFI ? "Receive/6 " : "") + "Devices/6 Exit/7 ";
         CHECK(l == want, "pages: '%s'", l.c_str());
     }
 
@@ -304,7 +304,7 @@ int main(int argc, char** argv) {
         std::string all;
         for (unsigned i = 0; i < n; i++) all += label(i) + " ";
         const bool deluxe = all.find("Sound ") != std::string::npos, w = all.find("WiFi ") != std::string::npos;
-        CHECK(all == std::string("Card ") + (w ? "WiFi " : "") + (deluxe ? "Sound " : "") + "Drives RAMdisk Clock Menu Config Devices Exit ", "the page list: '%s'", all.c_str());
+        CHECK(all == std::string("Card ") + (w ? "WiFi " : "") + (deluxe ? "Sound " : "") + "Drives RAMdisk Clock Menu Config " + (w ? "Receive " : "") + "Devices Exit ", "the page list: '%s'", all.c_str());
         CHECK(n <= form::MAX_PAGES && list[(n - 1) * form::PAGE_SIZE] == form::K_EXIT, "Exit is the last of %u pages", n);
         const auto stars = [&](const std::string& ini, const std::string& file) {
             const uint16_t m = form::changed_pages(ini.c_str(), file.c_str());

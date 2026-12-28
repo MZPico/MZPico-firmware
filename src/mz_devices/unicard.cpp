@@ -17,6 +17,7 @@
 #include "setup_page_drives.hpp"
 #include "setup_page_config.hpp"
 #include "setup_page_update.hpp"
+#include "setup_page_receive.hpp"
 #include "fw_update.hpp"
 #include "ini_check.hpp"
 #include "ini_edit.hpp"
@@ -1190,6 +1191,8 @@ void UnicardDevice::cmdForm() {
     if (config) configState();
     const bool update = !strcmp(page.c_str(), updpage::PAGE);
     if (update) updateState();
+    const bool receive = !strcmp(page.c_str(), rxpage::PAGE);
+    if (receive) receiveState();
     static form::Header h;
     if (op == form::OP_ROWS) {
         form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
@@ -1218,6 +1221,7 @@ void UnicardDevice::cmdForm() {
     p.reset();
     if (config) { draftConfig(key, p); return; }
     if (update) { updateSet(key, val, p); return; }
+    if (receive) { receiveSet(key, val, p); return; }
     const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
     iniFree(ini);
     if (!ok) { setError(uc::errBAD_PARAM); return; }
@@ -1281,6 +1285,10 @@ FRESULT UnicardDevice::pickScan(const char* dir, uint8_t accept, pick::Window& w
     FRESULT r = f_opendir(&dir_, dir);
     if (r != FR_OK) return r;
     w.offer(pick::K_UP, "..", 0);              // from a volume's root: to the volumes
+    if (accept == pick::A_DIR) {
+        if (dl + strlen(pick::THIS_DIR) <= pick::PATH_LEN) w.offer(pick::K_FILE, pick::THIS_DIR, 0);
+        else w.hidden++;
+    }
     for (unsigned guard = 0; guard < pick::SCAN_MAX; guard++) {
         r = f_readdir(&dir_, &fno_);
         if (r != FR_OK || !fno_.fname[0]) break;

@@ -19,6 +19,7 @@ Setup is the program on the MZ-800 itself that changes how the card works
 | Switch a device on or off, move it to other I/O ports | [Devices](#devices) |
 | Change any other setting | [Devices](#devices) → [All settings](#all-settings) |
 | Back up the configuration, go back to the backup or to the defaults | [Config](#config) |
+| Send files from a PC to the card over WiFi | [Receive](#receive) |
 | Keep what I changed, or drop it | [Exit](#exit) → *Save*, *Save and exit*, *Discard changes* |
 | Make a change take effect | [Exit](#exit) → *Save and restart* |
 | See the firmware version, free space, the SD card | [Card](#card) |
@@ -40,6 +41,7 @@ need:
 | [Clock](#clock) | every board |
 | [Menu](#menu) | every board |
 | [Config](#config) | every board |
+| [Receive](#receive) | Pico W boards |
 | [Devices](#devices) | every board |
 | [Exit](#exit) | every board |
 
@@ -596,6 +598,44 @@ an image+RAM image is created at once.
 The page shows the first `[pico_rd]` and the first `[ramdisk]` section; more
 of them, the I/O ports and every other key are on [Devices](#devices), in its
 per-device pages and [All settings](#all-settings). Those do not check the fit.
+
+## Receive
+
+*(Pico W)* Files from a PC onto the SD card or the internal flash, over
+WiFi: the card stays in the MZ-800, and the PC needs only a browser.
+
+```
+Files from a PC, over WiFi
+http://192.168.1.50:8080
+Into  sd:/games
+Start
+```
+
+1. **Into** is the folder the files go to. `CR` opens the list of folders:
+   go into one and pick `<this folder>`, or press `F1` with the cursor on
+   it. `DEL` goes back to the SD card's root (without an SD card: `flash:/`).
+2. Go to **Start**, press `CR`, then `Y`. The page shows a four-digit code:
+   `Code 4821: waiting`.
+3. On the PC open the address the page shows, type the code and drop the
+   files on the page (or pick them).
+4. The MZ-800 shows how far each file is. `ESC` ends it.
+
+Good to know:
+
+- The card takes files **only while this page is waiting for them**, and only
+  with the code, a new one at every start. Ten wrong codes end it.
+- A file that exists already is replaced only after the browser has asked
+  you. A file that is in use (a mounted disk image) is refused, and so is
+  replacing files in a folder a drive shows as a disk: eject it first
+  ([Drives](#drives)).
+- A file gets its name when all of it has arrived. If the connection breaks
+  or you press `ESC`, nothing of it stays and the old file is untouched.
+- Letters with accents lose them in the file name, and characters the card
+  cannot use become `_`.
+- An `mzpico.ini` sent this way counts after **Restart the card**
+  ([Exit](#exit)). It cannot be replaced while Setup has unsaved changes.
+- Your network carries the files unencrypted, as it does everything the card
+  sends and receives.
 
 ## Devices
 
