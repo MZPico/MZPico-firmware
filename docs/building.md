@@ -73,6 +73,7 @@ the protocol and storage logic:
 |------|--------|
 | `bash tests/unicard_sim/run.sh` | The Unicard file interface and all MZPico extensions, replayed against the real device code |
 | `bash tests/fw_update/run.sh` | The firmware update: damaged and wrong files, files in pieces on FAT and exFAT, the power cut at every step of the installation; signatures, and the download over a bad connection (needs `openssl`; the time a signature takes also `qemu-system-arm`) |
+| `bash tests/receive/run.sh` | Files sent over WiFi: the real web server and the hand-over between the two cores, on sockets and two threads; broken connections, a full or failing card, wrong codes (needs `python3`; `curl` if it is there) |
 | `bash tests/cow_ramdisk/run.sh` | The COW RAM disk and learn on top of the real flash filesystem |
 | `bash tests/net_queue/run.sh` | The NET multiplayer queues |
 | `bash tests/clock_tz/run.sh` | The clock: time zone rules, summer time, setting the date and time |

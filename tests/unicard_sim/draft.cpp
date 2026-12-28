@@ -14,6 +14,7 @@
 #include "fw_session.hpp"
 #include "fw_update.hpp"
 #include "fw_fetch.hpp"
+#include "receive.hpp"
 #include "cloud_fs.hpp"
 #include "default_ini.h"   // mzpico_default_ini[] (src/fatfs_disk.c)
 #include <cstdio>
@@ -414,7 +415,7 @@ int main() {
     // --- 14. the stars follow every kind of change
     {
         open_with(BASE);
-        CHECK(g_labels.size() == 10 && g_labels[9] == "Exit" && g_labels[1] == "WiFi", "the page list of a Deluxe W");
+        CHECK(g_labels.size() == 11 && g_labels[10] == "Exit" && g_labels[1] == "WiFi", "the page list of a Deluxe W");
         set("dev=qd", form::ACT_NEXT, "qd", "enabled"); CHECK(stars() == "Devices", "'%s'", stars().c_str());
         CHECK(names(setconfig("psg", "volume", "35").pages()) == "Sound Devices", "SETCONFIG tells the same (a page above the eighth)");
         set("menu=key_e", form::ACT_NEXT, "", "Move up"); CHECK(stars("card") == "Sound Menu Devices", "any page's header: '%s'", stars("card").c_str());
@@ -799,6 +800,66 @@ int main() {
         { auto l = rows("update"); CHECK(str(l.back(), 4) == "Download" && l.back()[1] & form::F_LOCK, "no SD card: %s", lines().c_str()); }
         strcpy(devices[0].name, "sd"); device_count = 2;
         g_sim_server = nullptr; g_sim_wifi_state = CloudWifiState::NOT_SUPPORTED;
+        discard(true);
+    }
+    // --- the page "Receive" (issue #66): the MZ-800's side; tests/receive has the PC's
+    {
+        extern uint32_t g_rx_ms;
+        const auto lines = [&]() { std::string s; for (auto& r : rows("Receive")) s += str(r, 4) + "|"; return s; };
+        const auto sets = [&](const char* key, const char* v = "") { return set("Receive", form::ACT_SET, "", key, v); };
+        // core 0: what rest_api.cpp does with one file
+        const auto send = [&](const char* name, const std::string& b, bool replace) {
+            rx::core0_poll();
+            if (!rx::ask(name, (uint32_t)b.size(), replace, false)) return -1;
+            sets("start", "+");
+            if (rx::answer() != rx::OK) return (int)rx::answer();
+            for (size_t at = 0; at < b.size(); ) { at += rx::put((const uint8_t*)b.data() + at, (uint32_t)(b.size() - at)); sets("start", "+"); }
+            for (int i = 0; i < 9 && rx::result() == rx::WAIT; i++) sets("start", "+");
+            return (int)rx::result();
+        };
+        system(("mkdir -p " + root + "/games " + root + "/dir").c_str());
+        open_with(BASE);
+        CHECK(names(0xFFFF).find("Receive") != std::string::npos, "in the list");
+        CHECK(lines() == "Files from a PC, over WiFi|WiFi is not connected|Into  sd:/|Start|" || lines().find("WiFi is not connected|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());
+        CHECK(sets("start").find("WiFi is not connected") != std::string::npos && !rx::running(), "%s", sets("start").c_str());
+        const uint8_t ip[4] = { 192, 168, 100, 123 }; memcpy(g_sim_ip, ip, 4);
+        CHECK(lines().find("http://192.168.100.123:8080|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());
+        // the folder: picked in its list, with F1, typed
+        CHECK(sets("into", "sd:/games/<this folder>") == "" && lines().find("|Into  sd:/games|") != std::string::npos, "%s", lines().c_str());
+        CHECK(sets("into", "flash:/<this folder>") == "" && lines().find("|Into  flash:/|") != std::string::npos, "%s", lines().c_str());
+        CHECK(sets("into", "sd:/games/") == "" && lines().find("|Into  sd:/games|") != std::string::npos, "%s", lines().c_str());
+        CHECK(sets("into", "sd:/nothere").find("There is no such folder") != std::string::npos && sets("into", "cloud:/").find("On sd:/ or flash:/ only") != std::string::npos && lines().find("|Into  sd:/games|") != std::string::npos, "refused");
+        fcmd(form::OP_DIR, 0, "sd:/", "6"); { auto w = stream(pick::REC_SIZE); std::string s; for (size_t i = 1; i < w.size(); i++) s += str(w[i], 7) + "|";
+            CHECK(!w.empty() && w[0][1] & pick::H_DIRS && s.find("games|") != std::string::npos && s.find("<this folder>|") != std::string::npos && s.find("ini") == std::string::npos, "%s", s.c_str()); }
+        // on, two files, ESC
+        CHECK(sets("start", "+") == "#-1", "nothing runs");
+        CHECK(sets("start") == "!Code 0042: waiting" && sets("start", "+") == "!Code 0042: waiting", "%s", sets("start", "+").c_str());
+        CHECK(sets("start", "x") == "#-1", "a value of no meaning");
+        const std::string big(70000, 'q');
+        CHECK(send("one.mzf", big, false) == rx::OK && readfile(root + "/games/one.mzf") == big, "one.mzf");
+        CHECK(send("one.mzf", "new", false) == rx::EXISTS && send("one.mzf", "new", true) == rx::OK && readfile(root + "/games/one.mzf") == "new", "replaced");
+        CHECK(sets("start", "+") == "!Code 0042: 2 files here", "%s", sets("start", "+").c_str());
+        CHECK(sets("start", "") == "2 files received" && !rx::running(), "ended");
+        rx::core0_poll();
+        // the folder a drive shows as a disk: new files, but none replaced
+        sets("into", "sd:/dir"); fdc->setDriveContent(1, "sd:/dir"); fdc->dir[1] = true;
+        sets("start"); writefile(root + "/dir/old.mzf", "old");
+        CHECK(send("old.mzf", "new", true) == rx::IN_USE && readfile(root + "/dir/old.mzf") == "old" && send("fresh.mzf", "new", false) == rx::OK, "a folder shown as a disk");
+        sets("start", ""); rx::core0_poll(); fdc->ejectDrive(1); fdc->dir[1] = false;
+        // the ini, with and without unsaved changes
+        sets("into", ""); CHECK(lines().find("|Into  sd:/|") != std::string::npos, "DEL: the default");
+        setconfig("qd", "enabled", "false");
+        sets("start"); CHECK(send("mzpico.ini", "x", true) == rx::UNSAVED && file() == BASE, "unsaved changes"); sets("start", ""); rx::core0_poll();
+        discard();
+        sets("start"); CHECK(send("mzpico.ini", "[menu]\r\n", true) == rx::OK && file() == "[menu]\r\n", "the ini"); sets("start", ""); rx::core0_poll();
+        // a Z80 reset and leaving Setup end it
+        sets("start"); rx::core0_poll(); dev->softReset(); CHECK(!rx::running(), "reset"); rx::core0_poll();
+        open_with(BASE); sets("start"); rx::core0_poll(); CHECK(rx::is_open(), "open"); discard(true); CHECK(!rx::running(), "left"); rx::core0_poll();
+        // memory: every allocation of it fails once
+        open_with(BASE);
+        for (int k = 1; k < 6; k++) { g_mallocs = 0; g_fail_at = k; const std::string r = sets("start"); g_fail_at = 0;
+            CHECK(r.find("Not enough memory") != std::string::npos || r == "!Code 0042: waiting", "allocation %d: %s", k, r.c_str()); if (rx::running()) sets("start", ""); rx::core0_poll(); }
+        memset(g_sim_ip, 0, 4);
         discard(true);
     }
     delete dev;

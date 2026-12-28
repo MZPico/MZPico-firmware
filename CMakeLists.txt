@@ -197,6 +197,10 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/fw_sign.cpp
     ${SRC_ROOT}/fw_fetch.cpp
     ${SRC_ROOT}/piece_file.cpp
+    ${SRC_ROOT}/receive.cpp
+    ${SRC_ROOT}/receive_env.cpp
+    ${SRC_ROOT}/setup_page_receive.cpp
+    ${SRC_ROOT}/mz_devices/unicard_receive.cpp
     ${MBEDTLS_SOURCES}
     ${SRC_ROOT}/fw_install.c
     ${SRC_ROOT}/fw_update.cpp
@@ -312,6 +316,10 @@ set_source_files_properties(
     ${SRC_ROOT}/fw_sign.cpp
     ${SRC_ROOT}/fw_fetch.cpp
     ${SRC_ROOT}/piece_file.cpp
+    ${SRC_ROOT}/receive.cpp
+    ${SRC_ROOT}/rest_api.cpp
+    ${SRC_ROOT}/setup_page_receive.cpp
+    ${SRC_ROOT}/mz_devices/unicard_receive.cpp
     ${MBEDTLS_SOURCES}
     ${SRC_ROOT}/setup_picker.cpp
     ${SRC_ROOT}/setup_page_drives.cpp

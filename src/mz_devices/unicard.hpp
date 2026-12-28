@@ -165,6 +165,8 @@ private:
     void updateState();                // the page "update" (unicard_update.cpp): what it shows,
     void updateSet(const char* key, const char* val, form::Plan& p);   // ... its rows, and its end
     void updateDrop();
+    void receiveState();               // the page "Receive" (unicard_receive.cpp)
+    void receiveSet(const char* key, const char* val, form::Plan& p);
     void draftScramble();              // unicard_wifi.cpp
     void draftDrop(bool reset);
     bool draftLevel(MZDevice* d, uint8_t ctrl);

@@ -5,6 +5,8 @@ connects to your WiFi network and adds:
 
 - **`cloud:/`** — a collection of MZ-800 software to browse and run from the
   explorer, without copying anything first;
+- **files from a PC** — sent from a browser onto the SD card, with the card in
+  the MZ-800;
 - **network time** — the card's clock sets itself;
 - a **REST API** for checking the card from a PC;
 - **NET** — online multiplayer for games written for it.
@@ -85,6 +87,20 @@ the card's memory and started.
 - To keep a copy, press `F1` on the file, then `S`: it is saved onto the SD
   card (or the internal flash without an SD card).
 
+## Send files from a PC
+
+Open **Setup → Receive** on the MZ-800, start it, open the address it shows in
+a browser on the PC, type the code and drop your files there. The steps, and
+what happens to files that exist already: [Setup → Receive](settings.md#receive).
+
+It works from the command line too, while the page is waiting:
+
+```
+curl -T game.mzf -H "X-Code: 4821" "http://192.168.1.50:8080/api/receive?name=game.mzf"
+```
+
+`&replace=1` at the end of the address replaces an existing file.
+
 ## Network time
 
 As soon as WiFi connects — at start, after a reconnect, after a network
@@ -113,6 +129,7 @@ The card answers simple HTTP requests on port **8080** of its IP address
 | `POST /api/ramdisk/freeze` · `/unfreeze` | Stop / resume learning, at the next reset |
 | `GET /api/command?cmd=…` · `POST /api/command` | Pass a command string to the card (developer use) |
 | `GET /api/last` | The last command received |
+| `PUT /api/receive?name=…` · `POST /api/receive?name=…&size=…` | A file for the card, or the question whether it would be taken — only while [Setup → Receive](settings.md#receive) waits, with its code in the header `X-Code` |
 
 ## NET multiplayer
 

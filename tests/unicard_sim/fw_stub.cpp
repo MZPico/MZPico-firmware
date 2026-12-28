@@ -10,5 +10,8 @@ void fw_update_disarm(void) { g_fw_armed = nullptr; }
 const char* fw_update_result(void) { return g_fw_result; }
 uint32_t g_fw_ms = 0;
 uint32_t fw_update_ms(void) { return g_fw_ms += 5; }
+uint32_t g_rx_ms = 0;
+uint32_t rx_ms(void) { return g_rx_ms; }
+uint32_t rx_random(void) { return 90042; }
 uint32_t lba_chunk(FIL&, uint32_t max) { return max; }
 uint32_t lba_of(FIL&, uint32_t block) { return 5000 + block; }

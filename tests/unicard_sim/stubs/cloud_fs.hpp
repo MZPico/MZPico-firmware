@@ -3,7 +3,8 @@
 enum class CloudWifiState : uint8_t { INIT = 0, STARTING, CONNECTING, CONNECTED, DISCONNECTED, ERROR, NOT_SUPPORTED };
 inline CloudWifiState g_sim_wifi_state = CloudWifiState::NOT_SUPPORTED;
 inline CloudWifiState cloud_wifi_state(void) { return g_sim_wifi_state; }
-inline void cloud_wifi_ip(uint8_t out[4]) { out[0] = out[1] = out[2] = out[3] = 0; }
+inline uint8_t g_sim_ip[4];
+inline void cloud_wifi_ip(uint8_t out[4]) { for (int i = 0; i < 4; i++) out[i] = g_sim_ip[i]; }
 inline void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
 #ifdef WIFI_SECRET_SIM   // wifi.cpp: WIFISET goes through, the test sees what the card would join with
 #include <string>

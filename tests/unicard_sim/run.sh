@@ -8,10 +8,10 @@ cd "$(dirname "$0")"
 R=../../src
 I="-DPICO_FLASH_SIZE_BYTES=2097152 -DMZPICO_FS_BASE=0xE0000 -I stubs -I $R -I $R/mz_devices -I $R/byte_source $CRYPTO_FLAGS"
 # the pages in files of their own: setup_form.cpp calls into all of them
-PAGES="$R/setup_changes.cpp $R/setup_page_config.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp $R/setup_page_update.cpp $R/fw_mark.cpp"
+PAGES="$R/setup_changes.cpp $R/setup_page_config.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp $R/setup_page_update.cpp $R/setup_page_receive.cpp $R/fw_mark.cpp"
 FORMS="$R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES"
 ENV="$R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/mz_devices/setup_drives_live.cpp"
-UNICARD="stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/mz_devices/unicard_update.cpp $R/fw_image.cpp $R/fw_session.cpp $R/fw_sign.cpp $R/fw_fetch.cpp $R/piece_file.cpp fw_stub.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/ini_check.cpp $R/ini_check_run.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $FORMS $ENV /tmp/unicard_sim_default_ini.cpp $CRYPTO.a"
+UNICARD="stubs/ff_posix.cpp stubs/posix_dir.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/mz_devices/unicard_update.cpp $R/fw_image.cpp $R/fw_session.cpp $R/fw_sign.cpp $R/fw_fetch.cpp $R/piece_file.cpp $R/receive.cpp $R/mz_devices/unicard_receive.cpp fw_stub.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_edit.cpp $R/ini_move.cpp $R/ini_check.cpp $R/ini_check_run.cpp $R/byte_source/sharpmz_ascii.c $R/tz.c $FORMS $ENV /tmp/unicard_sim_default_ini.cpp $CRYPTO.a"
 FAILED=$(mktemp); trap 'rm -rf "$FAILED" $CRYPTO.d $CRYPTO.a' EXIT
 build() { { g++ -std=c++17 -O1 -w "$@" || echo "$*" >> "$FAILED"; } & }
 

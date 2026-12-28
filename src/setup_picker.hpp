@@ -42,6 +42,7 @@ enum Accept : uint8_t {
     A_MZF = 3,          // an MZF/M12 program, @menu, @explorer (sramdisk image)
     A_RUN = 4,          // what the boot menu starts: MZF/M12/DSK/MZQ and the @ programs
     A_UF2 = 5,          // a firmware file (page "update")
+    A_DIR = 6,          // a folder (page "Receive"): each list ends with THIS_DIR
     A_COUNT
 };
 
@@ -64,6 +65,10 @@ enum HFlag : uint8_t {
     H_PREV = 0x02,      // entries before the window
     H_NEXT = 0x04,      // entries after it
 };
+
+// A_DIR: the entry that stands for the folder shown; it is part of the value
+// then ("sd:/games/<this folder>"), and no file name can look like it
+extern const char THIS_DIR[];
 
 uint8_t accept_for(const char* type, const char* key);   // the W_FILE row of a catalog key
 bool dirs_ok(uint8_t accept);

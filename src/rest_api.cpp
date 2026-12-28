@@ -10,6 +10,7 @@
 #include "pico/stdlib.h"
 #include "lwip/tcp.h"
 #include "heap_diag.h"
+#include "receive.hpp"
 // src/mz_devices/ramdisk.cpp
 extern "C" int ramdisk_cow_json(char *buf, size_t len);
 extern "C" void ramdisk_cow_request_clear(void);
@@ -23,7 +24,7 @@ extern "C" int mz_reset_diag_json(char *buf, size_t len);
 #define REST_API_PORT 8080
 #endif
 
-#define REST_MAX_REQ_SIZE 1024
+#define REST_MAX_REQ_SIZE 2048          // the head of a browser's request, cookies of other ports included
 #define REST_MAX_CMD_SIZE 128
 
 struct RestConn {
@@ -34,7 +35,30 @@ struct RestConn {
     size_t content_length;
     bool header_done;
     bool responded;
+    uint8_t idle;               // rest_poll calls (2 s) since something came
+    // PUT /api/receive: the body goes to receive.hpp, never into `buffer`
+    bool body;                  // from here on what comes is that body
+    uint32_t left;              // of it
+    size_t buf_at;              // what of it came with the head: buffer[buf_at..len)
+    struct pbuf *held;          // not taken yet, and so not acknowledged:
+    uint16_t held_at;           // the browser waits
+    bool drain;                 // refused: read on, or the answer is lost
+    uint32_t drain_ms;
 };
+
+// The one file on its way
+static struct {
+    RestConn *conn;
+    enum Phase : uint8_t { ASK, ANSWER, DATA, STORE } phase;
+    bool replace, check;
+    char name[rx::NAME_LEN + 1];
+    uint32_t size, ms;          // the last progress
+} g_up;
+constexpr uint32_t UP_ASK_MS = 10 * 1000, UP_IDLE_MS = 30 * 1000, UP_DRAIN_MS = 20 * 1000;
+
+static const char PAGE_HTML[] =
+#include "rest_page.inc"
+;
 
 static struct tcp_pcb *g_listen_pcb = nullptr;
 static bool g_started = false;
@@ -92,8 +116,18 @@ static const char *get_header_value(const char *headers, const char *name) {
     return nullptr;
 }
 
+// The connection is over, or its request answered
+static void up_leave(RestConn *conn) {
+    if (conn->held) { pbuf_free(conn->held); conn->held = nullptr; }
+    if (g_up.conn != conn) return;
+    // STORE: all of it is there, it may be finished
+    if (g_up.phase == g_up.ANSWER || g_up.phase == g_up.DATA) rx::give_up();
+    g_up.conn = nullptr;
+}
+
 static void rest_close_conn(RestConn *conn) {
     if (!conn) return;
+    up_leave(conn);
     if (conn->pcb) {
         tcp_arg(conn->pcb, nullptr);
         tcp_recv(conn->pcb, nullptr);
@@ -106,7 +140,7 @@ static void rest_close_conn(RestConn *conn) {
     free(conn);
 }
 
-static err_t rest_send_response(RestConn *conn, const char *status, const char *content_type, const char *body) {
+static err_t rest_send_response(RestConn *conn, const char *status, const char *content_type, const char *body, u8_t flags = TCP_WRITE_FLAG_COPY) {
     if (!conn || !conn->pcb) return ERR_ARG;
     const char *body_safe = body ? body : "";
     char header[256];
@@ -121,7 +155,7 @@ static err_t rest_send_response(RestConn *conn, const char *status, const char *
     err_t err = tcp_write(conn->pcb, header, (u16_t)hdr_len, TCP_WRITE_FLAG_COPY);
     if (err != ERR_OK) return err;
     if (body_len > 0) {
-        err = tcp_write(conn->pcb, body_safe, (u16_t)body_len, TCP_WRITE_FLAG_COPY);
+        err = tcp_write(conn->pcb, body_safe, (u16_t)body_len, flags);
         if (err != ERR_OK) return err;
     }
     tcp_output(conn->pcb);
@@ -138,6 +172,152 @@ static void rest_handle_command(const char *cmd) {
     } else {
         printf("REST cmd: %s\n", g_last_cmd);
     }
+}
+
+// -------------------- files from a browser (receive.hpp) --------------------
+
+static void up_respond(RestConn *conn, rx::Answer a) {
+    static const struct { const char *status, *json; } SAY[] = {
+#define SAID(status, result, text) { status, "{\"result\":\"" result "\",\"text\":\"" text "\"}\n" }
+        SAID("503 Service Unavailable", "busy", "Another file is on its way, try again"),
+        SAID("200 OK", "ok", "Stored"),
+        SAID("409 Conflict", "exists", "There is a file of that name"),
+        SAID("423 Locked", "in_use", "The file of that name is in use, or cannot be replaced"),
+        SAID("507 Insufficient Storage", "full", "There is no room for it"),
+        SAID("400 Bad Request", "bad_name", "The card cannot use that name"),
+        SAID("400 Bad Request", "too_long", "The name is too long for that folder"),
+        SAID("409 Conflict", "unsaved", "Setup has unsaved changes to this file: save or discard them first"),
+        SAID("500 Internal Server Error", "failed", "The card could not write it"),
+        SAID("503 Service Unavailable", "closed", "Not receiving: press Start on the page Receive in Setup"),
+#undef SAID
+    };
+    static_assert(sizeof(SAY) / sizeof(SAY[0]) == rx::CLOSED + 1, "one per Answer");
+    rest_send_response(conn, SAY[a].status, "application/json", SAY[a].json);
+}
+
+// Answered, perhaps while the body is still coming: the rest of it is read
+// and forgotten then (`drain`), else the caller closes the connection
+static void up_over(RestConn *conn) {
+    const uint32_t unread = conn->held ? conn->held->tot_len - conn->held_at : 0;
+    up_leave(conn);
+    if (unread) tcp_recved(conn->pcb, (u16_t)unread);  // closed with something unread, the PC gets a reset instead of the answer
+    conn->left -= unread < conn->left ? unread : conn->left;
+    if (!conn->left) return;
+    conn->drain = true;
+    conn->drain_ms = rx_ms();
+}
+static void up_end(RestConn *conn, rx::Answer a) { up_respond(conn, a); up_over(conn); }
+
+// The value of a query parameter; false: not there, or too long
+static bool query_value(const char *uri, const char *name, char *out, size_t out_len) {
+    const size_t nl = strlen(name);
+    for (const char *p = strchr(uri, '?'); p; p = strchr(p, '&')) {
+        p++;
+        if (strncmp(p, name, nl) || p[nl] != '=') continue;
+        p += nl + 1;
+        // one more than fits shows that it does not
+        return url_decode(p, strcspn(p, "&"), out, out_len) + 1 < out_len;
+    }
+    return false;
+}
+
+static void up_request(RestConn *conn, const char *uri, const char *headers, bool check) {
+    size_t have = conn->len - conn->header_len;
+    const uint32_t total = check ? 0 : (uint32_t)conn->content_length;
+    if (have > total) { have = total; conn->len = conn->header_len + have; }
+    conn->body = true;
+    conn->buf_at = conn->header_len;
+    conn->left = total - have;
+
+    char code[8] = {0}, num[12] = {0};
+    const char *c = get_header_value(headers, "X-Code");
+    for (unsigned i = 0; c && i + 1 < sizeof(code) && c[i] > ' '; i++) code[i] = c[i];
+    if (!rx::is_open()) { up_end(conn, rx::CLOSED); return; }
+    if (!rx::code_ok(code)) {
+        rest_send_response(conn, "403 Forbidden", "application/json", "{\"result\":\"code\",\"text\":\"Wrong code: see the screen of the MZ-800\"}\n");
+        up_over(conn);
+        return;
+    }
+    if (g_up.conn) { up_end(conn, rx::WAIT); return; }
+    // static: rest_parse_and_handle has the URI on the stack already
+    static char name[rx::NAME_LEN + 3];
+    name[0] = 0;
+    if (!query_value(uri, "name", name, sizeof(name)) || strlen(name) > rx::NAME_LEN) { up_end(conn, name[0] ? rx::TOO_LONG : rx::BAD_NAME); return; }
+    memcpy(g_up.name, name, sizeof(g_up.name));
+    g_up.size = (uint32_t)conn->content_length;
+    if (check) g_up.size = query_value(uri, "size", num, sizeof(num)) ? (uint32_t)strtoul(num, nullptr, 10) : 0;
+    g_up.replace = query_value(uri, "replace", num, sizeof(num)) && num[0] == '1';
+    g_up.check = check;
+    g_up.phase = g_up.ASK;
+    g_up.ms = rx_ms();
+    g_up.conn = conn;
+}
+
+static void held_next(RestConn *conn) {
+    struct pbuf *const q = conn->held;
+    conn->held = q->next;
+    if (q->next) pbuf_ref(q->next);
+    pbuf_free(q);
+}
+
+// Bytes of the body to receive.hpp, as many as it takes. true: all are there
+static bool up_feed(RestConn *conn) {
+    bool some = false;
+    while (conn->buf_at < conn->len) {
+        const uint32_t n = rx::put((const uint8_t *)conn->buffer + conn->buf_at, conn->len - conn->buf_at);
+        if (!n) return false;
+        conn->buf_at += n;
+        some = true;
+    }
+    while (conn->held && conn->left) {
+        struct pbuf *q = conn->held;
+        uint32_t n = q->len - conn->held_at;
+        if (n > conn->left) n = conn->left;
+        const uint32_t took = n ? rx::put((const uint8_t *)q->payload + conn->held_at, n) : 0;
+        if (took) { some = true; tcp_recved(conn->pcb, (u16_t)took); }
+        conn->left -= took;
+        conn->held_at += (uint16_t)took;
+        if (took < n) break;
+        if (conn->held_at < q->len) break;          // the end of the body
+        conn->held_at = 0;
+        held_next(conn);
+    }
+    if (some) g_up.ms = rx_ms();
+    return !conn->left && conn->buf_at == conn->len;
+}
+
+void rest_api_poll(void) {
+    rx::core0_poll();
+    RestConn *const conn = g_up.conn;
+    if (!conn) return;
+    const uint32_t waited = rx_ms() - g_up.ms;
+    rx::Answer a = rx::WAIT;
+    switch (g_up.phase) {
+    case g_up.ASK:
+        if (!rx::is_open()) a = rx::CLOSED;
+        else if (rx::ask(g_up.name, g_up.size, g_up.replace, g_up.check)) { g_up.phase = g_up.ANSWER; return; }
+        else if (waited < UP_ASK_MS) return;            // the one before is not over yet
+        break;
+    case g_up.ANSWER:
+        a = rx::answer();
+        if (a == rx::WAIT) return;
+        if (a != rx::OK || g_up.check) break;
+        g_up.phase = g_up.DATA;
+        g_up.ms = rx_ms();
+        return;
+    default:
+        a = rx::result();                               // early: the storage failed, or the page was left
+        if (a != rx::WAIT) break;
+        if (g_up.phase == g_up.STORE) return;
+        if (up_feed(conn)) g_up.phase = g_up.STORE;
+        else if (waited > UP_IDLE_MS) rest_close_conn(conn);
+        return;
+    }
+    // The card has answered: nothing to give up. CLOSED may also mean that it
+    // is only slow, and it must not wait for the rest then
+    if (a != rx::CLOSED) g_up.phase = g_up.STORE;
+    up_end(conn, a);
+    if (!conn->drain) rest_close_conn(conn);
 }
 
 static void rest_parse_and_handle(RestConn *conn) {
@@ -163,13 +343,25 @@ static void rest_parse_and_handle(RestConn *conn) {
     const char *headers = line_end + 2;
     const char *cl = get_header_value(headers, "Content-Length");
     if (cl) {
-        conn->content_length = (size_t)atoi(cl);
+        conn->content_length = (size_t)strtoul(cl, nullptr, 10);
     }
 
     const char *body = conn->buffer + conn->header_len;
     size_t body_len = (conn->len >= conn->header_len) ? (conn->len - conn->header_len) : 0;
 
     bool is_post = (strcasecmp(method, "POST") == 0);
+
+    const bool is_put = strcasecmp(method, "PUT") == 0;
+    if ((is_put || is_post) && strncmp(uri, "/api/receive?", 13) == 0) {
+        if (is_put && !cl) rest_send_response(conn, "411 Length Required", "application/json", "{\"result\":\"failed\",\"text\":\"No Content-Length\"}\n");
+        else up_request(conn, uri, headers, is_post);
+        return;
+    }
+    if (strcasecmp(method, "GET") == 0 && (!strcmp(uri, "/") || !strncmp(uri, "/?", 2))) {
+        // not copied: it lies in the flash
+        rest_send_response(conn, "200 OK", "text/html; charset=utf-8", PAGE_HTML, 0);
+        return;
+    }
     if (is_post && body_len < conn->content_length) {
         return; // wait for more data
     }
@@ -286,31 +478,34 @@ static err_t rest_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t er
         return ERR_OK;
     }
 
-    tcp_recved(tpcb, p->tot_len);
-    if (conn->len + p->tot_len >= REST_MAX_REQ_SIZE) {
-        pbuf_free(p);
-        rest_send_response(conn, "413 Payload Too Large", "application/json", "{\"error\":\"too large\"}");
-        rest_close_conn(conn);
-        return ERR_OK;
-    }
-
-    size_t copied = 0;
-    struct pbuf *q = p;
-    while (q && conn->len + q->len < REST_MAX_REQ_SIZE) {
-        memcpy(conn->buffer + conn->len, q->payload, q->len);
-        conn->len += q->len;
-        copied += q->len;
-        q = q->next;
-    }
-    pbuf_free(p);
-
-    if (!conn->responded) {
-        rest_parse_and_handle(conn);
-        if (conn->responded) {
-            rest_close_conn(conn);
+    conn->idle = 0;
+    u16_t n = 0;                                        // what goes into the buffer
+    if (!conn->body) {
+        n = p->tot_len;
+        if (n > REST_MAX_REQ_SIZE - 1 - conn->len) n = (u16_t)(REST_MAX_REQ_SIZE - 1 - conn->len);
+        pbuf_copy_partial(p, conn->buffer + conn->len, n, 0);
+        conn->len += n;
+        tcp_recved(tpcb, n);
+        if (!conn->responded) rest_parse_and_handle(conn);
+        if (!conn->body && !conn->responded && n < p->tot_len) {
+            tcp_recved(tpcb, p->tot_len - n);
+            n = p->tot_len;
+            rest_send_response(conn, "413 Payload Too Large", "application/json", "{\"error\":\"too large\"}");
         }
     }
-
+    const u16_t rest = p->tot_len - n;
+    if (rest && conn->body && !conn->responded) {       // rest_api_poll() passes it on
+        if (conn->held) pbuf_cat(conn->held, p);
+        else {
+            conn->held = p;
+            for (conn->held_at = n; conn->held_at >= conn->held->len; ) { conn->held_at -= conn->held->len; held_next(conn); }
+        }
+        return ERR_OK;
+    }
+    pbuf_free(p);
+    if (rest) tcp_recved(tpcb, rest);
+    if (conn->drain) conn->left -= rest < conn->left ? rest : conn->left;
+    if (conn->responded && !(conn->drain && conn->left)) rest_close_conn(conn);
     return ERR_OK;
 }
 
@@ -319,6 +514,7 @@ static void rest_err(void *arg, err_t err) {
     RestConn *conn = (RestConn *)arg;
     if (conn) {
         conn->pcb = nullptr;
+        up_leave(conn);
         free(conn);
     }
 }
@@ -326,10 +522,9 @@ static void rest_err(void *arg, err_t err) {
 static err_t rest_poll(void *arg, struct tcp_pcb *tpcb) {
     RestConn *conn = (RestConn *)arg;
     if (!conn || !tpcb) return ERR_OK;
-    if (conn->responded) {
-        rest_close_conn(conn);
-        return ERR_OK;
-    }
+    // answered; or a browser's connection kept in reserve: there are only five
+    const bool over = conn->drain ? rx_ms() - conn->drain_ms > UP_DRAIN_MS : conn->responded || (conn != g_up.conn && ++conn->idle > 5);
+    if (over) rest_close_conn(conn);
     return ERR_OK;
 }
 
@@ -375,6 +570,7 @@ int rest_api_init(void) {
 
 void rest_api_shutdown(void) {
     if (!g_started) return;
+    if (g_up.conn) rest_close_conn(g_up.conn);          // the WiFi goes: no more of that file
     if (g_listen_pcb) {
         tcp_close(g_listen_pcb);
         g_listen_pcb = nullptr;

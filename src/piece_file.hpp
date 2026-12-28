@@ -1,5 +1,5 @@
 #pragma once
-// For files that arrive piece by piece (fw_fetch.cpp): the buffer
+// For files that arrive piece by piece (fw_fetch.cpp, receive.cpp): the buffer
 // between the network and the storage, and room for the whole file in advance.
 #include <stdint.h>
 #include "ff.h"

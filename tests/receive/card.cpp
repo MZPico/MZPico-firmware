@@ -1,0 +1,122 @@
+// The card for test.py: src/rest_api.cpp and src/receive.cpp with two threads
+// for its two cores, and FatFS on a volume in memory. Core 1 also takes the
+// commands of the test from stdin, one per line; each has one line as answer.
+#include "receive.hpp"
+#include "rest_api.hpp"
+#include "lwip/tcp.h"
+#include "ff.h"
+#include "diskio.h"
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <poll.h>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+using std::string;
+
+static std::vector<uint8_t> disk(4 << 20);         // sd: and, on its own, flash:
+static std::vector<uint8_t> disk2(1 << 20);
+static std::vector<uint8_t>& of(BYTE d) { return d ? disk : disk2; }     // FF_VOLUME_STRS: flash is 0
+static int bad_after = -1;                          // disk writes until they fail
+extern "C" {
+DSTATUS disk_status(BYTE) { return 0; }
+DSTATUS disk_initialize(BYTE) { return 0; }
+DRESULT disk_read(BYTE d, BYTE* b, LBA_t s, UINT n) { memcpy(b, &of(d)[s * 512], n * 512); return RES_OK; }
+DRESULT disk_write(BYTE d, const BYTE* b, LBA_t s, UINT n) { if (bad_after == 0) return RES_ERROR; if (bad_after > 0) bad_after--; memcpy(&of(d)[s * 512], b, n * 512); return RES_OK; }
+DRESULT disk_ioctl(BYTE d, BYTE c, void* p) {
+    if (c == GET_SECTOR_COUNT) *(LBA_t*)p = of(d).size() / 512;
+    if (c == GET_SECTOR_SIZE) *(WORD*)p = 512;
+    if (c == GET_BLOCK_SIZE) *(DWORD*)p = 1;
+    return RES_OK;
+}
+DWORD get_fattime(void) { return (DWORD)(2026 - 1980) << 25 | 12 << 21 | 28 << 16; }
+}
+extern "C" {
+int ramdisk_cow_json(char*, size_t) { return 0; } void ramdisk_cow_request_clear(void) {} int ramdisk_cow_json_full(char*, size_t) { return 0; }
+int ramdisk_cow_request(const char*) { return 0; } int mz_reset_diag_json(char* b, size_t n) { return snprintf(b, n, "{}"); }
+int heap_diag_json(char* b, size_t n) { return snprintf(b, n, "{}"); }
+}
+
+static std::atomic<uint32_t> skipped{0};
+static const auto t0 = std::chrono::steady_clock::now();
+uint32_t rx_ms(void) { return skipped + (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(); }
+uint32_t rx_random(void) { return 1234567; }        // code 4567
+
+static std::atomic<bool> quit{false}, net_held{false}, net_down{false};
+static std::atomic<int> pbufs{0}, pcbs{0};
+static void core0() {
+    rest_api_init();
+    printf("port %d\n", lwip_port); fflush(stdout);
+    while (!quit) {
+        if (!net_held) lwip_poll();
+        if (net_down.exchange(false)) { rest_api_shutdown(); lwip_poll(); }
+        rest_api_poll();
+        pbufs = lwip_pbufs; pcbs = lwip_pcbs;
+        std::this_thread::yield();
+    }
+    rest_api_shutdown();
+    while (lwip_left()) lwip_poll();
+}
+
+static string sum(const char* path) {               // size and CRC-32
+    FIL f; if (f_open(&f, path, FA_READ) != FR_OK) return "-";
+    uint32_t h = ~0u; uint8_t b[4096]; UINT n; unsigned long len = f_size(&f);
+    while (f_read(&f, b, sizeof(b), &n) == FR_OK && n) for (UINT i = 0; i < n; i++) { h ^= b[i]; for (int k = 0; k < 8; k++) h = h >> 1 ^ (h & 1 ? 0xEDB88320u : 0); }
+    f_close(&f); char o[40]; snprintf(o, sizeof(o), "%lu %08x", len, ~h); return o;
+}
+static string ls(const char* path) {
+    DIR d; FILINFO i; string s; if (f_opendir(&d, path) != FR_OK) return "-";
+    while (f_readdir(&d, &i) == FR_OK && i.fname[0]) s += string(i.fname) + "|";
+    f_closedir(&d); return s;
+}
+
+int main() {
+    static FATFS fs, fs2; static BYTE work[4096]; static FIL lock;
+    MKFS_PARM o{}; o.fmt = FM_ANY | FM_SFD;
+    if (f_mkfs("sd:", &o, work, sizeof(work)) || f_mkfs("flash:", &o, work, sizeof(work)) || f_mount(&fs, "sd:", 1) || f_mount(&fs2, "flash:", 1)) { printf("no volume\n"); return 2; }
+    std::thread t(core0);
+    string line; bool asking = true; int slow = 0;
+    while (!quit) {
+        // as the Z80 does, one SET after the other; without the page only commands
+        if (asking && rx::running()) { rx::poll(); usleep(slow ? slow : 200); } else usleep(200);
+        pollfd p{0, POLLIN, 0};
+        char c;
+        while (!quit && ::poll(&p, 1, 0) > 0) {
+            if (read(0, &c, 1) != 1) { quit = true; break; }
+            if (c != '\n') { line += c; continue; }
+            std::vector<string> a; for (char *s = strtok(&line[0], "\t"); s; s = strtok(nullptr, "\t")) a.push_back(s);
+            a.resize(4);
+            string r = "ok"; char tx[29];
+            if (a[0] == "start") { if (!rx::start(a[1].c_str(), a[2] == "-" ? "" : a[2].c_str(), a[3] == "1")) r = rx::why(); }
+            else if (a[0] == "stop") rx::stop(a[1] != "reset");
+            else if (a[0] == "text") { rx::text(tx); r = string(rx::running() ? "on " : "off ") + tx; }
+            else if (a[0] == "free") { DWORD n; FATFS* v; f_getfree("sd:", &n, &v); r = std::to_string(n * v->csize / 2) + " KB"; }
+            else if (a[0] == "files") r = std::to_string(rx::received());
+            else if (a[0] == "sum") r = sum(a[1].c_str());
+            else if (a[0] == "ls") r = ls(a[1].c_str());
+            else if (a[0] == "mkdir") f_mkdir(a[1].c_str());
+            else if (a[0] == "rm") f_unlink(a[1].c_str());
+            else if (a[0] == "lock") f_open(&lock, a[1].c_str(), FA_READ);
+            else if (a[0] == "unlock") f_close(&lock);
+            else if (a[0] == "asking") asking = a[1] == "1";
+            else if (a[0] == "slow") slow = atoi(a[1].c_str());
+            else if (a[0] == "skip") skipped += atoi(a[1].c_str());
+            else if (a[0] == "bad") bad_after = atoi(a[1].c_str());
+            else if (a[0] == "hold") net_held = a[1] == "1";
+            else if (a[0] == "down") net_down = true;
+            else if (a[0] == "net") r = std::to_string(pbufs) + " " + std::to_string(pcbs);
+            else r = "?";
+            printf("%s\n", r.c_str()); fflush(stdout);
+            line.clear();
+        }
+    }
+    t.join();
+    rx::stop(true);
+    if (lwip_errors) { printf("%d errors\n", lwip_errors); return 1; }
+    return 0;
+}

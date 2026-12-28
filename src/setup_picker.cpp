@@ -8,6 +8,8 @@
 
 namespace pick {
 
+const char THIS_DIR[] = "<this folder>";
+
 uint8_t accept_for(const char* type, const char* key) {
     if (!strcmp(type, "fdc") && !strncmp(key, "image_disk", 10)) return A_DSK_DIR;
     if (!strcmp(type, "qd") && !strcmp(key, "image")) return A_MZQ_DIR;
@@ -16,7 +18,7 @@ uint8_t accept_for(const char* type, const char* key) {
 }
 
 bool dirs_ok(uint8_t accept) {
-    return accept == A_DSK_DIR || accept == A_MZQ_DIR;
+    return accept == A_DSK_DIR || accept == A_MZQ_DIR || accept == A_DIR;
 }
 
 static bool ext_is(const char* name, const char* list) {   // list: "MZF|M12"
@@ -39,6 +41,7 @@ bool accepts(uint8_t accept, const char* name) {
     case A_MZF:     return ext_is(name, "MZF|M12");
     case A_RUN:     return ext_is(name, "MZF|M12|DSK|MZQ");
     case A_UF2:     return ext_is(name, "UF2");
+    case A_DIR:     return false;
     default:        return true;
     }
 }
@@ -50,6 +53,7 @@ const char* hint(uint8_t accept) {
     case A_MZF:     return "An MZF program";
     case A_RUN:     return "A program or a disk image";
     case A_UF2:     return "A firmware file (.uf2)";
+    case A_DIR:     return "A folder";
     default:        return "Any file";
     }
 }
@@ -85,7 +89,7 @@ void Window::start(uint8_t* b, uint8_t m, uint8_t kind, const char* name) {
 
 // "  512", " 9216", "  14K", "1024K", "  12M"
 static void size_text(char* o, uint8_t kind, const char* name, uint32_t size) {
-    if (kind != K_FILE || name[0] == '@') o[0] = 0;      // a special value is no file
+    if (kind != K_FILE || name[0] == '@' || name[0] == '<') o[0] = 0;      // a special value is no file
     else if (size < 10000) snprintf(o, 6, "%5lu", (unsigned long)size);
     else if (size < 10000UL * 1024) snprintf(o, 6, "%4luK", (unsigned long)(size / 1024));
     else snprintf(o, 6, "%4luM", (unsigned long)(size / (1024UL * 1024)));

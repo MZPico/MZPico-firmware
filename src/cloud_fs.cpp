@@ -550,6 +550,7 @@ static void core0_poll_loop(void) {
         // Run in every state: a command queued while WiFi is down must
         // fail fast (the Z80 is polling IN_PROGRESS on the status port)
         handle_cloud_command();
+        rest_api_poll();    // files on their way to storage (receive.hpp), in every state too
         tight_loop_contents();
     }
 }
