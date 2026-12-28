@@ -119,7 +119,8 @@ jobs:
         env:
           FW_SIGN_KEY: ${{ secrets.FW_SIGN_KEY }}
         run: |
-          if ! grep -q '^"04' src/fw_keys.inc; then
+          KEYS=$(python3 scripts/fw_sign.py keys)
+          if [ "$KEYS" = 0 ]; then
             echo "::warning::src/fw_keys.inc has no key: the files are not signed"
             exit 0
           fi

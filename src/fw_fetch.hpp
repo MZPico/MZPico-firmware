@@ -9,7 +9,8 @@
 // the network: call step() again while busy().
 //
 // Nothing that comes from here is trusted. The file goes through
-// Session::open(path, latest()), which wants a good signature and that version.
+// Session::open(TEMP_PATH, latest(), FILE_PATH), which wants a good signature
+// and that version.
 #include <stdint.h>
 
 namespace fwup {
@@ -31,7 +32,8 @@ public:
     const char* latest() const { return latest_; }     // "" = not asked yet
     bool newer() const;             // ... than this firmware
     uint8_t percent() const;
-    static const char FILE_PATH[];  // where load() leaves the file
+    static const char TEMP_PATH[];  // where load() leaves the file: no name the picker shows,
+    static const char FILE_PATH[];  // which it gets when the session has found it good
 private:
     struct Work;
     bool begin(uint32_t buffer);

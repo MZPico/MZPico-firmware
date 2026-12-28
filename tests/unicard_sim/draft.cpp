@@ -691,6 +691,7 @@ int main() {
         CHECK(lines().find("Install") != std::string::npos && set("update", form::ACT_SET, "", "install") == "!Save or discard first: Exit" && !g_fw_armed, "not with unsaved changes");
         discard();
         CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed, "after the discard");
+        CHECK(!rows("update").empty() && !g_fw_armed, "another request in place of the restart: disarmed");
         CHECK(set("update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && !fwup::session.job(), "no file: nothing armed");
         g_fw_ready = false; pick("sd:/fw.uf2");
         CHECK(set("update", form::ACT_SET, "", "install") == "!The SD card is not ready" && !g_fw_armed, "no SD card");
@@ -762,7 +763,7 @@ int main() {
         CHECK(pick("sd:/mzpico-update.uf2") == "The file is complete" && lines().find("Signature good|") != std::string::npos, "%s", lines().c_str());
         // no good signature: refused and gone, while such a file on the SD card is up to the user
         for (const char* k : { "none", "other" }) {
-            file = strcmp(k, "none") ? sign(k) : u;
+            file = strcmp(k, "none") ? sign(k) : u; unlink(there.c_str());
             r = run("download");
             CHECK(ends(r, "|Refused: no good signature") && at() == "Download" && !exists(there) && !exists(tmp), "%s: %s, %s", k, r.c_str(), at().c_str());
             CHECK(set("update", form::ACT_SET, "", "install") == "#-1" && lines().find("Install") == std::string::npos, "%s: Install", k);
@@ -778,9 +779,9 @@ int main() {
         hold = false; answer();
         CHECK(ends(run("latest"), "There is a newer version"), "again");
         CHECK(set("update", form::ACT_SET, "", "download") == "!Downloading: 0%" && exists(tmp) && set("update", form::ACT_SET, "", "download", "") == "Stopped" && !exists(tmp) && !fwup::fetch.busy(), "stopped downloading");
-        r = set("update", form::ACT_SET, "", "download");
+        unlink(there.c_str()); r = set("update", form::ACT_SET, "", "download");
         for (int i = 0; i < 50 && r.find("!Checking") != 0; i++) r = set("update", form::ACT_SET, "", "download", "+");
-        CHECK(r.find("!Checking") == 0 && set("update", form::ACT_SET, "", "download", "") == "Stopped" && fwup::session.state() == fwup::IDLE, "stopped checking: %s", r.c_str());
+        CHECK(r.find("!Checking") == 0 && set("update", form::ACT_SET, "", "download", "") == "Stopped" && fwup::session.state() == fwup::IDLE && !exists(tmp) && !exists(there), "stopped checking: %s", r.c_str());
         // a Z80 reset in the middle, with core 0 still writing
         hold = true;
         set("update", form::ACT_SET, "", "download");

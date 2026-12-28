@@ -25,7 +25,8 @@ static int fails, checks;
 
 // ---- the SD card: 512-byte blocks, both volumes of ffconf.h on it ----
 static Bytes sd(80 << 20);
-static int sd_fail_at = -1, sd_reads;          // the installer's n-th read fails for good
+static int sd_fail_at = -1, sd_reads;          // the installer's n-th read fails
+static bool sd_dead;                           // ... and every later one
 static int sd_fault;                           // FatFS reads fail
 extern "C" {
 DSTATUS disk_status(BYTE) { return 0; }
@@ -53,7 +54,8 @@ static long programs;
 
 static bool dies() { return op++ == cut; }
 extern "C" bool fwup_hw_read(uint32_t lba, uint8_t* b) {
-    if (sd_reads++ == sd_fail_at || (size_t)lba * 512 + 512 > sd.size()) return false;
+    const int n = sd_reads++;
+    if (n == sd_fail_at || (sd_dead && sd_fail_at >= 0 && n > sd_fail_at) || (size_t)lba * 512 + 512 > sd.size()) return false;
     if (dies()) longjmp(power, 1);
     memcpy(b, &sd[(size_t)lba * 512], 512);
     return true;
@@ -224,7 +226,7 @@ static bool look() { return fwup::fetch.look() && pump(); }
 static bool load() { return fwup::fetch.load() && pump(); }
 static bool check_offered() {
     fwup::Session& s = fwup::session;
-    if (!s.open(fwup::Fetch::FILE_PATH, fwup::fetch.latest())) return false;
+    if (!s.open(fwup::Fetch::TEMP_PATH, fwup::fetch.latest(), fwup::Fetch::FILE_PATH)) return false;
     while (s.state() == fwup::CHECKING) s.step();
     return s.state() == fwup::READY;
 }
@@ -262,7 +264,9 @@ static void over_the_air(const Bytes& img) {
         CHECK(check("sd:/sig.uf2") && s.signature() == x.r, "%s: %d (%s)", x.what, s.signature(), s.why());
         serve(*x.u, "v0.9.0");
         CHECK(look() && load(), "%s: the download: %s", x.what, f.why());
+        f_unlink(fwup::Fetch::FILE_PATH);
         const bool ok = check_offered();
+        CHECK(!exists(TMP) && exists(fwup::Fetch::FILE_PATH) == ok && (!ok || !strcmp(s.path(), fwup::Fetch::FILE_PATH)), "%s: the files", x.what);
         CHECK(ok == (x.r == fwsig::GOOD), "%s, downloaded: %s", x.what, ok ? "accepted" : s.why());
         if (!ok) WHY(s, "Refused: no good signature");
     }
@@ -285,6 +289,7 @@ static void over_the_air(const Bytes& img) {
     for (auto& x : ans) {
         srv.latest = x.a;
         const bool ok = look();
+        if (!ok) WHY(f, strstr(x.a, "no file") ? "No version for this board" : "The server has a problem");
         CHECK(ok == x.ok && f.newer() == x.newer && !f.latest()[0] == !ok, "answer \"%s\": %d %d", x.a, ok, f.newer());
         if (!x.newer) CHECK(!f.load() && !f.busy(), "\"%s\" was downloaded", x.a);
     }
@@ -324,7 +329,7 @@ static void over_the_air(const Bytes& img) {
     // a Z80 reset leaves the unfinished file; the next download replaces it
     CHECK(f.load(), "%s", f.why()); for (int i = 0; i < 40; i++) { core0(); f.step(); } f.cancel(false);
     for (int i = 0; i < 20; i++) core0();
-    CHECK(exists(TMP) && load() && !exists(TMP) && check_offered(), "after a reset: %s/%s", f.why(), s.why());
+    CHECK(exists(TMP) && load() && check_offered() && !exists(TMP), "after a reset: %s/%s", f.why(), s.why());
     srv.delay = 0;
 
     // the SD card is full
@@ -368,6 +373,7 @@ int main(int argc, char** argv) {
         x.resize(x.size() - 512);                refused("the last block missing", x, "The file is damaged");
         x = u; x.resize(x.size() - 100);         refused("cut in a block", x, "The file is damaged");
         x = u; x.resize(300);                    refused("300 bytes", x, "Not a UF2 file");
+        x = u; x[512 + 32 + 4] &= 0xFE;           refused("a start address without the Thumb bit", x, "The file is damaged");
         x = Bytes(5000, 'a');                    refused("a text", x, "Not a UF2 file");
         x.clear();                               refused("an empty file", x, "Not a UF2 file");
         x = u; std::swap_ranges(x.begin() + 512 * 70, x.begin() + 512 * 71, x.begin() + 512 * 71);
@@ -448,7 +454,12 @@ int main(int argc, char** argv) {
         // boot ROM would start; three attempts are made
         chip = before; sd_reads = 0; sd_fail_at = 70 + 30;
         CHECK(fwup_install(j) == FWUP_DONE && !memcmp(&chip[0], small.data(), small.size()), "one read error while writing");
-        sd_fail_at = -1;
+        // the SD card is gone for good: at the first block, in the middle, at the last one
+        for (int k : { 70, 70 + 30, 70 + 69 }) {
+            chip = before; sd_reads = 0; sd_fail_at = k; sd_dead = true;
+            CHECK(fwup_install(j) == FWUP_LOST && !boots(chip) && !memcmp(&chip[FS], &before[FS], CHIP - FS), "the SD card fails for good at %d", k);
+        }
+        sd_fail_at = -1; sd_dead = false;
 
         // pages that do not program right the first time
         chip = before; flaky = 23;

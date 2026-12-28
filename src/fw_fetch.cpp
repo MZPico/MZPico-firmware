@@ -14,7 +14,7 @@ namespace fwup {
 Fetch fetch;
 Fetch::Work* Fetch::orphan_ = nullptr;
 const char Fetch::FILE_PATH[] = "sd:/mzpico-update.uf2";
-static const char TEMP_PATH[] = "sd:/mzpico-update.tmp";
+const char Fetch::TEMP_PATH[] = "sd:/mzpico-update.tmp";
 
 constexpr uint32_t PIECE = 16 * 1024;           // less if the memory is short,
 constexpr uint32_t PIECE_MIN = 4 * 1024;        // ... but whole SD card blocks
@@ -134,13 +134,14 @@ bool Fetch::load() {
 bool Fetch::looked() {
     char* a = reinterpret_cast<char*>(w_->sink.buffer);
     a[w_->sink.length < w_->sink.capacity ? w_->sink.length : w_->sink.capacity - 1] = 0;
+    if (!strncmp(a, "no file for this board", 22)) return fail("No version for this board");
     char* sp = strchr(a, ' ');
-    if (!sp || (size_t)(sp - a) >= sizeof(latest_)) return fail("No version for this board");
+    if (!sp || (size_t)(sp - a) >= sizeof(latest_)) return fail("The server has a problem");
     *sp = 0;
     const unsigned long size = strtoul(sp + 1, nullptr, 10);
     // the same rule as newer(): a release's number and nothing else (it goes
     // into a request and onto the screen), and a size that can be a firmware's
-    if (!fwimg::newer(a, "") || !size || size % fwimg::BLOCK || size / 2 > fw_mark.fs_base) return fail("No version for this board");
+    if (!fwimg::newer(a, "") || !size || size % fwimg::BLOCK || size / 2 > fw_mark.fs_base) return fail("The server has a problem");
     strcpy(latest_, a);
     size_ = (uint32_t)size;
     cancel(false);
@@ -156,8 +157,6 @@ bool Fetch::loaded() {
     if (w_->pos < size_) { ask(); return true; }
     w_->opened = false;
     if (file_close(&w_->f) != FR_OK) { f_unlink(TEMP_PATH); return fail("The SD card does not write"); }
-    f_unlink(FILE_PATH);
-    if (f_rename(TEMP_PATH, FILE_PATH) != FR_OK) { f_unlink(TEMP_PATH); return fail("The SD card does not write"); }
     cancel(false);
     return true;
 }

@@ -101,8 +101,9 @@ Core 1 asks for a piece, core 0 gets it into a buffer (16 KB, down to 4 KB when
 memory is short), core 1 writes it to `sd:/mzpico-update.tmp` and asks for the
 next. No stream crosses the cores. An answer that is missing or has the wrong
 length is asked for again; after 30 s without a new piece it is given up. The
-file is renamed when it is complete and then goes through the same check as a
-picked one, with the version offered as a condition.
+complete file goes through the same check as a picked one, with the version
+offered as a condition, and only then gets the name `sd:/mzpico-update.uf2`: the
+file picker never shows a download that was not checked.
 
 The Z80 repeats its `FORM SET` as for the check, so no command waits for the
 network. `""` for a SET at work (ESC) stops it. A request that is on its way when
@@ -132,7 +133,10 @@ are test builds; neither option belongs into a release.
 *Install* arms the job, and the `RESTART` command that follows ends in
 `card_restart_now()`, which runs it after flushing every device. `listen_loop`
 is not involved. Core 0 is parked with the multicore lockout, interrupts and DMA
-are off, and nothing returns: whatever happens, the card reboots.
+are off, and nothing returns: whatever happens, the card reboots. The job is
+disarmed by any other `FORM` command, so a `RESTART` that failed leaves nothing
+behind. If RESET was pressed just then, core 0 is in the escape hatch with an 8 s
+watchdog running: nothing is installed then, the card only restarts.
 
 FatFS and the SD driver are in the flash that is being erased. `fw_update.cpp`
 therefore reads single blocks (CMD17) itself, with the SPI settings and the card

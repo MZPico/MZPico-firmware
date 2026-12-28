@@ -8,6 +8,7 @@
                                  environment variable FW_SIGN_KEY (the text of
                                  the .pem file) or --key KEY.pem; every file is
                                  then checked against src/fw_keys.inc
+  fw_sign.py keys                how many public keys src/fw_keys.inc has
   fw_sign.py verify FILE.uf2...  check against src/fw_keys.inc (--keys FILE)
 
 The signature is ECDSA P-256 over the SHA-256 of the whole image and lies in
@@ -78,7 +79,11 @@ def load(path):
 
 
 def read_keys(path):
-    return re.findall(r'^\s*"(04[0-9a-f]{128})"\s*,', open(path).read(), re.M)
+    # the C++ compiler takes any layout, so this has to as well
+    strings = re.findall(r'"([^"]*)"', re.sub(r'//.*|/\*.*?\*/', "", open(path).read()))
+    if not all(re.fullmatch(r"04[0-9a-fA-F]{128}", k) for k in strings):
+        sys.exit("%s: not a list of public keys" % path)
+    return [k.lower() for k in strings]
 
 
 def verified(path, keys):
@@ -99,11 +104,13 @@ def verified(path, keys):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("command", choices=["keygen", "public", "sign", "verify"])
-    a.add_argument("files", nargs="+")
+    a.add_argument("command", choices=["keygen", "public", "keys", "sign", "verify"])
+    a.add_argument("files", nargs="*")
     a.add_argument("--key")
     a.add_argument("--keys", default=KEYS)
-    a = a.parse_args()
+    a = a.parse_intermixed_args()     # files may follow an option
+    if not a.files and a.command != "keys":
+        sys.exit("no file given")
 
     if a.command == "keygen":
         for f in a.files:
@@ -117,6 +124,9 @@ def main():
             print('"%s",' % public_half(f))
         return
     keys = read_keys(a.keys)
+    if a.command == "keys":
+        print(len(keys))
+        return
     if a.command == "sign":
         with tempfile.TemporaryDirectory() as t:            # mode 0700
             pem = a.key
