@@ -38,7 +38,10 @@ as unsigned and Setup says so.
 *Install* arms the job, and the `RESTART` command that follows ends in
 `card_restart_now()`, which runs it after flushing every device. `listen_loop`
 is not involved. Core 0 is parked with the multicore lockout, interrupts and DMA
-are off, and nothing returns: whatever happens, the card reboots.
+are off, and nothing returns: whatever happens, the card reboots. The job is
+disarmed by any other `FORM` command, so a `RESTART` that failed leaves nothing
+behind. If RESET was pressed just then, core 0 is in the escape hatch with an 8 s
+watchdog running: nothing is installed then, the card only restarts.
 
 FatFS and the SD driver are in the flash that is being erased. `fw_update.cpp`
 therefore reads single blocks (CMD17) itself, with the SPI settings and the card

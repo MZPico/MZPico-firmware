@@ -61,9 +61,9 @@ Err Checker::block(const uint8_t* b) {
     if (n_ * PAGE > own_->fs_base) return TOO_BIG;
     const uint8_t* p = b + 32;
     if (i_ == 0 && boot2_crc(p) != le32(p + 252)) return INCOMPLETE;
-    if (i_ == 1) {                         // the vector table: a stack in RAM, code in this image
+    if (i_ == 1) {                         // the vector table: a stack in RAM, Thumb code in this image
         const uint32_t sp = le32(p), pc = le32(p + 4);
-        if (sp < 0x20000000 || sp > 0x20042000 || pc < FLASH_BASE || pc >= FLASH_BASE + n_ * PAGE) return INCOMPLETE;
+        if (sp < 0x20000000 || sp > 0x20042000 || pc < FLASH_BASE || pc >= FLASH_BASE + n_ * PAGE || !(pc & 1)) return INCOMPLETE;
     }
     if (!marked_ && !memcmp(p, own_->magic, sizeof(own_->magic))) {
         memcpy(&mark_, p, sizeof(mark_));

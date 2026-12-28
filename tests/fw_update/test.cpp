@@ -22,7 +22,8 @@ static int fails, checks;
 
 // ---- the SD card: 512-byte blocks, both volumes of ffconf.h on it ----
 static Bytes sd(80 << 20);
-static int sd_fail_at = -1, sd_reads;          // the installer's n-th read fails for good
+static int sd_fail_at = -1, sd_reads;          // the installer's n-th read fails
+static bool sd_dead;                           // ... and every later one
 static int sd_fault;                           // FatFS reads fail
 extern "C" {
 DSTATUS disk_status(BYTE) { return 0; }
@@ -50,7 +51,8 @@ static long programs;
 
 static bool dies() { return op++ == cut; }
 extern "C" bool fwup_hw_read(uint32_t lba, uint8_t* b) {
-    if (sd_reads++ == sd_fail_at || (size_t)lba * 512 + 512 > sd.size()) return false;
+    const int n = sd_reads++;
+    if (n == sd_fail_at || (sd_dead && sd_fail_at >= 0 && n > sd_fail_at) || (size_t)lba * 512 + 512 > sd.size()) return false;
     if (dies()) longjmp(power, 1);
     memcpy(b, &sd[(size_t)lba * 512], 512);
     return true;
@@ -192,6 +194,7 @@ int main(int argc, char** argv) {
         x.resize(x.size() - 512);                refused("the last block missing", x, "The file is damaged");
         x = u; x.resize(x.size() - 100);         refused("cut in a block", x, "The file is damaged");
         x = u; x.resize(300);                    refused("300 bytes", x, "Not a UF2 file");
+        x = u; x[512 + 32 + 4] &= 0xFE;           refused("a start address without the Thumb bit", x, "The file is damaged");
         x = Bytes(5000, 'a');                    refused("a text", x, "Not a UF2 file");
         x.clear();                               refused("an empty file", x, "Not a UF2 file");
         x = u; std::swap_ranges(x.begin() + 512 * 70, x.begin() + 512 * 71, x.begin() + 512 * 71);
@@ -272,7 +275,12 @@ int main(int argc, char** argv) {
         // boot ROM would start; three attempts are made
         chip = before; sd_reads = 0; sd_fail_at = 70 + 30;
         CHECK(fwup_install(j) == FWUP_DONE && !memcmp(&chip[0], small.data(), small.size()), "one read error while writing");
-        sd_fail_at = -1;
+        // the SD card is gone for good: at the first block, in the middle, at the last one
+        for (int k : { 70, 70 + 30, 70 + 69 }) {
+            chip = before; sd_reads = 0; sd_fail_at = k; sd_dead = true;
+            CHECK(fwup_install(j) == FWUP_LOST && !boots(chip) && !memcmp(&chip[FS], &before[FS], CHIP - FS), "the SD card fails for good at %d", k);
+        }
+        sd_fail_at = -1; sd_dead = false;
 
         // pages that do not program right the first time
         chip = before; flaky = 23;
