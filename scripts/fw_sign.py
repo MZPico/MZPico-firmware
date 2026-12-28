@@ -80,7 +80,7 @@ def load(path):
 
 def read_keys(path):
     # the C++ compiler takes any layout, so this has to as well
-    strings = re.findall(r'"([^"]*)"', re.sub(r'//.*|/\*.*?\*/', "", open(path).read()))
+    strings = re.findall(r'"([^"]*)"', re.sub(r'//.*|/\*[\s\S]*?\*/', "", open(path).read()))
     if not all(re.fullmatch(r"04[0-9a-fA-F]{128}", k) for k in strings):
         sys.exit("%s: not a list of public keys" % path)
     return [k.lower() for k in strings]

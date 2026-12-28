@@ -18,6 +18,7 @@
 #include "setup_page_config.hpp"
 #include "setup_page_update.hpp"
 #include "setup_page_receive.hpp"
+#include "fw_fetch.hpp"
 #include "fw_update.hpp"
 #include "ini_check.hpp"
 #include "ini_edit.hpp"
@@ -352,6 +353,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         sts_err_ = true; err_code_ = uc::errBUSY;
         return;
     }
+    fwup::Fetch::reap();
     cmd_ = cmd;
     restart_armed_ = false;           // a new command cancels an unread RESTART
     sts_note_ = 0;

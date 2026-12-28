@@ -28,12 +28,14 @@ static Bytes sd(80 << 20);
 static int sd_fail_at = -1, sd_reads;          // the installer's n-th read fails
 static bool sd_dead;                           // ... and every later one
 static int sd_fault;                           // FatFS reads fail
+static bool sd_wfault;                         // ... its writes
 extern "C" {
 DSTATUS disk_status(BYTE) { return 0; }
 DSTATUS disk_initialize(BYTE) { return 0; }
 DRESULT disk_read(BYTE, BYTE* b, LBA_t s, UINT n) { if (sd_fault) return RES_ERROR; memcpy(b, &sd[s * 512], n * 512); return RES_OK; }
-DRESULT disk_write(BYTE, const BYTE* b, LBA_t s, UINT n) { memcpy(&sd[s * 512], b, n * 512); return RES_OK; }
+DRESULT disk_write(BYTE, const BYTE* b, LBA_t s, UINT n) { if (sd_wfault) return RES_ERROR; memcpy(&sd[s * 512], b, n * 512); return RES_OK; }
 DRESULT disk_ioctl(BYTE, BYTE c, void* p) {
+    if (c == CTRL_SYNC && sd_wfault) return RES_ERROR;
     if (c == GET_SECTOR_COUNT) *(LBA_t*)p = sd.size() / 512;
     if (c == GET_SECTOR_SIZE) *(WORD*)p = 512;
     if (c == GET_BLOCK_SIZE) *(DWORD*)p = 1;
@@ -324,13 +326,26 @@ static void over_the_air(const Bytes& img) {
     f.cancel(true);
     CHECK(!f.busy() && !exists(TMP), "stopped");
     CHECK(!f.load() && !exists(TMP), "not while the old piece is on its way"); WHY(f, "Still busy, try again");
+    fwup::Fetch::reap(); CHECK(fwup::Fetch::held(), "freed while core 0 writes into it");
     for (int i = 0; i < 20; i++) core0();
+    fwup::Fetch::reap(); CHECK(!fwup::Fetch::held(), "its memory is not freed");
     CHECK(load() && check_offered(), "then again: %s/%s", f.why(), s.why());
     // a Z80 reset leaves the unfinished file; the next download replaces it
     CHECK(f.load(), "%s", f.why()); for (int i = 0; i < 40; i++) { core0(); f.step(); } f.cancel(false);
     for (int i = 0; i < 20; i++) core0();
     CHECK(exists(TMP) && load() && check_offered() && !exists(TMP), "after a reset: %s/%s", f.why(), s.why());
     srv.delay = 0;
+    // the SD card fails for a moment, at a piece, at the end and at a stop: the
+    // file must not stay locked
+    for (int how = 0; how < 3; how++) {
+        CHECK(f.load(), "%s", f.why());
+        while (f.busy() && f.percent() < (how == 1 ? 99 : 40)) { core0(); if (how == 1 && srv.sink == nullptr && srv.last.find("len=16384") == string::npos) break; f.step(); }
+        sd_wfault = true;
+        if (how == 2) f.cancel(true); else CHECK(!pump(), "a write error is not noticed (%d)", how);
+        sd_wfault = false;
+        fwup::Fetch::reap(); for (int i = 0; i < 3; i++) core0();
+        CHECK(load() && check_offered(), "after a write error (%d): %s/%s", how, f.why(), s.why());
+    }
 
     // the SD card is full
     { FIL b; FATFS* v0; DWORD fre; f_getfree("sd:", &fre, &v0);

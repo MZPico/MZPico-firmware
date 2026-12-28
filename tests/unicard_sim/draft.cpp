@@ -789,6 +789,7 @@ int main() {
         CHECK(!fwup::fetch.busy(), "reset");
         hold = false; answer();
         open_with(BASE);
+        CHECK(!fwup::Fetch::held(), "the memory of the stopped download is not freed");
         CHECK(ends(run("download"), "|The file is complete") && !exists(tmp), "after the reset");
         // memory: every allocation of it fails once
         for (int k = 1; k < 12; k++) { set("update", form::ACT_SET, "", "file", ""); g_mallocs = 0; g_fail_at = k; r = run("download"); g_fail_at = 0;
