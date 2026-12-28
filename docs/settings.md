@@ -135,7 +135,7 @@ also [download it](#downloading-it-pico-w).
    ([which file](getting-started.md#firmware-files)) to the SD card.
 2. *File*: `CR` and pick it. The card reads the whole file and checks that it
    is complete and made for this very board; anything else is refused, and so
-   are the flash formatter and firmware from before v0.9.0, which does not
+   are the flash formatter and firmware from before v0.8.0, which does not
    say what board it is for.
 3. The page shows the running and the new version. *Install*, `Y`.
 4. **Do not switch off.** The screen counts the seconds; it should take well
@@ -143,7 +143,7 @@ also [download it](#downloading-it-pico-w).
    version and the line *Update: installed*, and any key leads to the boot
    menu.
 
-The way back to an older version is the same, as far back as v0.9.0.
+The way back to an older version is the same, as far back as v0.8.0.
 
 *Signature* says where the file comes from:
 

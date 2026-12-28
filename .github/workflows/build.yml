@@ -7,6 +7,17 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # what tag_release.yml builds
+      matrix:
+        include:
+          - { board: FRUGAL, flash: 16M, wifi: "OFF" }
+          - { board: FRUGAL, flash: 2M, wifi: "OFF" }
+          - { board: FRUGAL, flash: 2M, wifi: "ON" }
+          - { board: DELUXE, flash: 2M, wifi: "OFF" }
+          - { board: DELUXE, flash: 2M, wifi: "ON" }
+    name: build ${{ matrix.board }} ${{ matrix.flash }} WiFi ${{ matrix.wifi }}
     steps:
     - uses: actions/checkout@v4
       with:
@@ -26,12 +37,26 @@ jobs:
       run: |
         mkdir build
 
+    # with two throwaway signing keys where the firmware has signatures: a
+    # release has them, and they take some KB
     - name: Run CMake
       run: |
-        cmake ..
+        KEYS=
+        if [ -f ../scripts/fw_sign.py ]; then
+          for k in 1 2; do python3 ../scripts/fw_sign.py keygen $RUNNER_TEMP/$k.pem; done > $RUNNER_TEMP/keys.inc
+          KEYS=-DFW_KEYS=$RUNNER_TEMP/keys.inc
+        fi
+        cmake .. -DBOARD=${{ matrix.board }} -DFLASH_SIZE=${{ matrix.flash }} -DUSE_PICO_W=${{ matrix.wifi }} $KEYS
       working-directory: build
 
     - name: Build with make
       run: |
-        make
+        make -j4
       working-directory: build
+
+    - name: Room left in the flash
+      run: |
+        elf=$(ls build/mzpico_*.elf | grep -v format)
+        end=$(arm-none-eabi-nm $elf | awk '/ __flash_binary_end$/ { print $1 }')
+        limit=$([ ${{ matrix.flash }} = 2M ] && echo 0x100E0000 || echo 0x10100000)
+        echo "${{ matrix.board }} ${{ matrix.flash }} WiFi ${{ matrix.wifi }}: ends at 0x$end, $(( limit - 0x$end )) bytes left" | tee -a $GITHUB_STEP_SUMMARY
