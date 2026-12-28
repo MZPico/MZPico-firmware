@@ -41,6 +41,7 @@ enum Accept : uint8_t {
     A_MZQ_DIR = 2,      // an MZQ image or a directory (qd image)
     A_MZF = 3,          // an MZF/M12 program, @menu, @explorer (sramdisk image)
     A_RUN = 4,          // what the boot menu starts: MZF/M12/DSK/MZQ and the @ programs
+    A_UF2 = 5,          // a firmware file (page "update")
     A_COUNT
 };
 

@@ -12,6 +12,7 @@
 #include "clock.hpp"
 #include "hardware/watchdog.h"
 #include "mz_devices.hpp"
+#include "fw_update.hpp"
 #include "hw_config.h"   // sd_get_by_num (C++-guarded header)
 
 static void put32(uint8_t* p, uint32_t v) {
@@ -88,7 +89,7 @@ void card_info(uint8_t out[CARD_INFO_SIZE]) {
     out[63] = core_stack_used16(0);
 }
 
-void card_restart(void) { request_card_restart(); }
+void card_restart(void) { fw_update_forget(); request_card_restart(); }
 
 void card_restart_now(void) {
     // Not via shutting_down: flash_guard_enter would park this core at the
@@ -96,6 +97,7 @@ void card_restart_now(void) {
     MZDeviceManager::flushAll();
     RESTART_COUNT = RESTART_COUNT + 1;
     RESTART_MARK = RESTART_MAGIC;
+    fw_update_run();                 // a firmware update was armed: does not come back (fw_update.hpp)
     watchdog_reboot(0, 0, 0);
     for (;;) tight_loop_contents();
 }

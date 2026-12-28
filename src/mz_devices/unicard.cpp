@@ -16,6 +16,8 @@
 #include "ini_catalog.hpp"
 #include "setup_page_drives.hpp"
 #include "setup_page_config.hpp"
+#include "setup_page_update.hpp"
+#include "fw_update.hpp"
 #include "ini_check.hpp"
 #include "ini_edit.hpp"
 #include "ini_move.hpp"
@@ -138,6 +140,7 @@ void UnicardDevice::softReset() {
     // Settings' unsaved changes go first (unicard_draft.cpp: no storage work)
     draftDrop(true);
     draft_open_ = false;
+    updateDrop();
     // An in-flight cloud transfer still owns its buffers on core 0: keep
     // it (the fresh session sees "busy" until it completes)
     net_.reset();
@@ -1139,6 +1142,9 @@ void UnicardDevice::formSink(const form::Field& f, void* user) {
 
 void UnicardDevice::cmdForm() {
     closeDir();
+    // RESTART follows the page "update"'s install at once. Anything else in
+    // between: it failed, and a later restart must not install
+    fw_update_disarm();
     const uint8_t op = buf_[0], n = buf_[1];
     // static (one context, core 1), like the plan below: a SET of the Drives
     // page mounts from under this frame (drives::applied), as deep as
@@ -1154,6 +1160,7 @@ void UnicardDevice::cmdForm() {
         // Settings starts with this, once. A draft that is still open is not its own
         draftDrop(false);
         draft_open_ = false;
+        updateDrop();
 #ifdef MZPICO_WIFI_SECRET
         // A plain WiFi password of the ini is scrambled now, in the file
         // (unicard_wifi.cpp). Its outcome is not this command's: a failure
@@ -1174,7 +1181,7 @@ void UnicardDevice::cmdForm() {
     if (op > form::OP_SET) { setError(uc::errBAD_PARAM); return; }
     // this runs on the 4 KB core-1 stack and SET ends in the ini rewrite: the card
     // record goes into rec_ (free: no stream is running), the plan is static
-    form::Ctx c{nullptr, nullptr, MZPICO_VERSION};
+    form::Ctx c{nullptr, nullptr, MZPICO_VERSION, fw_update_result()};
     if (form::needs_card(page.c_str())) { card_info(rec_); c.card = rec_; }
     char* ini = nullptr;
     if (form::needs_ini(page.c_str())) {
@@ -1184,6 +1191,8 @@ void UnicardDevice::cmdForm() {
     }
     const bool config = !strcmp(page.c_str(), cfgpage::PAGE);
     if (config) configState();
+    const bool update = !strcmp(page.c_str(), updpage::PAGE);
+    if (update) updateState();
     static form::Header h;
     if (op == form::OP_ROWS) {
         form_recs_.assign(form::ROW_SIZE, 0);          // the header's place
@@ -1211,6 +1220,7 @@ void UnicardDevice::cmdForm() {
     static form::Plan p;
     p.reset();
     if (config) { draftConfig(key, p); return; }
+    if (update) { updateSet(key, val, p); return; }
     const bool ok = form::plan(c, page.c_str(), n, sec, key, val, p);
     iniFree(ini);
     if (!ok) { setError(uc::errBAD_PARAM); return; }

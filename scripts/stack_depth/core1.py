@@ -23,7 +23,7 @@ IND = [
     (r'^srpage::build', [r'^form::build_here\(', r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
     (r'^srpage::hold_sink', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
     (r'^form::build_here|^form::build_ini|^form::info|^form::SoundPage', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(', r'^srpage::hold_sink\(']),
-    (r'^(form::menu_page|rdpage|srpage|form)::', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
+    (r'^(form::menu_page|rdpage|srpage|cfgpage|updpage|form)::', [r'^UnicardDevice::formSink\(', r'^form::find_sink\(']),
     # Settings/Drives: the running drives (setup_drives_live.cpp), and the sink
     (r'^drives::applied', [r'namespace\)::(state|apply)\(char const\*, bool']),
     (r'^drives::saved', [r'namespace\)::(state|keep)\(char const\*, bool']),
@@ -134,6 +134,8 @@ PATHS = [
     P('form: SET applied live, mount only', FM + '>drives::applied', ignore=[r'^FDCDirSource::commit\(']),
     P('form: SAVE (the draft into the file)', UW + '>UnicardDevice::cmdDraft>UnicardDevice::draftSave'),
     P('form: Config, previous / default settings loaded', FM + '>UnicardDevice::draftConfig'),
+    P('form: rows/field, firmware update', FM + '>form::build>updpage::build'),
+    P('form: SET firmware file (opened, a piece checked)', FM + '>UnicardDevice::updateSet'),
     P('form: DISCARD (drives mounted again, old folder commits)', UW + '>UnicardDevice::cmdDraft>UnicardDevice::draftDrop'),
     P('uc: INI', UW + '>UnicardDevice::cmdIni'),
     P('uc: COPY', UW + '>UnicardDevice::cmdCopy'),

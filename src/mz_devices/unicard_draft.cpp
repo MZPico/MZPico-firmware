@@ -303,7 +303,7 @@ void UnicardDevice::cmdDraft() {
         r = draftSave();
     } else {
         draftDrop(false);
-        if (n) draft_open_ = false;
+        if (n) { draft_open_ = false; updateDrop(); }
     }
     ffDone(r);
     if (r == FR_OK) sts_note_ = draftPages();
