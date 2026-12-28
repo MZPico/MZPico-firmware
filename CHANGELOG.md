@@ -17,6 +17,10 @@ All notable changes to the MZPico firmware.
 - **Safer changes:** the card checks the configuration before it saves and
   names the problems, keeps the previous file as `mzpico.bak`, and can load the
   previous or the default settings.
+- **Updates without a PC:** from this version on, the card installs new firmware
+  from the SD card. A Pico W can also download it.
+- **Files from the PC over WiFi** (Pico W): drop them on a web page while the
+  card stays in the MZ-800.
 - **The WiFi password is no longer stored in plain text** (Pico W).
 - **A full `flash:/` is handled properly:** Setup says so instead of "Disk
   error", no change is lost, and a RAM disk image that does not fit no longer
@@ -24,6 +28,8 @@ All notable changes to the MZPico firmware.
 
 ### Before you upgrade
 
+- **This version still has to be installed over USB**, as before. The next ones
+  can be installed from Setup.
 - **Your `mzpico.ini` keeps working**, there is nothing to change. No format is
   needed from v0.6.0 or newer. A 2 MB card with a release older than v0.6.0
   needs `mzpico_format_2m` once; it erases `flash:/`.
@@ -37,7 +43,7 @@ All notable changes to the MZPico firmware.
 
 | Page | Boards | What it does |
 |---|---|---|
-| **Card** | all | Firmware, board, flash and SD card information |
+| **Card** | all | Firmware, board, flash and SD card information. New: `CR` = update the firmware |
 | **WiFi** | Pico W | Pick a network and connect. New: `A` = the server for NET games (*Relay host*, *Relay port*) |
 | **Sound** | Deluxe | Volume and stereo position, heard at once |
 | **Drives** | all | A disk image or a folder for floppy drives 1-4 and the Quick Disk, folder format, write protection; in the running drive at once |
@@ -45,6 +51,7 @@ All notable changes to the MZPico firmware.
 | **Clock** | all | Date, time, time zone, NTP server |
 | **Menu** | all | Your own boot menu entries: add, rename, change the key, move, remove; what starts at power-on |
 | **Config** | all | Where the settings are stored, previous settings, default settings, *Check for problems* |
+| **Receive** | Pico W | Files from a PC over WiFi |
 | **Devices** | all | Devices on or off and their ports; the SRAM card's options; *All settings (expert)* |
 | **Exit** | all | *Save and exit*, *Save and restart*, *Save*, *Discard changes*, *Exit, do not save* |
 
@@ -69,6 +76,31 @@ All notable changes to the MZPico firmware.
 - **Menu:** a saved change shows in the boot menu without a restart. When you
   move an entry, comments and blank lines in the ini stay as they are.
 - **Devices** refuses a port that another switched-on device uses.
+
+### Updating the firmware
+
+- **From the SD card, every board**
+  ([#62](https://github.com/MZPico/MZPico-firmware/issues/62)): copy the `.uf2`
+  file to the card, then Setup → Card, `CR`, *File*, *Install*. The file is
+  checked first: it has to be complete and made for your board. Your files and
+  settings stay.
+- **Over the air, Pico W**
+  ([#63](https://github.com/MZPico/MZPico-firmware/issues/63)): *Latest* asks
+  for the newest release and *Download* gets it. The card never asks by itself,
+  and it refuses a download without a valid MZPico signature.
+- **Unsigned files** from the SD card, such as your own builds, can be installed
+  after a warning.
+- **If the power fails during the installation**, the Pico shows up on a PC as
+  `RPI-RP2`: copy the `.uf2` onto it. Nothing on `flash:/` is lost.
+- Versions older than v0.8.0 can only be installed over USB.
+
+### Receiving files over WiFi (Pico W)
+
+- Setup → **Receive** ([#66](https://github.com/MZPico/MZPico-firmware/issues/66)):
+  pick a folder and press *Start*. Open the address it shows in the PC's
+  browser, type the four-digit code and drop the files on the page.
+- The card takes files only while that page waits. It asks before a file is
+  replaced, and a transfer that breaks off leaves nothing behind.
 
 ### WiFi password
 
@@ -130,7 +162,13 @@ All notable changes to the MZPico firmware.
 - One port table (`src/dev_ports.cpp`) for boot, the Devices page and the
   check. The WiFi password: ChaCha20 with a keyed BLAKE2s check value
   (`src/wifi_secret.hpp`).
-- New host tests: `ini_check`, `flash_full`, `sram_probe`, `core_stack`,
+- Firmware images carry a record of their board and version, and an ECDSA P-256
+  signature
+  ([docs/design/firmware-update.md](https://github.com/MZPico/MZPico-firmware/blob/main/docs/design/firmware-update.md)).
+  Receiving files: `docs/design/receive-files.md`; `curl -T` works too.
+- Every push builds all five variants and shows the room left in the flash
+  ([#68](https://github.com/MZPico/MZPico-firmware/pull/68)).
+- New host tests: `fw_update`, `receive`, `ini_check`, `flash_full`, `sram_probe`, `core_stack`,
   `wifi_secret`, and Setup's pages and unsaved changes in `unicard_sim`.
 
 </details>
