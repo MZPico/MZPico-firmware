@@ -4,6 +4,7 @@
 // functions are in RAM too, its other ones mostly are not.
 #include "fw_update.hpp"
 #include "common.hpp"
+#include "device.hpp"
 #include "hw_config.h"
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
@@ -119,6 +120,8 @@ extern "C" FWUP_RAM const uint8_t* fwup_hw_flash(void) { return (const uint8_t*)
 
 // No way back: the caller's code may be gone when the installer is done
 FWUP_RAM static void __attribute__((noreturn)) install_and_reboot(fwup_job* j) {
+    // nothing may cut it short: the installation takes longer than a watchdog
+    hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
     // sound and the memory snoop: no DMA from here on. The channels first lose
     // their enable bit, or an aborted one starts the one it is chained to
     for (uint32_t i = 0; i < NUM_DMA_CHANNELS; i++) hw_clear_bits(&dma_hw->ch[i].al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
@@ -143,6 +146,12 @@ void fw_update_run(void) {
     if (!j) return;
     // core 0 waits in RAM with its interrupts off until the reboot
     if (!multicore_lockout_start_timeout_us(2000000)) {
+        UPDATE_RESULT = RESULT_MAGIC | FWUP_BUSY;
+        return;
+    }
+    // RESET was pressed meanwhile: core 0 was in the escape hatch, with its
+    // watchdog running (device.cpp reset_handler). A plain reboot then
+    if (shutting_down) {
         UPDATE_RESULT = RESULT_MAGIC | FWUP_BUSY;
         return;
     }

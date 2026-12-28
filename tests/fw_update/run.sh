@@ -15,9 +15,11 @@ OUT=${TMPDIR:-/tmp}/fw_update_test
 SAN="-fsanitize=address,undefined"
 D="-DFWUP_HOST -DBOARD_DELUXE -DPICO_FLASH_SIZE_BYTES=2097152 -DMZPICO_FS_BASE=0xE0000 -DMZPICO_VERSION=\"v0.8.0\" $CRYPTO_FLAGS"
 S="-I ../cow_ramdisk/stubs -I $R -I $FF"
-for f in ff ffunicode ffsystem; do cc -O1 -w $S -c $FF/$f.c -o $OUT.$f.o & done
-cc -std=c11 -O2 -Wall -Wextra $SAN $D -I $R -c $R/fw_install.c -o $OUT.install.o &
-wait
+# (a wait without a number succeeds whatever happened)
+P=
+for f in ff ffunicode ffsystem; do cc -O1 -w $S -c $FF/$f.c -o $OUT.$f.o & P="$P $!"; done
+cc -std=c11 -O2 -Wall -Wextra $SAN $D -I $R -c $R/fw_install.c -o $OUT.install.o & P="$P $!"
+for p in $P; do wait $p; done
 g++ -std=c++17 -O2 -g -Wall -Wextra -Wno-missing-field-initializers $SAN $D $S test.cpp $R/fw_image.cpp $R/fw_mark.cpp $R/fw_session.cpp $R/fw_lba.cpp $R/fw_sign.cpp $R/fw_fetch.cpp \
     $OUT.install.o $OUT.ff.o $OUT.ffunicode.o $OUT.ffsystem.o $CRYPTO.a -o $OUT
 FW_SIGN=$CROOT/scripts/fw_sign.py FW_KEYS=$CRYPTO.d $OUT "$@"

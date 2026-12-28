@@ -690,6 +690,7 @@ int main() {
         CHECK(lines().find("Install") != std::string::npos && set("update", form::ACT_SET, "", "install") == "!Save or discard first: Exit" && !g_fw_armed, "not with unsaved changes");
         discard();
         CHECK(set("update", form::ACT_SET, "", "install") == "" && g_fw_armed, "after the discard");
+        CHECK(!rows("update").empty() && !g_fw_armed, "another request in place of the restart: disarmed");
         CHECK(set("update", form::ACT_SET, "", "file", "") == "" && !g_fw_armed && !fwup::session.job(), "no file: nothing armed");
         g_fw_ready = false; pick("sd:/fw.uf2");
         CHECK(set("update", form::ACT_SET, "", "install") == "!The SD card is not ready" && !g_fw_armed, "no SD card");
