@@ -49,7 +49,7 @@ need:
 | Key | Action |
 |-----|--------|
 | Cursor Up / Down | Pick a page |
-| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network, and `A` opens its advanced settings; on the Card page `R` refreshes) |
+| `CR` | Enter the page: the cursor moves into it (on the WiFi page: change the network, and `A` opens its advanced settings). The Card page only shows information: there `R` refreshes it |
 | inside a page | Up / Down pick a row, `CR` edits or runs it, `ESC` back to the page list |
 | `ESC` (in the page list) | To the [Exit](#exit) page: from there Setup is saved and left |
 
