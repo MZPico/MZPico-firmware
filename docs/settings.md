@@ -604,23 +604,18 @@ per-device pages and [All settings](#all-settings). Those do not check the fit.
 *(Pico W)* Files from a PC onto the SD card or the internal flash, over
 WiFi: the card stays in the MZ-800, and the PC needs only a browser.
 
-![The web page that sends files to the card](../resources/screenshots/receive-page.png)
-
-```
-Files from a PC, over WiFi
-http://192.168.1.50:8080
-Into  sd:/games
-Start
-```
+![Setup: the Receive page, waiting for files](../resources/screenshots/settings-receive.png)
 
 1. **Into** is the folder the files go to. `CR` opens the list of folders:
    go into one and pick `<this folder>`, or press `F1` with the cursor on
    it. `DEL` goes back to the SD card's root (without an SD card: `flash:/`).
 2. Go to **Start**, press `CR`, then `Y`. The page shows a four-digit code:
-   `Code 4821: waiting`.
+   `Code 4567: waiting`.
 3. On the PC open the address the page shows, type the code and drop the
    files on the page (or pick them).
 4. The MZ-800 shows how far each file is. `ESC` ends it.
+
+![The web page that sends files to the card](../resources/screenshots/receive-page.png)
 
 Good to know:
 
