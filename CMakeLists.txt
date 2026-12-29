@@ -352,6 +352,10 @@ set_source_files_properties(
 # device.cpp (listen_loop), mz_devices.cpp, the device files with port
 # handlers, the RAM byte sources, mem_snoop, i2s_audio, the flash installer,
 # and the SD card's inner loops (crc.c, my_spi.c).
+# The handlers CALL into this list, always with the Z80 held by EXWAIT:
+# FatFS (one f_read per byte on the Unicard data port), the folder mounts
+# (QDDirSource::wrDataEvent per written byte, the commit engines). Slower
+# there means a longer wait state, never a missed bus cycle.
 set(FATFS_SD_ROOT ${EXTERNAL_ROOT}/fatfs-sdk/src)
 file(GLOB CYW43_DRIVER_SOURCES
     ${PICO_SDK_PATH}/lib/cyw43-driver/src/*.c
