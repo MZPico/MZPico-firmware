@@ -25,7 +25,7 @@ volatile uint32_t g_pending[4] = {0, 0, 0, 0};
 
 // pacing, core 0 only
 uint32_t c_left = 0, c_gap_ms = 0, c_next_ms = 0, c_armed_ms = 0, c_seen_done = 0;
-uint32_t c_timeouts = 0;
+uint32_t c_timeouts = 0, c_refused = 0;
 bool c_flying = false;
 
 // way c: the entries as they were, and the port that took the slice
@@ -49,8 +49,12 @@ RAM_FUNC int c_thunk(MZDevice* dev, uint8_t port, uint8_t* data, uint8_t hi) {
 void arm_c() {
     for (unsigned p = 0; p < 256; p++) {
         ReadFn f = MZDeviceManager::flatReadFn[p];
+        // an entry that still holds the thunk (core 1 ran a slice while this
+        // loop was on its way: its restore overtook it) keeps its saved
+        // original - saving the thunk itself would make it call itself
+        if (!f || f == c_thunk || !MZDeviceManager::flatExwait[p]) continue;
         g_saved[p] = f;
-        if (f && f != c_thunk && MZDeviceManager::flatExwait[p]) MZDeviceManager::flatReadFn[p] = c_thunk;
+        MZDeviceManager::flatReadFn[p] = c_thunk;
     }
 }
 
@@ -88,11 +92,12 @@ void note_pending(int kind) {
 }
 
 void request(Way way, Op op, uint32_t us, uint32_t n, uint32_t gap_ms) {
-    if (c_flying) return;
+    if (way == W_NONE) { c_left = c_flying ? 1 : 0; return; }   // stop: the one in flight is the last
+    if (c_flying || c_left) { c_refused++; return; }            // a series is running: way=x stops it
     if (us > 1000000) us = 1000000;
     if (n > 100000) n = 100000;
     g_way = way; g_op = op; g_us = us;
-    g_max_us = 0; g_sum_us = 0; g_done = 0; c_seen_done = 0; c_timeouts = 0;
+    g_max_us = 0; g_sum_us = 0; g_done = 0; c_seen_done = 0; c_timeouts = 0; c_refused = 0;
     for (auto& p : g_pending) p = 0;
     g_c_port = 0xFFFF;
     c_left = way == W_NONE ? 0 : n;
@@ -108,10 +113,11 @@ void core0_poll() {
             c_flying = false;
             if (c_left) c_left--;
             c_next_ms = now + c_gap_ms;
-        } else if (now - c_armed_ms > 3000) {   // nobody came by: the Z80 does not touch the card
+        } else if (g_way != W_D && now - c_armed_ms > 3000) {   // nobody came by: the Z80 does not touch the card
+            // (way d is not timed out: the idle branch always comes, and a
+            // slice still wanted would run later and be counted in the next series)
             if (g_way == W_B) armed_b = false;
             if (g_way == W_C) disarm_c();
-            // way d cannot time out: the idle branch always comes
             c_timeouts++;
             c_flying = false;
             c_left = 0;
@@ -133,12 +139,12 @@ void core0_poll() {
 int json(char* out, size_t len) {
     const uint32_t done = g_done;
     return snprintf(out, len,
-        "{\"way\":\"%c\",\"op\":\"%s\",\"us\":%lu,\"left\":%lu,\"done\":%lu,\"timeouts\":%lu,"
+        "{\"way\":\"%c\",\"op\":\"%s\",\"us\":%lu,\"left\":%lu,\"done\":%lu,\"timeouts\":%lu,\"refused\":%lu,"
         "\"last_us\":%lu,\"max_us\":%lu,\"avg_us\":%lu,\"entries\":%lu,\"fres\":%lu,"
         "\"pending\":{\"none\":%lu,\"read\":%lu,\"read_unlistened\":%lu,\"write\":%lu},\"c_port\":%lu}\n",
         g_way == W_B ? 'b' : g_way == W_C ? 'c' : g_way == W_D ? 'd' : '-',
         g_op == OP_SPIN ? "spin" : "list",
-        (unsigned long)g_us, (unsigned long)c_left, (unsigned long)done, (unsigned long)c_timeouts,
+        (unsigned long)g_us, (unsigned long)c_left, (unsigned long)done, (unsigned long)c_timeouts, (unsigned long)c_refused,
         (unsigned long)g_last_us, (unsigned long)g_max_us, (unsigned long)(done ? g_sum_us / done : 0),
         (unsigned long)g_entries, (unsigned long)g_fres,
         (unsigned long)g_pending[0], (unsigned long)g_pending[1], (unsigned long)g_pending[2], (unsigned long)g_pending[3],

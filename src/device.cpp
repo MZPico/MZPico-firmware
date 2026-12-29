@@ -264,12 +264,18 @@ __attribute__((noinline)) RAM_FUNC static void spike_serve_pending_and_release(v
 //
 // A stolen slice (#87), when one is wanted and no reset or restart waits:
 // hold the Z80 where it is, work, serve what it was about to do, let it go.
-// No reset, no flush. True: that was it, back to the loop.
+// No reset, no flush. EXWAIT IS ASSERTED ALREADY (the first thing the branch
+// does - later than the hot path ever asserts it, a read that just started
+// would get away with an undriven bus). True: back to the loop; false: a
+// reset or a restart waits, EXWAIT released as the reset path expects.
 __attribute__((noinline)) RAM_FUNC static bool spike_stolen_slice(void) {
-    if (!spike_stolen_wanted || reset_real || restart_requested) return false;
-    set_exwait();
-    spike_stolen_wanted = false;
-    spike::run_slice();
+    if (reset_real || restart_requested) { release_exwait(); return false; }
+    if (spike_stolen_wanted) {
+        spike_stolen_wanted = false;
+        spike::run_slice();
+    }
+    // also with nothing wanted (the flag seen before the request's other
+    // half): never fall into the reset path without a reset
     spike_serve_pending_and_release();
     // clear, then look again: a reset or a slice asked for meanwhile set the
     // flag before this cleared it
@@ -394,6 +400,7 @@ RAM_FUNC static void listen_loop(void) {
             // Answered already: the Z80 waits without touching the card,
             // so the flush holds no /WAIT.
             #ifdef WEB_SPIKE
+            set_exwait();       // first: see spike_stolen_slice
             if (spike_stolen_slice()) continue;
             #endif
             if (restart_requested) card_restart_now();

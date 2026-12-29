@@ -20,6 +20,26 @@ ways b and c while the Z80 does not touch the card), `last_us`/`max_us`/
 `avg_us` (the length of a slice), `entries`, `pending` (way d: what the Z80
 was caught doing when the slice ended - `none` = a memory cycle).
 
+`refused`: a request that came while a series ran (stop one with
+`spike.sh <ip> x spin`). `fres` not 0 after a `list`: the read failed (no
+card?) and `max_us` means nothing.
+
+## Read this first
+
+- **Way d can lose a read.** The card asserts /WAIT a little later than the
+  normal path does. A read of a card port that started in that instant gets
+  an undriven bus, and the card cannot tell: it counts it under
+  `pending.read` like a clean one. Only step 5 (rdrtest) shows it, as a wrong
+  byte, and the chance per slice is tiny - a clean result needs tens of
+  thousands of slices, not hundreds.
+- **memtest is optimistic.** It covers 44 of 64 KB. Take a margin of 2-4 on
+  the first length that fails.
+- **A reset is handled after the running slice.** Keep slices at 20 ms or
+  less in step 8; with longer ones a failed reset says nothing about way d.
+- **Never press RESET twice during `op=list`.** The double press makes the
+  card flush and reboot while the other core may be reading the SD card.
+  Step 8 uses `spin`.
+
 ## What to run
 
 `tests/make_memtest_mzf.py` makes `memtest.mzf`: no I/O, checks 44 KB of RAM
@@ -37,7 +57,8 @@ for ever, prints the count of wrong bytes after every pass. `0000` must stay.
 4. **What is heard**: a tune in BASIC (or a game with music), then step 1 and
    step 3 again. Is it audible at 1 ms? at a `list`?
 5. **Bus under way d**: on a Deluxe with a `[ramdisk]`, run `rdrtest`, and
-   during it `spike.sh <ip> d spin 1000 2000 5`. Its error count must stay 0;
+   during it `spike.sh <ip> d spin 200 50000 2` (50,000 short slices; repeat
+   while rdrtest runs its passes). Its error count must stay 0;
    `pending.read` and `pending.write` show transactions caught by slices.
 6. **Way c**: in the explorer (it polls), `spike.sh <ip> c list 0 50 100`:
    `done` 50, `c_port` the port that took it. Then during a floppy or Quick
