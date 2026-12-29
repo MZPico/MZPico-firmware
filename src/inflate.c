@@ -79,7 +79,7 @@ static void put(inflate_t *s, uint8_t b) {
 }
 
 static void fixed_codes(inflate_t *s) {
-    uint8_t len[288];
+    uint8_t *len = s->len;
     unsigned i = 0;
     for (; i < 144; i++) len[i] = 8;
     for (; i < 256; i++) len[i] = 9;
@@ -91,7 +91,7 @@ static void fixed_codes(inflate_t *s) {
 }
 
 static bool dynamic_codes(inflate_t *s) {
-    uint8_t len[288 + 32];
+    uint8_t *len = s->len;
     unsigned hlit = getbits(s, 5) + 257;
     unsigned hdist = getbits(s, 5) + 1;
     unsigned hclen = getbits(s, 4) + 4;

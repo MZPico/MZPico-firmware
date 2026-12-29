@@ -4,8 +4,9 @@
 // The input is one block of memory; the output is pulled in pieces of any
 // size. The history is a ring of INFLATE_WIN bytes inside the state, so the
 // packer must not look back further than that (zlib: wbits = -12).
-// No allocation, no globals: one inflate_t per stream, about 4.8 KB.
-// Stack: inflate_read needs about 400 bytes (the code lengths of a block).
+// No allocation, no globals: one inflate_t per stream, about 5.1 KB.
+// Stack: under 100 bytes (nothing large is a local: it runs on the 4 KB
+// core stacks, under a bus handler and under the WiFi start).
 #ifndef MZPICO_INFLATE_H
 #define MZPICO_INFLATE_H
 
@@ -28,6 +29,7 @@ typedef struct {
     uint8_t state, last;
     uint16_t lcnt[16], lsym[288];   // literal/length code
     uint16_t dcnt[16], dsym[30];    // distance code
+    uint8_t len[288 + 32];          // code lengths while a block's codes are built
     uint8_t win[INFLATE_WIN];
 } inflate_t;
 
