@@ -15,6 +15,9 @@ All notable changes to the MZPico firmware.
   port handlers themselves are compiled exactly as before; what they call
   with the Z80 held (file reads and writes, folder-mount saves) is among the
   code now built for size.
+- **Room for new features (#72, Pico W).** The WiFi chip's firmware is kept
+  packed (225 KB as 143 KB) and unpacked while it is uploaded to the chip at
+  WiFi start: 82 KB of flash freed on Pico W boards.
 
 ## v0.8.0 — 2026-12-28
 
