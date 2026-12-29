@@ -544,7 +544,7 @@ static void __attribute__((noinline)) boot_devices(void) {
     // Signal core0 that device initialization is complete and audio sources are ready
     // Use memory barrier to ensure all writes are visible to core0
     __asm volatile("" ::: "memory");
-    #ifdef BOARD_DELUXE
+    #if defined(BOARD_DELUXE) || defined(USE_PICO_W)
     audio_sources_ready = true;
     #endif
 
@@ -637,8 +637,12 @@ void device_main() {
     // genuinely wedged cold boot.
 
     // Wait for core1 to finish device initialization and register audio sources
-    // Use memory barrier to ensure we see the latest value
-    #ifdef BOARD_DELUXE
+    // Use memory barrier to ensure we see the latest value.
+    // Pico W, also without sound: WiFi must not start while the devices are
+    // being created - its start takes 5.1 KB of heap for the unpacking of
+    // the chip's firmware (#72, src/wifi_fw.c), which a device that only
+    // just fits would lose the race for.
+    #if defined(BOARD_DELUXE) || defined(USE_PICO_W)
     while (!audio_sources_ready) {
         tight_loop_contents();
     }

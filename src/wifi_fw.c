@@ -4,14 +4,17 @@
 // image and the driver's call).
 //
 // RAM: the unpacker's state (5.1 KB) is taken from the heap for the upload
-// only. WiFi starts on core 0 after core 1 has created the devices, so the
-// boot-time heap is settled by then; when the block is not to be had the
-// upload fails and WiFi stays off, like any other failed start.
+// only. Core 0 starts WiFi after core 1 has created the devices (device.cpp
+// waits for it on every Pico W board), so the boot-time heap is settled by
+// then; when the block is not to be had the upload fails and WiFi stays off,
+// like any other failed start.
+// Time: unpacking adds about 0.4 s to the upload (measured as instructions
+// on QEMU, 180 MHz); core 0 is busy that much longer at every WiFi start.
 #include <stdlib.h>
 #include <string.h>
 #include "inflate.h"
 
-#define WIFI_FW_BLOCK 64        // CYW43_BUS_MAX_BLOCK_SIZE of the SPI bus
+#define WIFI_FW_BLOCK 64        // CYW43_BUS_MAX_BLOCK_SIZE of the SPI bus (checked in the generated driver)
 
 static inflate_t *g_st;
 static uint8_t g_block[WIFI_FW_BLOCK] __attribute__((aligned(4)));
