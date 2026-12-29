@@ -43,8 +43,11 @@ static unsigned getbits(inflate_t *s, unsigned n) {
 }
 
 // Code lengths -> counts per length and symbols in code order.
-// False for an over-subscribed set of lengths
-static bool build(uint16_t *cnt, uint16_t *sym, const uint8_t *len, unsigned n) {
+// False for a set of lengths that is no code: over-subscribed, or with
+// codes left unused - but for no code at all (a block without matches has no
+// distance code) and one code of one bit, as zlib has it. `whole`: not even
+// those (the code of the code lengths)
+static bool build(uint16_t *cnt, uint16_t *sym, const uint8_t *len, unsigned n, bool whole) {
     uint16_t offs[16];
     for (unsigned i = 0; i < 16; i++) cnt[i] = 0;
     for (unsigned i = 0; i < n; i++) cnt[len[i]]++;
@@ -59,7 +62,9 @@ static bool build(uint16_t *cnt, uint16_t *sym, const uint8_t *len, unsigned n) 
     }
     for (unsigned i = 0; i < n; i++)
         if (len[i]) sym[offs[len[i]]++] = (uint16_t)i;
-    return true;
+    // (after the table is filled: the fixed distance code, 30 of 32 codes,
+    // is used as it is whatever this says)
+    return left == 0 || (!whole && (sum == 0 || (sum == 1 && cnt[1] == 1)));
 }
 
 // One symbol; 0xFFFF for a code that is not in the table
@@ -85,9 +90,9 @@ static void fixed_codes(inflate_t *s) {
     for (; i < 256; i++) len[i] = 9;
     for (; i < 280; i++) len[i] = 7;
     for (; i < 288; i++) len[i] = 8;
-    build(s->lcnt, s->lsym, len, 288);
+    build(s->lcnt, s->lsym, len, 288, false);
     for (i = 0; i < 30; i++) len[i] = 5;
-    build(s->dcnt, s->dsym, len, 30);
+    build(s->dcnt, s->dsym, len, 30, false);   // 30 of 32: the fixed code is what it is
 }
 
 static bool dynamic_codes(inflate_t *s) {
@@ -100,7 +105,7 @@ static bool dynamic_codes(inflate_t *s) {
     for (unsigned i = 0; i < 19; i++) len[i] = 0;
     for (unsigned i = 0; i < hclen; i++) len[clen_order[i]] = (uint8_t)getbits(s, 3);
     // the code of the code lengths borrows the literal tables for a moment
-    if (!build(s->lcnt, s->lsym, len, 19)) return false;
+    if (!build(s->lcnt, s->lsym, len, 19, true)) return false;
 
     unsigned n = 0;
     while (n < hlit + hdist) {
@@ -119,8 +124,8 @@ static bool dynamic_codes(inflate_t *s) {
         while (rep--) len[n++] = (uint8_t)val;
     }
     if (!len[256]) return false;        // no end-of-block code
-    return build(s->lcnt, s->lsym, len, hlit) &&
-           build(s->dcnt, s->dsym, len + hlit, hdist);
+    return build(s->lcnt, s->lsym, len, hlit, false) &&
+           build(s->dcnt, s->dsym, len + hlit, hdist, false);
 }
 
 static void block_head(inflate_t *s) {
