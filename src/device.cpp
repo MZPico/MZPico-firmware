@@ -39,6 +39,9 @@
 #include "clock.hpp"
 #include "dev_ports.hpp"
 #include "core_stack.h"
+#ifdef WEB_SPIKE
+#include "web_spike.hpp"
+#endif
 #ifdef USE_PICO_W
 #include "cloud_fs.hpp"
 #include "net_relay.hpp"
@@ -121,6 +124,21 @@ static volatile bool soft_reset_pending = false;
 static volatile uint32_t last_soft_reset_ms = 0;
 static volatile uint32_t last_reset_irq_ms = 0;
 
+#ifdef WEB_SPIKE
+// DIAGNOSTIC BUILD ONLY (#87): a stolen slice rides on soft_reset_pending
+// too - the idle loop tests nothing more - but is told apart from a reset
+// INSIDE the branch. reset_real is what "a reset is waiting" used to be read
+// from the shared flag: the escape hatch must not take a waiting slice for
+// a wedged core 1.
+static volatile bool reset_real = false;
+static volatile bool spike_stolen_wanted = false;
+void spike_request_stolen(void) {
+    spike_stolen_wanted = true;
+    __asm volatile("" ::: "memory");
+    soft_reset_pending = true;
+}
+#endif
+
 // Settings RESTART (card_info.cpp card_restart): handled in listen_loop's
 // soft-reset branch, which the idle loop already tests
 void request_card_restart(void) {
@@ -142,7 +160,12 @@ RAM_FUNC static void reset_handler(void) {
     last_reset_irq_ms = now;
     if (prev != 0 && (now - prev) < 500) return;
 
-    if (soft_reset_pending ||
+    #ifdef WEB_SPIKE
+    const bool waiting = reset_real || restart_requested;
+    #else
+    const bool waiting = soft_reset_pending;
+    #endif
+    if (waiting ||
         (last_soft_reset_ms != 0 && (now - last_soft_reset_ms) < 3000)) {
         // Escape hatch: full reboot with the old immediate semantics
         shutting_down = true;
@@ -155,6 +178,10 @@ RAM_FUNC static void reset_handler(void) {
         watchdog_reboot(0, 0, 0);
         return;
     }
+    #ifdef WEB_SPIKE
+    reset_real = true;
+    __asm volatile("" ::: "memory");
+    #endif
     soft_reset_pending = true;
 }
 
@@ -173,6 +200,93 @@ RAM_FUNC static void restart_bus_sms(void) {
     pio_sm_set_enabled(pio, SM_READ, true);
     pio_sm_set_enabled(pio, SM_WRITE, true);
 }
+
+#ifdef WEB_SPIKE
+// The end of a stolen slice. The Z80 is frozen by EXWAIT, at most one
+// transaction is caught in a FIFO; it is served HERE, before the release:
+// after it the Z80 samples /WAIT within a clock, and the hot path would
+// assert it again too late (and for a port without EXWAIT never).
+__attribute__((noinline)) RAM_FUNC static void spike_serve_pending_and_release(void) {
+    uint8_t low_addr, high_addr = 0, data = 0;
+    if (!pio_sm_is_rx_fifo_empty(pio, SM_READ)) {
+        low_addr = pio_sm_get(pio, SM_READ) >> 24;
+        auto fn = MZDeviceManager::flatReadFn[low_addr];
+        if (fn) {
+            MZDevice* dev = MZDeviceManager::flatReadDev[low_addr];
+            #ifdef BOARD_DELUXE
+            high_addr = pio_sm_get_blocking(pio, SM_READ) >> 24;
+            #endif
+            fn(dev, low_addr, &data, high_addr);
+            acquire_data_bus_for_writing();
+            write_data_bus(data);
+            #ifdef BOARD_DELUXE
+            pio_sm_put(pio, SM_READ, 1);
+            #endif
+            if (dev->isInterrupt()) set_interrupt();
+            release_exwait();
+            while (!(sio_hw->gpio_in & (1u << IORQ_PIN)));
+            release_data_bus();
+            spike::note_pending(1);
+            return;
+        }
+        #ifdef BOARD_DELUXE
+        pio_sm_get_blocking(pio, SM_READ);
+        pio_sm_put(pio, SM_READ, 0);
+        #endif
+        spike::note_pending(2);
+    }
+    else if (!pio_sm_is_rx_fifo_empty(pio, SM_WRITE)) {
+        #ifdef BOARD_DELUXE
+        low_addr = pio_sm_get(pio, SM_WRITE) >> 24;
+        high_addr = pio_sm_get_blocking(pio, SM_WRITE) >> 24;
+        data = pio_sm_get_blocking(pio, SM_WRITE) >> 24;
+        #else
+        uint32_t raw_bus = pio_sm_get(pio, SM_WRITE);
+        low_addr = (raw_bus >> 16) & 0xFF;
+        data = (raw_bus >> 24) & 0xFF;
+        #endif
+        auto fn = MZDeviceManager::flatWriteFn[low_addr];
+        if (fn) {
+            MZDevice* dev = MZDeviceManager::flatWriteDev[low_addr];
+            fn(dev, low_addr, data, high_addr);
+            if (dev->isInterrupt()) set_interrupt();
+        }
+        spike::note_pending(3);
+    }
+    else spike::note_pending(0);
+    release_exwait();
+}
+#endif
+
+#ifdef WEB_SPIKE
+// Both out of line: listen_loop's own machine code must not change with the
+// spike (compare the disassembly of the path to set_exwait()).
+//
+// A stolen slice (#87), when one is wanted and no reset or restart waits:
+// hold the Z80 where it is, work, serve what it was about to do, let it go.
+// No reset, no flush. True: that was it, back to the loop.
+__attribute__((noinline)) RAM_FUNC static bool spike_stolen_slice(void) {
+    if (!spike_stolen_wanted || reset_real || restart_requested) return false;
+    set_exwait();
+    spike_stolen_wanted = false;
+    spike::run_slice();
+    spike_serve_pending_and_release();
+    // clear, then look again: a reset or a slice asked for meanwhile set the
+    // flag before this cleared it
+    soft_reset_pending = false;
+    __asm volatile("" ::: "memory");
+    if (reset_real || restart_requested || spike_stolen_wanted) soft_reset_pending = true;
+    return true;
+}
+
+// The end of a real soft reset: the same clear-then-look-again
+__attribute__((noinline)) RAM_FUNC static void spike_reset_done(void) {
+    reset_real = false;
+    soft_reset_pending = false;
+    __asm volatile("" ::: "memory");
+    if (reset_real || spike_stolen_wanted) soft_reset_pending = true;
+}
+#endif
 
 RAM_FUNC static void listen_loop(void) {
     uint8_t low_addr = 0;
@@ -279,6 +393,9 @@ RAM_FUNC static void listen_loop(void) {
             // board-dependent budget (see the Deluxe bus timing notes).
             // Answered already: the Z80 waits without touching the card,
             // so the flush holds no /WAIT.
+            #ifdef WEB_SPIKE
+            if (spike_stolen_slice()) continue;
+            #endif
             if (restart_requested) card_restart_now();
             // Z80 soft reset: the bus is quiet (Z80 held in reset), so
             // this runs within the reset pulse. Devices return to
@@ -292,7 +409,11 @@ RAM_FUNC static void listen_loop(void) {
             release_exwait();
             release_interrupt();
             last_soft_reset_ms = to_ms_since_boot(get_absolute_time());
+            #ifdef WEB_SPIKE
+            spike_reset_done();
+            #else
             soft_reset_pending = false;
+            #endif
         }
     }
 }

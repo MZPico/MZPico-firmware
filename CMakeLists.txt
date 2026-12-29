@@ -118,6 +118,16 @@ endif()
 
 add_dependencies(mzpico generate_mzf_headers)
 target_compile_definitions(mzpico PRIVATE MZPICO_VERSION="${VERSION_TAG}")
+# Diagnostic (#87): test jobs for core 1 from a browser, src/web_spike.hpp.
+# Never in a release: it opens /api/spike, which holds the Z80 on request.
+option(WEB_SPIKE "Diagnostic: web-job spike (Pico W)" OFF)
+if(WEB_SPIKE)
+    if(NOT USE_PICO_W)
+        message(FATAL_ERROR "WEB_SPIKE needs USE_PICO_W=ON")
+    endif()
+    target_compile_definitions(mzpico PRIVATE WEB_SPIKE=1)
+    target_sources(mzpico PRIVATE ${SRC_ROOT}/web_spike.cpp)
+endif()
 option(UNICARD_TRACE "Diagnostic: trace the unicard protocol to sd:/unicard.log" OFF)
 if(UNICARD_TRACE)
     target_compile_definitions(mzpico PRIVATE UNICARD_TRACE=1)

@@ -11,6 +11,9 @@
 #include "lwip/tcp.h"
 #include "heap_diag.h"
 #include "receive.hpp"
+#ifdef WEB_SPIKE
+#include "web_spike.hpp"
+#endif
 // src/mz_devices/ramdisk.cpp
 extern "C" int ramdisk_cow_json(char *buf, size_t len);
 extern "C" void ramdisk_cow_request_clear(void);
@@ -287,6 +290,9 @@ static bool up_feed(RestConn *conn) {
 }
 
 void rest_api_poll(void) {
+    #ifdef WEB_SPIKE
+    spike::core0_poll();
+    #endif
     rx::core0_poll();
     RestConn *const conn = g_up.conn;
     if (!conn) return;
@@ -461,6 +467,26 @@ static void rest_parse_and_handle(RestConn *conn) {
         rest_send_response(conn, "200 OK", "application/json", "{\"ok\":true}");
         return;
     }
+
+    #ifdef WEB_SPIKE
+    // DIAGNOSTIC BUILD ONLY (#87): web_spike.hpp
+    if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/spike", 10) == 0) {
+        char v[16];
+        if (query_value(uri, "way", v, sizeof(v))) {
+            const spike::Way way = v[0] == 'b' ? spike::W_B : v[0] == 'c' ? spike::W_C : v[0] == 'd' ? spike::W_D : spike::W_NONE;
+            spike::Op op = spike::OP_SPIN;
+            uint32_t us = 1000, n = 1, gap = 100;
+            if (query_value(uri, "op", v, sizeof(v)) && v[0] == 'l') op = spike::OP_LIST;
+            if (query_value(uri, "us", v, sizeof(v))) us = (uint32_t)strtoul(v, nullptr, 10);
+            if (query_value(uri, "n", v, sizeof(v))) n = (uint32_t)strtoul(v, nullptr, 10);
+            if (query_value(uri, "gap", v, sizeof(v))) gap = (uint32_t)strtoul(v, nullptr, 10);
+            spike::request(way, op, us, n, gap);
+        }
+        spike::json(g_json_buf, sizeof(g_json_buf));
+        rest_send_response(conn, "200 OK", "application/json", g_json_buf);
+        return;
+    }
+    #endif
 
     rest_send_response(conn, "404 Not Found", "application/json", "{\"error\":\"not found\"}");
 }

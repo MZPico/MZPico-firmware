@@ -30,6 +30,9 @@
 #include "cow_disk.hpp"
 #endif
 #include "embedded_mzf.hpp"
+#ifdef WEB_SPIKE
+#include "web_spike.hpp"
+#endif
 #include "sharpmz_ascii.h"
 #include <cstring>
 #include <cstdint>
@@ -1914,6 +1917,9 @@ RAM_FUNC int UnicardDevice::readData(MZDevice* self, uint8_t, uint8_t* dt, uint8
 RAM_FUNC int UnicardDevice::readStatus(MZDevice* self, uint8_t, uint8_t* dt, uint8_t hi) {
     auto* d = static_cast<UnicardDevice*>(self);
     uint8_t ret = 0;
+    #ifdef WEB_SPIKE
+    if (spike::armed_b) spike::run_slice();     // way b (#87): a slice under this read's EXWAIT
+    #endif
     if (d->sts_pos_ == 0) d->finishAsync();
     switch (d->sts_pos_) {
     case 0:
