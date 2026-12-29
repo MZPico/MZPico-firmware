@@ -62,6 +62,16 @@ int main(int argc, char **argv) {
         }
         free(d); free(o); free(p); free(q);
     }
+    // an incomplete literal/length code is no code (zlib: "invalid literal/
+    // lengths set"); one code of one bit is
+    { static const uint8_t bad[] = { 0x05, 0xc0, 0x01, 0x09, 0x00, 0x00, 0x00, 0x80, 0xa0, 0xff, 0xaf, 0x03 };
+      static const uint8_t good[] = { 0x05, 0xc0, 0x01, 0x09, 0x00, 0x00, 0x00, 0x80, 0xa0, 0xff, 0xaf, 0x05 };
+      uint8_t o[16];
+      inflate_start(&st, bad, sizeof bad); size_t n = inflate_read(&st, o, sizeof o);
+      CHECK(n == 0 && inflate_failed(&st), "incomplete code: %zu bytes, failed %d", n, inflate_failed(&st));
+      inflate_start(&st, good, sizeof good); inflate_read(&st, o, sizeof o);
+      CHECK(!inflate_failed(&st), "one code of one bit is valid");
+      checks += 2; }
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

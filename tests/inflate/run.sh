@@ -9,7 +9,9 @@ python3 - "$T" "$@" <<'PY'
 import sys, zlib, os, random, glob
 t = sys.argv[1]
 def pack(d, level=9):
-    c = zlib.compressobj(level, zlib.DEFLATED, -12)
+    # level as (level, strategy): the fixed code with matches, runs only, no matches
+    level, strat = level if isinstance(level, tuple) else (level, zlib.Z_DEFAULT_STRATEGY)
+    c = zlib.compressobj(level, zlib.DEFLATED, -12, 8, strat)
     return c.compress(d) + c.flush()
 random.seed(7)
 src = open('../../src/inflate.c', 'rb').read()
@@ -19,6 +21,8 @@ cases = {
     'zeros': (bytes(200000), 9), 'run': (b'ab' * 40000, 9),
     'far': (b''.join(random.randbytes(4000) + bytes([i % 256]) * 90 for i in range(20)) * 3, 9),
     'mixed': (src * 3 + random.randbytes(9000) + bytes(5000) + src[::-1], 6),
+    'fixed': (src * 2, (9, zlib.Z_FIXED)), 'rle': (src + bytes(3000) + b'x' * 900, (9, zlib.Z_RLE)),
+    'huff': (src, (9, zlib.Z_HUFFMAN_ONLY)), 'filtered': (src[::-1] + src, (5, zlib.Z_FILTERED)),
 }
 for d in sys.argv[2:]:
     for f in glob.glob(os.path.join(d, '**', '*.mzf'), recursive=True):
