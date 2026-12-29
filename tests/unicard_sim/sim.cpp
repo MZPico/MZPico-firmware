@@ -9,6 +9,7 @@
 #include "config.hpp"
 #include "sharpmz_ascii.h"
 #include "embedded_mzf.hpp"
+#include "../../src/mzf_basic.hpp"   // the plain BASIC image, to compare with
 #include "ini_check.hpp"
 #include "default_ini.h"   // mzpico_default_ini[] (src/fatfs_disk.c)
 #include "ini_move.hpp"
@@ -195,10 +196,31 @@ int main() {
       for (uint32_t i = 0; i < sz; i++) { uint8_t b = rd(); if (b != mzf_basic[128 + i]) { if (!bad) bad = 128 + i + 1; ok = false; } }
       CHECK(ok, "@basic body byte-exact (first mismatch at %zu)", bad);
       CHECK(st() & 0x20, "@basic EOF after exactly header+body"); }
+    // the image is kept packed (#73): SEEK goes forward by skipping, back by
+    // starting again; SIZE and EOF are those of the unpacked image
+    { CHECK(emb_basic_packed && sizeof(emb_basic_data) < emb_basic_size, "@basic is kept packed (%u of %u bytes)", (unsigned)sizeof(emb_basic_data), (unsigned)emb_basic_size);
+      cmd(uc::cmdSIZE); uint32_t n = rd(); n |= rd() << 8; n |= rd() << 16; rd();
+      CHECK(n == sizeof(mzf_basic), "@basic SIZE is the unpacked size (%u)", (unsigned)n);
+      static const uint32_t at[] = { 40000, 5, 127, 128, 20000, 19999, 0, 42224, 4096, 4095, 30000 };
+      bool ok = true;
+      for (uint32_t pos : at) {
+          cmd(uc::cmdSEEK); wr(0); wr(pos & 0xff); wr(pos >> 8 & 0xff); wr(pos >> 16); wr(0);
+          for (int k = 0; k < 3 && pos + k < sizeof(mzf_basic); k++) if (rd() != mzf_basic[pos + k]) ok = false;
+      }
+      CHECK(ok, "@basic: bytes after SEEK to 11 places, both directions");
+      cmd(uc::cmdSEEK); wr(1); wr(0); wr(0); wr(0); wr(0); rd(); CHECK(st() & 0x20, "@basic EOF after seek to the end"); }
     cmd(uc::cmdCLOSE); st_is(0x00, 0x54, 0x00, 0x00, "CLOSE @basic");
+    // a packed image closed half-way leaves nothing behind for the next file
+    cmd(uc::cmdOPEN); wr(FA_READ); wstr("@setup"); for (int i = 0; i < 300; i++) rd();
+    cmd(uc::cmdOPEN); wr(FA_READ); wstr("@menu");
+    CHECK(rd() == 0x01 && rd() == 'M' && rd() == 'E', "@menu plain after a packed @setup");
+    cmd(uc::cmdOPEN); wr(FA_READ); wstr("@setup");
+    { bool ok = rd() == 0x01 && rd() == 'S'; for (int i = 2; i < 627; i++) rd(); ok = ok && !(st() & 0x20); rd();
+      CHECK(ok && (st() & 0x20), "@setup: 628 unpacked bytes, then EOF"); }
+    cmd(uc::cmdCLOSE);
     // SERVEDSUM: 16-bit sum of everything served since OPEN (loader verification)
     cmd(uc::cmdOPEN); wr(FA_READ); wstr("@menu");
-    { uint16_t sum = 0; for (size_t i = 0; i < sizeof(mzf_menu); i++) sum += rd();
+    { uint16_t sum = 0; for (size_t i = 0; i < emb_menu_size; i++) sum += rd();
       cmd(uc::cmdX_SERVEDSUM); uint8_t s[4]; st4(s); CHECK((s[0] & 0x02) && s[2] == 2, "SERVEDSUM output 2 bytes (%02x %02x)", s[0], s[2]);
       uint16_t got = rd(); got |= rd() << 8; CHECK(got == sum, "SERVEDSUM %04x == %04x", got, sum); }
     cmd(uc::cmdCLOSE);

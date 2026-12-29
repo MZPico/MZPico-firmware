@@ -14,6 +14,7 @@
 #include "mz_devices.hpp"
 #include "common.hpp"
 #include "ff.h"
+#include "inflate.h"
 #include "cloud_fs.hpp"
 #include "unicard_net.hpp"
 #include "setup_form.hpp"
@@ -179,6 +180,7 @@ private:
     void cmdCopy();
     FRESULT writeBuffer(const char* path, const uint8_t* data, uint32_t len);
     void mountEmbedded(const std::string& path, bool& handled);
+    uint8_t packedByte();
     // cloud:/ paths run on core 0 (WiFi/HTTP); status bit 6 = in progress
     static bool isCloudPath(const char* p);
     void startCloudDir(const char* path);
@@ -248,6 +250,8 @@ private:
     bool file_open_ = false;
     uint8_t file_mode_ = 0;
     const uint8_t* mem_ = nullptr;     // embedded pseudo-file (@menu etc.)
+    uint32_t mem_packed_ = 0;          // non-zero: mem_ is that many packed bytes (#73)
+    inflate_t inf_;                    // the unpacker of the one open packed image
     uint8_t* const* mem_seg_ = nullptr; // non-null: mem_ is CLOUD_SEG_SIZE pieces (a pool loan)
     uint32_t mem_size_ = 0, mem_pos_ = 0;
     uint16_t served_sum_ = 0;          // 16-bit sum of file bytes served since OPEN (SERVEDSUM)

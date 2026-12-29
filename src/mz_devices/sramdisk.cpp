@@ -9,6 +9,10 @@
 
 REGISTER_MZ_DEVICE(SRamDisk)
 
+// The card's images are read where they lie in flash: a packed one (#73)
+// would need a heap copy that image=@explorer does not need today
+static_assert(!emb_menu_packed && !emb_explorer_packed, "SRAM card images must be kept plain");
+
 SRamDisk::SRamDisk()
 {
     readMappings[0].fn = SRamDisk::resetPort;
@@ -82,11 +86,11 @@ int SRamDisk::loadMzf(const uint8_t* src, size_t src_size, bool in_ram) {
 
 int SRamDisk::setDriveContent(const std::string& content, bool in_ram) {
     if (content == "@menu") {
-        return loadMzf(mzf_menu, sizeof(mzf_menu), in_ram);
-    } 
+        return loadMzf(emb_menu_data, emb_menu_size, in_ram);
+    }
     else if (content == "@explorer") {
-        return loadMzf(mzf_explorer, sizeof(mzf_explorer), in_ram);
-    } 
+        return loadMzf(emb_explorer_data, emb_explorer_size, in_ram);
+    }
     else {
         readOnly = true;
         ByteSourceFactory::from_mzf_to_sram_file(content.c_str(), 128, bs);

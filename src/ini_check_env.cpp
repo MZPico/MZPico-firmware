@@ -44,6 +44,6 @@ void ini_check_env(IniCheckEnv& e) {
     e.obj_size[INIDEV_PICO_MGR] = sizeof(UnicardDevice);
     e.obj_size[INIDEV_PSG] = sizeof(SN76489Device);
     e.file_source_size = sizeof(FileSource);
-    e.menu_size = sizeof(mzf_menu);
-    e.explorer_size = sizeof(mzf_explorer);
+    e.menu_size = emb_menu_size;
+    e.explorer_size = emb_explorer_size;
 }

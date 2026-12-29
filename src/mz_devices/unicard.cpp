@@ -184,7 +184,7 @@ void UnicardDevice::softReset() {
 void UnicardDevice::closeFile() {
     if (file_open_) { f_close(&fil_); file_open_ = false; }
     releaseCloudBuf();
-    mem_ = nullptr; mem_size_ = mem_pos_ = 0;
+    mem_ = nullptr; mem_size_ = mem_pos_ = mem_packed_ = 0;
     file_mode_ = 0;
 }
 
@@ -1415,15 +1415,28 @@ void UnicardDevice::cmdGetConfig() {
     streamNext();
 }
 
-// "@menu", "@explorer", "@setup", "@basic": embedded MZF images served read-only
+// "@menu", "@explorer", "@setup", "@basic": embedded MZF images served
+// read-only. A packed one (#73) is unpacked as it is read: mem_ then points
+// at the packed bytes and only packedByte() may look at them
 void UnicardDevice::mountEmbedded(const std::string& path, bool& handled) {
-    handled = true;
-    if (path == "@menu")          { mem_ = mzf_menu;     mem_size_ = sizeof(mzf_menu); }
-    else if (path == "@explorer") { mem_ = mzf_explorer; mem_size_ = sizeof(mzf_explorer); }
-    else if (path == "@setup")    { mem_ = mzf_setup;    mem_size_ = sizeof(mzf_setup); }
-    else if (path == "@basic")    { mem_ = mzf_basic;    mem_size_ = sizeof(mzf_basic); }
-    else handled = false;
+    const EmbeddedImage* e = embedded_find(path.c_str());
+    handled = e != nullptr;
+    if (!e) return;
+    mem_ = e->data;
+    mem_size_ = e->size;
+    mem_packed_ = e->packed ? e->stored : 0;
     mem_pos_ = 0;
+    if (mem_packed_) inflate_start(&inf_, mem_, mem_packed_);
+}
+
+// The byte at mem_pos_ of a packed image. The unpacker only goes forward:
+// after a SEEK it skips ahead, or starts again from the first byte
+uint8_t UnicardDevice::packedByte() {
+    if (inflate_tell(&inf_) > mem_pos_) inflate_start(&inf_, mem_, mem_packed_);
+    if (inflate_tell(&inf_) < mem_pos_) inflate_read(&inf_, nullptr, mem_pos_ - inflate_tell(&inf_));
+    uint8_t b = 0;
+    inflate_read(&inf_, &b, 1);
+    return b;
 }
 
 void UnicardDevice::cmdOpen() {
@@ -1434,7 +1447,7 @@ void UnicardDevice::cmdOpen() {
     if (path[0] == '@') {
         bool handled;
         mountEmbedded(path, handled);
-        if (!handled || (file_mode_ & FA_WRITE)) { mem_ = nullptr; ffDone(FR_NO_FILE); return; }
+        if (!handled || (file_mode_ & FA_WRITE)) { mem_ = nullptr; mem_packed_ = 0; ffDone(FR_NO_FILE); return; }
         file_mode_ = (file_mode_ & uc::FA_UNIMGR_ASCII_CNV) | FA_READ;
         ff_res_ = FR_OK;
         setOk();
@@ -1751,6 +1764,7 @@ void UnicardDevice::finishAsync() {
         mem_seg_ = segmented_ ? loan_seg_ : nullptr;
         mem_size_ = file_sink_.length;
         mem_pos_ = 0;
+        mem_packed_ = 0;
         file_mode_ = (file_mode_ & uc::FA_UNIMGR_ASCII_CNV) | FA_READ;
         ff_res_ = FR_OK;
         setOk();
@@ -1869,7 +1883,8 @@ RAM_FUNC int UnicardDevice::readData(MZDevice* self, uint8_t, uint8_t* dt, uint8
     } else if (d->mem_) {
         d->cmd_ = uc::cmdINTGETC;
         if (d->mem_pos_ < d->mem_size_) {
-            ret = d->mem_seg_
+            ret = d->mem_packed_ ? d->packedByte()
+                : d->mem_seg_
                 ? d->mem_seg_[d->mem_pos_ >> CLOUD_SEG_SHIFT][d->mem_pos_ & (CLOUD_SEG_SIZE - 1)]
                 : d->mem_[d->mem_pos_];
             d->mem_pos_++;

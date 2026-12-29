@@ -2,6 +2,14 @@
 
 All notable changes to the MZPico firmware.
 
+## Unreleased
+
+### Internals
+
+- **Room for new features (#73).** Setup and BASIC are kept packed inside the
+  firmware and unpacked while the MZ-800 loads them: 28 KB of flash freed on
+  every board. Menu and explorer stay as they were.
+
 ## v0.8.0 — 2026-12-28
 
 ### Highlights
