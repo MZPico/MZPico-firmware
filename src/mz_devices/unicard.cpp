@@ -1431,6 +1431,8 @@ void UnicardDevice::mountEmbedded(const std::string& path, bool& handled) {
 
 // The byte at mem_pos_ of a packed image. The unpacker only goes forward:
 // after a SEEK it skips ahead, or starts again from the first byte
+// (a read after a SEEK backward near the end of BASIC unpacks all of it
+// first, some 50-70 ms under EXWAIT; our programs read front to back)
 uint8_t UnicardDevice::packedByte() {
     if (inflate_tell(&inf_) > mem_pos_) inflate_start(&inf_, mem_, mem_packed_);
     if (inflate_tell(&inf_) < mem_pos_) inflate_read(&inf_, nullptr, mem_pos_ - inflate_tell(&inf_));
