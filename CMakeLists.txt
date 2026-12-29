@@ -319,9 +319,11 @@ if(USE_PICO_W)
     set_source_files_properties(${CYW43_LL_SDK} PROPERTIES HEADER_FILE_ONLY TRUE)
     target_sources(mzpico PRIVATE ${CYW43_GEN_DIR}/cyw43_ll_packed.c ${SRC_ROOT}/wifi_fw.c)
     target_include_directories(mzpico PRIVATE ${CYW43_GEN_DIR})
-    # (the generated driver keeps the SDK file's optimisation: only the
-    # unpacking is new here)
-    set_source_files_properties(${SRC_ROOT}/wifi_fw.c PROPERTIES COMPILE_OPTIONS "-Os")
+    # Built for size like the rest of the WiFi driver (#71): the generated
+    # file takes the place of the SDK's cyw43_ll.c, which the driver glob
+    # further down names but which is no longer compiled
+    set_source_files_properties(${CYW43_GEN_DIR}/cyw43_ll_packed.c ${SRC_ROOT}/wifi_fw.c
+        PROPERTIES COMPILE_OPTIONS "-Os")
     # the scrambled WiFi password (src/wifi_secret.cpp): board ID, nonce
     target_link_libraries(mzpico pico_unique_id pico_rand)
 endif()
