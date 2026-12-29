@@ -71,16 +71,25 @@ set(GENERATED_MZF_DIR ${CMAKE_BINARY_DIR}/generated_mzf)
 file(MAKE_DIRECTORY ${GENERATED_MZF_DIR})
 
 set(GENERATED_HEADERS "")
-foreach(MZF_FILE ${MZF_FILES})
-    get_filename_component(MZF_NAME ${MZF_FILE} NAME_WE)   # e.g. explorer.mzf → explorer
-    set(HEADER_FILE ${GENERATED_MZF_DIR}/mzf_${MZF_NAME}.hpp)
+# Setup and BASIC are kept packed in flash and unpacked while served (#73,
+# src/inflate.c). Menu and explorer stay plain: they can be the SRAM card's
+# image, which is read where it lies in flash (the menu at every power-up).
+# BASIC is not built here: src/mzf_basic.hpp.
+foreach(MZF_FILE ${MZF_FILES} ${SRC_ROOT}/mzf_basic.hpp)
+    get_filename_component(MZF_NAME ${MZF_FILE} NAME_WE)   # e.g. explorer.mzf -> explorer
+    string(REGEX REPLACE "^mzf_" "" MZF_NAME ${MZF_NAME})
+    set(HEADER_FILE ${GENERATED_MZF_DIR}/emb_${MZF_NAME}.hpp)
     list(APPEND GENERATED_HEADERS ${HEADER_FILE})
+    set(MZF_PACK "")
+    if(MZF_NAME STREQUAL "setup" OR MZF_NAME STREQUAL "basic")
+        set(MZF_PACK --pack)
+    endif()
 
     add_custom_command(
         OUTPUT ${HEADER_FILE}
         COMMAND ${CMAKE_COMMAND} -E echo "Generating header from ${MZF_FILE}"
         COMMAND ${GEN_MZF_SCRIPT}
-                ${MZF_FILE} ${HEADER_FILE}
+                ${MZF_FILE} ${HEADER_FILE} ${MZF_PACK}
         # The script too: a generator change (v0.6.0's inline constexpr)
         # must regenerate the headers in existing build directories
         DEPENDS ${MZF_FILE} ${GEN_MZF_SCRIPT}
@@ -258,6 +267,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/fatfs_disk.c
     ${SRC_ROOT}/flash_fs.c
     ${SRC_ROOT}/fatfs_glue.c
+    ${SRC_ROOT}/inflate.c
     ${BYTE_SOURCE_SOURCES}
 )
 
@@ -306,6 +316,7 @@ set_source_files_properties(
 # The Settings forms run once per key press on the Z80: size matters, speed
 # does not (std::string/vector code is twice as big at the Release -O3)
 set_source_files_properties(
+    ${SRC_ROOT}/inflate.c
     ${SRC_ROOT}/setup_form.cpp
     ${SRC_ROOT}/setup_changes.cpp
     ${SRC_ROOT}/setup_page_config.cpp

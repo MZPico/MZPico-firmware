@@ -16,8 +16,8 @@ namespace srpage {
 
 // As SRamDisk::setDriveContent tells them apart: the exact names
 uint32_t sr_image_bytes(const char* image) {
-    if (!strcmp(image, "@menu")) return sizeof(mzf_menu);
-    if (!strcmp(image, "@explorer")) return sizeof(mzf_explorer);
+    if (!strcmp(image, "@menu")) return emb_menu_size;
+    if (!strcmp(image, "@explorer")) return emb_explorer_size;
     return 0;
 }
 

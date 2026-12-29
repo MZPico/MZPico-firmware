@@ -19,7 +19,8 @@ wait
 # the unicard device with its harness' stubs, but the real ff.h
 mkdir $OUT/u
 for h in ../unicard_sim/stubs/*.h*; do [ "$(basename $h)" = ff.h ] || cp $h $OUT/u/; done
-sed -i "s,\.\./\.\./\.\./src/mzf_basic,mzf_basic," $OUT/u/embedded_mzf.hpp
+../unicard_sim/gen_emb.sh $OUT/u
+cc -O1 -w -I $R -c $R/inflate.c -o $OUT/inflate.o
 PAGES="$R/setup_changes.cpp $R/setup_page_config.cpp $R/setup_page_drives.cpp $R/setup_page_ramdisks.cpp $R/setup_page_menu.cpp $R/setup_page_sram.cpp $R/setup_page_update.cpp $R/setup_page_receive.cpp"
 { echo '#include "default_ini.h"'; sed -n '/^const char mzpico_default_ini\[\] =/,/^    "\\r\\n";/p' $R/fatfs_disk.c; } > $OUT/default_ini.cpp
 for f in draft.cpp $OUT/default_ini.cpp $R/mz_devices/unicard.cpp $R/mz_devices/unicard_draft.cpp $R/mz_devices/unicard_wifi.cpp $R/ini_move.cpp $R/mz_devices/unicard_net.cpp $R/net_relay.cpp $R/ini_catalog.cpp $R/setup_form.cpp $R/setup_picker.cpp $R/dev_ports.cpp $PAGES $R/setup_page_ramdisks_env.cpp $R/setup_page_sram_env.cpp $R/ini_check.cpp $R/ini_check_run.cpp $R/mz_devices/unicard_update.cpp $R/fw_image.cpp $R/fw_mark.cpp $R/fw_session.cpp $R/fw_sign.cpp $R/fw_fetch.cpp $R/piece_file.cpp $R/receive.cpp $R/mz_devices/unicard_receive.cpp ../unicard_sim/fw_stub.cpp; do

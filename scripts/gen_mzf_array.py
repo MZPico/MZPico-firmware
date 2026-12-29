@@ -1,65 +1,75 @@
 #!/usr/bin/env python3
-import sys
+"""Embedded image -> C++ header.
+
+Input: an .mzf file, or a header holding one `uint8_t name[] = {0x..}` array
+(src/mzf_basic.hpp). Output `emb_<name>.hpp` defines
+
+    emb_<name>_size     bytes of the image as it is served
+    emb_<name>_packed   true: _data is raw deflate (window 4 KB), unpacked
+                        by src/inflate.c while it is served (#73)
+    emb_<name>_data[]   what is kept in flash
+
+The window size is INFLATE_WIN_BITS of src/inflate.h.
+"""
 import argparse
+import re
+import sys
+import zlib
 from pathlib import Path
 
-def generate_c_header(mzf_file: Path, var_name: str) -> str:
-    """Generate C header containing a uint8_t array representing the .mzf file."""
+WIN_BITS = 12
 
-    with mzf_file.open('rb') as f:
-        dt = f.read()
 
-    # Strip trailing zeros
+def read_image(path: Path) -> bytearray:
+    if path.suffix in ('.hpp', '.h'):
+        body = re.search(r'\{(.*)\}', path.read_text(), re.S).group(1)
+        dt = bytes(int(x, 16) for x in re.findall(r'0x([0-9A-Fa-f]{2})', body))
+    else:
+        dt = path.read_bytes()
+    # Strip trailing zeros; the header's size field (bytes 18, 19) follows
     data = bytearray(dt.rstrip(b'\x00'))
-    total_size = len(data)
+    size = len(data) - 128
+    data[18] = size & 0xFF
+    data[19] = (size >> 8) & 0xFF
+    return data
 
-    # Modify header: update size stored in bytes 18 & 19
-    data[18] = (total_size - 128) & 0xFF
-    data[19] = ((total_size - 128) >> 8) & 0xFF
 
-    # Generate C header text
-    output = []
-    output.append(f"#pragma once\n")
-    output.append(f"// Generated from: {mzf_file.name}")
-    output.append(f"// Size: {total_size} bytes\n")
-    # inline (C++17): ONE definition program-wide. A plain namespace-scope
-    # const has internal linkage, so every file including the header got
-    # its own copy of the image (two of menu and explorer: ~33 KB of flash)
-    output.append(f"inline constexpr uint8_t {var_name}[{total_size}] = {{")
+def pack(data: bytes) -> bytes:
+    c = zlib.compressobj(9, zlib.DEFLATED, -WIN_BITS)
+    z = c.compress(data) + c.flush()
+    d = zlib.decompressobj(-WIN_BITS)
+    if d.decompress(z) + d.flush() != data:
+        sys.exit('pack: the packed image does not unpack to itself')
+    return z
 
-    for i in range(0, total_size, 8):
-        chunk = data[i:i+8]
-        line = ", ".join(f"0x{b:02X}" for b in chunk)
-        output.append(f"    {line}," if i + 8 < total_size else f"    {line}")
 
-    output.append("};")
-    return "\n".join(output)
+def header(src: Path, name: str, data: bytes, packed: bool) -> str:
+    stored = pack(data) if packed else bytes(data)
+    out = ['#pragma once', '#include <cstdint>', f'// Generated from: {src.name}',
+           f'// {len(data)} bytes' + (f', kept packed in {len(stored)}' if packed else ''), '',
+           f'inline constexpr uint32_t {name}_size = {len(data)};',
+           f'inline constexpr bool {name}_packed = {"true" if packed else "false"};',
+           # inline (C++17): ONE definition program-wide. A plain namespace-scope
+           # const has internal linkage: every including file got its own copy
+           f'inline constexpr uint8_t {name}_data[{len(stored)}] = {{']
+    for i in range(0, len(stored), 16):
+        out.append('    ' + ', '.join(f'0x{b:02X}' for b in stored[i:i + 16]) + ',')
+    out.append('};')
+    return '\n'.join(out) + '\n'
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Convert MZF file to a C header array.")
-    parser.add_argument("input_mzf", help="Input .mzf file")
-    parser.add_argument("output_h", help="Output .hpp header file")
-    args = parser.parse_args()
-
-    input_path = Path(args.input_mzf)
-    output_path = Path(args.output_h)
-
-    if not input_path.exists():
-        print(f"❌ Error: Input file not found: {input_path}")
-        sys.exit(1)
-
-    # Use output filename (without extension) as variable name
-    var_name = output_path.stem
-
-    header_text = generate_c_header(input_path, var_name)
-
-    with output_path.open("w") as f:
-        f.write(header_text)
-
-    print(f"✅ Header generated: {output_path}")
-    print(f"   → Variable name: {var_name}")
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('input')
+    ap.add_argument('output_h', help='emb_<name>.hpp')
+    ap.add_argument('--pack', action='store_true')
+    a = ap.parse_args()
+    src, dst = Path(a.input), Path(a.output_h)
+    if not src.exists():
+        sys.exit(f'Error: input file not found: {src}')
+    dst.write_text(header(src, dst.stem, read_image(src), a.pack))
+    print(f'Header generated: {dst}')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

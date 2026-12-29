@@ -63,13 +63,13 @@ struct Bus {
 };
 
 int main() {
-    const size_t body = sizeof(mzf_menu) - 128;
+    const size_t body = emb_menu_size - 128;
     std::vector<uint8_t> got;
 
     // the default card: found, the menu loads; the probe changes nothing
     { Bus b({});
       CHECK(b.ok && b.probe(), "default: the ROM finds the card");
-      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "default: the menu loads");
+      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), emb_menu_data + 128, body), "default: the menu loads");
       CHECK(b.probe() && b.load(got) == 0, "default: and again (EB)");
       // a write does not get in, and the menu loads right after it: EB after
       // ES, without a reset in between (issue #49). A body of 0xA5 bytes
@@ -78,14 +78,14 @@ int main() {
           CHECK(b.probe(), "ES finds the card");
           b.save(std::vector<uint8_t>(n, 0x55));
           CHECK(b.load(got) == 0 && got.size() == body, "read only: loads after a %zu-byte save", n);
-          CHECK(b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "read only: EB after a %zu-byte ES", n);
+          CHECK(b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), emb_menu_data + 128, body), "read only: EB after a %zu-byte ES", n);
       }
       // a single byte written without the probe's read is seen once at most
       b.reset(); b.wr(0x77); b.reset(); b.rd();
       b.reset(); CHECK(b.rd() == (body & 0xFF), "read only: the image's own first byte again");
       CHECK(b.load(got) == 0, "read only: whole");
       b.d.softReset();
-      CHECK(b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "default: read only"); }
+      CHECK(b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), emb_menu_data + 128, body), "default: read only"); }
 
     // allow_boot=false: no card for the ROM - at start and for EB / ES alike
     { Bus b({{"allow_boot", "false"}});
@@ -102,22 +102,22 @@ int main() {
       CHECK(b.ok && b.probe(), "read_only=false alone: found");
       b.save(std::vector<uint8_t>(100, 0x55));
       b.d.softReset();
-      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "read_only=false alone: still the menu"); }
+      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), emb_menu_data + 128, body), "read_only=false alone: still the menu"); }
 
     // in_ram=true: a copy, read only until read_only=false
     { Bus b({{"in_ram", "true"}});
-      CHECK(b.ok && b.d.heapHeld() == sizeof(mzf_menu) + 8, "in_ram: holds the image's length (%u)", (unsigned)b.d.heapHeld());
+      CHECK(b.ok && b.d.heapHeld() == emb_menu_size + 8, "in_ram: holds the image's length (%u)", (unsigned)b.d.heapHeld());
       CHECK(b.probe(), "in_ram: found");
       b.save(std::vector<uint8_t>(100, 0x55));
       b.d.softReset();
-      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "in_ram alone: read only"); }
+      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), emb_menu_data + 128, body), "in_ram alone: read only"); }
     { Bus b({});
       CHECK(b.d.heapHeld() == 0, "from flash: holds nothing"); }
 
     // in_ram=true, read_only=false: the probe restores its byte, a saved program is what boots next
     { Bus b({{"in_ram", "true"}, {"read_only", "false"}});
       CHECK(b.ok && b.probe(), "writable: found");
-      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "writable: the probe left the menu whole");
+      CHECK(b.load(got) == 0 && got.size() == body && !memcmp(got.data(), emb_menu_data + 128, body), "writable: the probe left the menu whole");
       std::vector<uint8_t> prog(100);
       for (size_t i = 0; i < prog.size(); i++) prog[i] = (uint8_t)(i * 7 + 1);
       b.save(prog);
@@ -135,7 +135,7 @@ int main() {
 
     // size: no difference with an image - the card is as long as the image
     { Bus b({{"in_ram", "true"}, {"read_only", "false"}, {"size", "32768"}});
-      CHECK(b.ok && b.d.heapHeld() == sizeof(mzf_menu) + 8, "size=32768: the copy is still the image's length (%u)", (unsigned)b.d.heapHeld());
+      CHECK(b.ok && b.d.heapHeld() == emb_menu_size + 8, "size=32768: the copy is still the image's length (%u)", (unsigned)b.d.heapHeld());
       b.reset();
       std::vector<uint8_t> lap(9 + body);
       for (auto& v : lap) v = b.rd();
@@ -145,9 +145,9 @@ int main() {
 
     // image= with nothing behind it (issue #35): the default image, whatever else is set
     { Bus b({{"image", ""}});
-      CHECK(b.ok && b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), mzf_menu + 128, body), "image= empty: the menu boots"); }
+      CHECK(b.ok && b.probe() && b.load(got) == 0 && got.size() == body && !memcmp(got.data(), emb_menu_data + 128, body), "image= empty: the menu boots"); }
     { Bus b({{"image", ""}, {"in_ram", "true"}, {"read_only", "false"}, {"size", "4096"}});
-      CHECK(b.ok && b.d.heapHeld() == sizeof(mzf_menu) + 8 && b.probe() && b.load(got) == 0 && got.size() == body, "image= empty, in RAM: the menu boots"); }
+      CHECK(b.ok && b.d.heapHeld() == emb_menu_size + 8 && b.probe() && b.load(got) == 0 && got.size() == body, "image= empty, in RAM: the menu boots"); }
     // the handlers without a byte source at all (a card that was never configured)
     { SRamDisk d; uint8_t v = 0;
       SRamDisk::resetPort(&d, 0xF8, &v, 0); SRamDisk::writePort(&d, 0xFA, 0xA5, 0); SRamDisk::resetPort(&d, 0xF8, &v, 0); SRamDisk::readPort(&d, 0xF9, &v, 0);
@@ -160,7 +160,7 @@ int main() {
 
     // @explorer is the other built-in image
     { Bus b({{"image", "@explorer"}, {"in_ram", "true"}});
-      CHECK(b.ok && b.d.heapHeld() == sizeof(mzf_explorer) + 8, "@explorer in RAM (%u)", (unsigned)b.d.heapHeld()); }
+      CHECK(b.ok && b.d.heapHeld() == emb_explorer_size + 8, "@explorer in RAM (%u)", (unsigned)b.d.heapHeld()); }
 
     printf("sram_probe: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
