@@ -304,6 +304,23 @@ if(USE_PICO_W)
     set_source_files_properties(${LWIP_SOURCES} PROPERTIES COMPILE_OPTIONS "-Os")
     target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http pico_lwip_sntp)
     target_compile_definitions(mzpico PRIVATE USE_PICO_W PICO_CYW43_ARCH_POLL)
+    # The WiFi chip's firmware packed (#72): 82 KB of flash. The SDK's
+    # cyw43_ll.c is replaced by a generated copy that unpacks each block of
+    # the upload (scripts/gen_cyw43_fw.py, src/wifi_fw.c)
+    set(CYW43_LL_SDK ${PICO_SDK_PATH}/lib/cyw43-driver/src/cyw43_ll.c)
+    set(CYW43_FW_SDK ${PICO_SDK_PATH}/lib/cyw43-driver/firmware/w43439A0_7_95_49_00_combined.h)
+    set(CYW43_GEN_DIR ${CMAKE_BINARY_DIR}/generated_cyw43)
+    add_custom_command(
+        OUTPUT ${CYW43_GEN_DIR}/cyw43_ll_packed.c ${CYW43_GEN_DIR}/mzpico_cyw43_fw.h
+        COMMAND ${SCRIPTS_ROOT}/gen_cyw43_fw.py ${CYW43_FW_SDK} ${CYW43_LL_SDK} ${CYW43_GEN_DIR}
+        DEPENDS ${CYW43_FW_SDK} ${CYW43_LL_SDK} ${SCRIPTS_ROOT}/gen_cyw43_fw.py
+        VERBATIM
+    )
+    set_source_files_properties(${CYW43_LL_SDK} PROPERTIES HEADER_FILE_ONLY TRUE)
+    target_sources(mzpico PRIVATE ${CYW43_GEN_DIR}/cyw43_ll_packed.c ${SRC_ROOT}/wifi_fw.c)
+    target_include_directories(mzpico PRIVATE ${CYW43_GEN_DIR})
+    set_source_files_properties(${CYW43_GEN_DIR}/cyw43_ll_packed.c ${SRC_ROOT}/wifi_fw.c
+        PROPERTIES COMPILE_OPTIONS "-Os")
     # the scrambled WiFi password (src/wifi_secret.cpp): board ID, nonce
     target_link_libraries(mzpico pico_unique_id pico_rand)
 endif()
