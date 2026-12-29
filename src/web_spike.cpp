@@ -94,7 +94,7 @@ void note_pending(int kind) {
 void request(Way way, Op op, uint32_t us, uint32_t n, uint32_t gap_ms) {
     if (way == W_NONE) { c_left = c_flying ? 1 : 0; return; }   // stop: the one in flight is the last
     if (c_flying || c_left) { c_refused++; return; }            // a series is running: way=x stops it
-    if (us > 1000000) us = 1000000;
+    if (us > 600000000) us = 600000000;     // 10 minutes: is the RAM refreshed without the Z80?
     if (n > 100000) n = 100000;
     g_way = way; g_op = op; g_us = us;
     g_max_us = 0; g_sum_us = 0; g_done = 0; c_seen_done = 0; c_timeouts = 0; c_refused = 0;
