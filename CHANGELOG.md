@@ -11,7 +11,7 @@ All notable changes to the MZPico firmware.
   every board. Menu and explorer stay as they were.
 - **Room for new features (#71).** Code that is not on the Z80 bus path
   (filesystem, SD and WiFi drivers, USB, folder mounts, cloud, NET) is now
-  built for size: the Deluxe W image is 77 KB smaller. The bus loop and the
+  built for size: the Deluxe W image is 82 KB smaller. The bus loop and the
   port handlers themselves are compiled exactly as before; what they call
   with the Z80 held (file reads and writes, folder-mount saves) is among the
   code now built for size.
