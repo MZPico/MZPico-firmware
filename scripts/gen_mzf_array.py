@@ -22,12 +22,22 @@ WIN_BITS = 12
 
 def read_image(path: Path) -> bytearray:
     if path.suffix in ('.hpp', '.h'):
-        body = re.search(r'\{(.*)\}', path.read_text(), re.S).group(1)
-        dt = bytes(int(x, 16) for x in re.findall(r'0x([0-9A-Fa-f]{2})', body))
+        # exactly one `uint8_t name[N] = { 0x.., ... };` of two-digit bytes
+        m = re.search(r'uint8_t\s+\w+\[(\d*)\]\s*=\s*\{([^{}]*)\}', path.read_text())
+        if not m:
+            sys.exit(f'{path}: no uint8_t array found')
+        tokens = [t.strip() for t in m.group(2).split(',') if t.strip()]
+        if not all(re.fullmatch(r'0x[0-9A-Fa-f]{2}', t) for t in tokens):
+            sys.exit(f'{path}: the array is not made of 0xNN bytes only')
+        if m.group(1) and int(m.group(1)) != len(tokens):
+            sys.exit(f'{path}: {len(tokens)} bytes in an array declared [{m.group(1)}]')
+        dt = bytes(int(t, 16) for t in tokens)
     else:
         dt = path.read_bytes()
     # Strip trailing zeros; the header's size field (bytes 18, 19) follows
     data = bytearray(dt.rstrip(b'\x00'))
+    if len(data) < 128:
+        sys.exit(f'{path}: {len(data)} bytes is not an MZF image (128-byte header)')
     size = len(data) - 128
     data[18] = size & 0xFF
     data[19] = (size >> 8) & 0xFF

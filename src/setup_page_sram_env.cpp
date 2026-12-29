@@ -1,7 +1,7 @@
 // What the SRAM card's Settings rows (setup_page_sram.hpp) ask the card:
 // how long the built-in images are and what the running card holds in RAM.
 // The unicard host harness sets sr_sim_ram_held and has its own (small)
-// images in stubs/embedded_mzf.hpp.
+// images in stubs/emb_*.hpp.
 #include "setup_page_sram.hpp"
 
 #include <string.h>
