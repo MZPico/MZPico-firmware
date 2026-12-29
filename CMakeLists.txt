@@ -346,6 +346,64 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 
+# Flash space (#71): code that is not on the Z80 bus path is built for size.
+# The Release default -O3 roughly doubles filesystem, driver and mount code
+# (a whole-image -Os build is 134 KB smaller). NOT in this list, on purpose:
+# device.cpp (listen_loop), mz_devices.cpp, the device files with port
+# handlers, the RAM byte sources, mem_snoop, i2s_audio, the flash installer,
+# and the SD card's inner loops (crc.c, my_spi.c).
+set(FATFS_SD_ROOT ${EXTERNAL_ROOT}/fatfs-sdk/src)
+file(GLOB CYW43_DRIVER_SOURCES
+    ${PICO_SDK_PATH}/lib/cyw43-driver/src/*.c
+    ${PICO_SDK_PATH}/src/rp2_common/pico_cyw43_driver/*.c
+    ${PICO_SDK_PATH}/src/rp2_common/pico_cyw43_arch/*.c)
+file(GLOB_RECURSE TINYUSB_SOURCES ${PICO_SDK_PATH}/lib/tinyusb/src/*.c)
+set_source_files_properties(
+    ${FATFS_SD_ROOT}/ff15/source/ff.c
+    ${FATFS_SD_ROOT}/ff15/source/ffunicode.c
+    ${FATFS_SD_ROOT}/sd_driver/sd_card.c
+    ${FATFS_SD_ROOT}/sd_driver/SDIO/rp2040_sdio.c
+    ${FATFS_SD_ROOT}/sd_driver/SDIO/sd_card_sdio.c
+    ${FATFS_SD_ROOT}/sd_driver/SPI/sd_card_spi.c
+    ${FATFS_SD_ROOT}/sd_driver/SPI/sd_spi.c
+    ${FATFS_SD_ROOT}/src/crash.c
+    ${FATFS_SD_ROOT}/src/f_util.c
+    ${FATFS_SD_ROOT}/src/my_debug.c
+    ${FATFS_SD_ROOT}/src/my_rtc.c
+    ${FATFS_SD_ROOT}/src/util.c
+    ${CYW43_DRIVER_SOURCES}
+    ${TINYUSB_SOURCES}
+    ${PICO_SDK_PATH}/src/rp2_common/pico_printf/printf.c
+    ${PICO_SDK_PATH}/src/rp2_common/pico_stdio_usb/stdio_usb.c
+    ${EXTERNAL_ROOT}/iniparser/src/iniparser.c
+    ${EXTERNAL_ROOT}/iniparser/src/dictionary.c
+    ${SRC_ROOT}/byte_source/fdc_dir_source.cpp
+    ${SRC_ROOT}/byte_source/qd_dir_source.cpp
+    ${SRC_ROOT}/byte_source/mzf_sram_file_source.cpp
+    ${SRC_ROOT}/byte_source/sharpmz_ascii.c
+    ${SRC_ROOT}/mz_devices/cow_image.cpp
+    ${SRC_ROOT}/mz_devices/cow_resolve.cpp
+    ${SRC_ROOT}/mz_devices/unicard_net.cpp
+    ${SRC_ROOT}/net_relay.cpp
+    ${SRC_ROOT}/cloud_fs.cpp
+    ${SRC_ROOT}/http_utils.c
+    ${SRC_ROOT}/clock.cpp
+    ${SRC_ROOT}/tz.c
+    ${SRC_ROOT}/config.cpp
+    ${SRC_ROOT}/card_info.cpp
+    ${SRC_ROOT}/dev_ports.cpp
+    ${SRC_ROOT}/dev_ports_check.cpp
+    ${SRC_ROOT}/ini_catalog.cpp
+    ${SRC_ROOT}/ini_check_env.cpp
+    ${SRC_ROOT}/heap_diag.c
+    ${SRC_ROOT}/flash_fs.c
+    ${SRC_ROOT}/fatfs_disk.c
+    ${SRC_ROOT}/fatfs_glue.c
+    ${SRC_ROOT}/msc_disk.c
+    ${SRC_ROOT}/usb_descriptors.c
+    PROPERTIES COMPILE_OPTIONS "-Os"
+)
+
 # Enable USB stdio
 pico_enable_stdio_usb(mzpico 1)
 pico_enable_stdio_uart(mzpico 0)

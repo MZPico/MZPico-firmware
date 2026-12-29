@@ -9,6 +9,10 @@ All notable changes to the MZPico firmware.
 - **Room for new features (#73).** Setup and BASIC are kept packed inside the
   firmware and unpacked while the MZ-800 loads them: 28 KB of flash freed on
   every board. Menu and explorer stay as they were.
+- **Room for new features (#71).** Code that is not on the Z80 bus path
+  (filesystem, SD and WiFi drivers, USB, folder mounts, cloud, NET) is now
+  built for size: the Deluxe W image is 77 KB smaller. The bus loop and the
+  port handlers are compiled exactly as before.
 
 ## v0.8.0 — 2026-12-28
 
