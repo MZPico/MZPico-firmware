@@ -487,6 +487,7 @@ static void job_poll(void) {
         if (now - g_setup_look_ms < 1000) return;
         g_setup_look_ms = now;
         sync_record();                      // a store whose request went away before its answer
+        wa::tick();
         static snap::State st;
         snap::read(st);
         if (st.draft_owner == 2 && now - g_setup_ms > WEB_SETUP_IDLE_MS && wj::mz_polling() && wj::ask(wj::OP_SETUP_CLOSE, "")) {
@@ -890,7 +891,7 @@ static void rest_parse_and_handle(RestConn *conn) {
             !from_hex(hs, rec, wa::SALT) || !from_hex(hh, rec + wa::SALT, wa::HASH)) { job_fail(conn, "400 Bad Request", "pair", "code=, salt= and hash= are needed"); return; }
         // can the card take it now? Asked BEFORE the code is looked at: "busy"
         // after a right code would tell which code is right, for nothing
-        if (g_job.conn || g_job.own || wj::busy()) { job_fail(conn, "503 Service Unavailable", "again", "Another request is under way, try again"); return; }
+        if (g_job.conn || g_job.own || wj::busy()) { rx::pair_heard(code); job_fail(conn, "503 Service Unavailable", "again", "Another request is under way, try again"); return; }
         if (!rx::pair_ok(code)) { job_fail(conn, "403 Forbidden", "code", "Wrong code, or too many tries: start Receive in Setup on the MZ-800 (again), it shows the code"); return; }
         wa::record_text(rec, text);
         job_request(conn, wj::OP_WEB_PASSWORD, text);

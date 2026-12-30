@@ -395,8 +395,10 @@ Plain HTTP on the home network. What can be had, and is:
   review found the two counters added up to twelve guesses), and that
   session sets no password, with the right code either. Four digits and
   three tries: one chance in 3,333 for somebody on the network who is there
-  while the page waits. **One password per session, and none once the code
-  came with a file**: the code travels in the clear, and who heard it must
+  while the page waits. **One password per session, none once the code
+  came with a file, and none after a pairing request with the right code
+  that stored nothing** (the card was busy, the ini could not be written:
+  press Start again): the code travels in the clear, and who heard it must
   not be able to set the password with it - so set the password first, send
   files after. Whether the card can take the request is answered before the
   code is looked at.
@@ -415,7 +417,7 @@ Plain HTTP on the home network. What can be had, and is:
 - **Nonces are not kept.** A nonce is its time, a running number and a MAC
   of both and the asker's address under a key that never leaves the card;
   good for 60 s, from that address, for one login (the card remembers the
-  few that were used). Nothing somebody else sends can use up or push out
+  sixteen last used for that minute; with no place left a login waits). Nothing somebody else sends can use up or push out
   the owner's (a table of four, as first built, could be filled from two
   addresses).
 - **Sessions**: two; a third login ends the one idle longest; ten minutes
@@ -423,10 +425,13 @@ Plain HTTP on the home network. What can be had, and is:
   address that logged in.
 - **Wrong logins**: the address waits a second. All addresses together get
   five at once and one every two seconds after (a wait per address alone
-  ends with the number of addresses) - about 43,000 guesses a day at most,
-  so the password should not be a word. An address that logged in since
-  power-on is not held up by the others' wrong tries; a new one is, while
-  the guessing lasts.
+  ends with the number of addresses) - about 43,000 guesses a day; an
+  address that logged in since power-on is held to its own second only, so
+  whoever takes such an address gets 86,000 more. The password should not be
+  a word. While somebody keeps guessing, an address that has not logged in
+  since power-on does not get in with the right password either; the way
+  out is at the MZ-800: setting the password with the code is not held up
+  and logs that browser in.
 - Nonces and tokens are a hash of a pool that never leaves the card, a
   counter and fresh random words (`pico_rand` on this processor is no
   cryptographic generator, and nonces go to whoever asks). The browser needs

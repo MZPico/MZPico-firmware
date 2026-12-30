@@ -13,7 +13,7 @@ bool g_resolved = false;
 bool g_set = false;
 uint8_t g_rec[REC];
 
-constexpr unsigned USED = 4, FAILS = 4, KNOWN = 2, BUDGET = 5;
+constexpr unsigned USED = 16, FAILS = 4, KNOWN = 2, BUDGET = 5;
 constexpr uint32_t BUDGET_MS = 2000;        // one more wrong login allowed every so long
 // A nonce is not kept: it is the time it was made and a MAC of that and the
 // asker's address under a key that never leaves the card - nobody's hellos
@@ -107,9 +107,9 @@ void new_session(uint32_t peer, uint8_t token[TOKEN]) {
 }
 
 // ms (4) || a running number (2) || MAC (10) of the address and both
+bool g_keyed = false;
 void make_nonce(uint32_t peer, uint32_t ms, uint16_t nr, uint8_t nonce[NONCE]) {
-    static bool keyed = false;
-    if (!keyed) { random_bytes(g_key, HASH); keyed = true; }
+    if (!g_keyed) { random_bytes(g_key, HASH); g_keyed = true; }
     uint8_t in[10], h[HASH];
     memcpy(in, &peer, 4);
     memcpy(in + 4, &ms, 4);
@@ -174,12 +174,12 @@ Login login(uint32_t peer, const uint8_t nonce[NONCE], const uint8_t proof[HASH]
         for (auto& u : g_used) if (u.live && same(u.v, nonce, NONCE)) used = true;
         sha256(g_rec + SALT, HASH, nonce, NONCE, want);
         if (!used && same(want, proof, HASH)) {
+            // one use: remembered while it could come again. No place for
+            // that (four logins in a minute already): not now
+            int at = -1;
+            for (unsigned i = 0; i < USED && at < 0; i++) if (!g_used[i].live || now - g_used[i].ms > NONCE_MS) at = static_cast<int>(i);
+            if (at < 0) return L_WAIT;
             ok = true;
-            unsigned at = 0;                                // one use: remembered while it could come again
-            for (unsigned i = 0; i < USED; i++) {
-                if (!g_used[i].live || now - g_used[i].ms > NONCE_MS) { at = i; break; }
-                if (now - g_used[i].ms > now - g_used[at].ms) at = i;
-            }
             memcpy(g_used[at].v, nonce, NONCE);
             g_used[at].ms = ms;
             g_used[at].live = true;
@@ -212,6 +212,19 @@ bool session(uint32_t peer, const uint8_t token[TOKEN]) {
         if (s.peer == peer && same(s.v, token, TOKEN)) { s.ms = now; ok = true; }
     }
     return ok;
+}
+
+// Now and then (rest_api.cpp, every second): what is over is ended here and
+// not only when it is asked for - the clock is 32 bits of milliseconds, and
+// after 49.7 days a time long past looks new again. Nonces of before that
+// turn end with their key.
+void tick() {
+    static uint32_t last;
+    const uint32_t now = rx_ms();
+    if (now < last) g_keyed = false;
+    last = now;
+    for (auto& s : g_sess) if (s.live && (now - s.ms > IDLE_MS || now - s.born > LIFE_MS)) s.live = false;
+    for (auto& u : g_used) if (u.live && now - u.ms > NONCE_MS) u.live = false;
 }
 
 void logout(const uint8_t token[TOKEN]) {

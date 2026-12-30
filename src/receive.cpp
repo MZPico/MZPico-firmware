@@ -245,9 +245,15 @@ bool code_ok(const char* code) {
 bool pair_ok(const char* code) {
     if (!is_open() || zero.alarm.load() == zero.seen.load()) return false;
     if (zero.paired || zero.code_sent || zero.wrong + zero.wrong_pair >= WRONG_PAIR) return false;
-    if (!strcmp(code, one.code)) return true;
+    // right: and now it has been on the wire. If this request stores nothing
+    // (the card is busy, the ini cannot be written), it is Start again
+    if (!strcmp(code, one.code)) { zero.code_sent = true; return true; }
     zero.wrong_pair++;
     return false;
+}
+
+void pair_heard(const char* code) {
+    if (is_open() && !strcmp(code, one.code)) zero.code_sent = true;
 }
 
 void pair_done() { zero.paired = true; }
