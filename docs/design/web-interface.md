@@ -220,9 +220,15 @@ directory), and nothing can damage a file.
   FatFS's. To be measured against [core-stacks.md](core-stacks.md) (#46); if
   it does not fit, the read runs on a static stack of its own, from the main
   loop, never from an lwIP callback.
-- **Audio**: an SD read busy-waits (1-6 ms measured) and stalls core 0's main
-  loop, which also fills the audio buffers. See the tape deck: it must not
-  depend on the main loop being on time.
+- **Audio**: core 0's main loop also refills the audio buffers, every
+  2.9 ms, and an SD read busy-waits. The bound: **one 512-byte sector per
+  pass of the main loop**, `i2s_audio_poll()` before and after it; a sector
+  read is about 1 ms, so the sound chips keep their buffers. A wait for the
+  SD mutex is not bounded by this (core 1 may be in a long write): the wait
+  is a try, not a block - no mutex, no read this pass. The step that builds
+  the lease measures the longest pass and counts audio underruns on
+  hardware. The tape itself must not depend on the main loop being on time
+  at all (see the tape deck).
 
 **Not planned, and what it would take**: browsing and downloading at any
 time means FatFS itself called from core 0 - a lock at FatFS level
