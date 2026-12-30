@@ -255,7 +255,7 @@ res = []
 ts = [threading.Thread(target=lambda: res.append(blob(200000))) for _ in range(3)]
 for t in ts: t.start()
 for t in ts: t.join()
-check(all(c == 200 and b == ref[:200000] for c, b in res), [(c, len(b)) for c, b in res])
+check(len(res) == 3 and all(c == 200 and b == ref[:200000] for c, b in res), [(c, len(b)) for c, b in res])
 # a reader that goes away in the middle leaves nothing behind
 s3 = socket.create_connection(("127.0.0.1", port)); s3.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n"); s3.recv(1000); s3.close()
 c, b = blob(30000)
