@@ -132,7 +132,21 @@ do("idle", 1, 20000)
 r = []
 th = threading.Thread(target=lambda: r.append(get("/api/v1/files", path="sd:/big")))
 th.start(); time.sleep(.15); do("reset"); do("idle", 1); th.join()
-check(r[0][0] in (200, 500) and b'"entries":[' in r[0][1] + b'"entries":[' and not r[0][1].rstrip().endswith(b"]}") or r[0][0] == 500, r[0][0], r[0][1][-60:])
+# cut short after the head (no end), or refused whole with "reset"
+if r[0][0] == 200: check(b'"entries":[' in r[0][1] and not r[0][1].rstrip().endswith(b"]}"), r[0][1][-60:])
+else: check(r[0][0] == 500 and json.loads(r[0][1])["error"] == "reset", r[0][0], r[0][1][-60:])
+c, k = listing("sd:/games")
+check(c == 200 and len(k["entries"]) == 7, c, k)
+
+# ---- a reset before core 1 began the job: it is over with the session, the next one works ----
+do("idle", 1, 200000)                        # one poll every 0.2 s: the request waits for it
+time.sleep(.25)
+r = []
+th = threading.Thread(target=lambda: r.append(get("/api/v1/files", path="sd:/games")))
+th.start(); time.sleep(.02); do("reset"); th.join()
+check(r[0][0] in (200, 500), r[0][0], r[0][1][-60:])
+do("idle", 1)
+ours()
 c, k = listing("sd:/games")
 check(c == 200 and len(k["entries"]) == 7, c, k)
 
@@ -150,14 +164,18 @@ do("idle", 1)
 stop = False
 bad = []
 def storm(i):
-    while not stop:
-        c, k = listing("sd:/games" if i % 2 else "sd:/big")
-        # a whole answer, or one cut short when the polls stopped (no JSON then: its end is missing)
-        if c == 200 and isinstance(k, bytes):
-            if k.rstrip().endswith(b"]}"): bad.append(k[-80:])
-        elif c == 200 and len(k["entries"]) not in (7, 400): bad.append(k)
-        if c not in (200, 500, 503): bad.append(c)
-        status()
+    folder, count = ("sd:/games", 7) if i % 2 else ("sd:/big", 400)
+    try:
+        while not stop:
+            c, k = listing(folder)
+            # a whole answer for THIS folder, or one cut short when the polls stopped (no JSON then: its end is missing)
+            if c == 200 and isinstance(k, bytes):
+                if k.rstrip().endswith(b"]}"): bad.append(k[-80:])
+            elif c == 200 and (k.get("path") != folder or len(k["entries"]) != count): bad.append((folder, k.get("path"), len(k["entries"])))
+            if c not in (200, 500, 503): bad.append(c)
+            status()
+    except Exception as e:                  # a thread's exception is not the test's unless it is kept
+        bad.append(repr(e))
 ts = [threading.Thread(target=storm, args=(i,)) for i in range(4)]
 for t in ts: t.start()
 for n in range(12):
