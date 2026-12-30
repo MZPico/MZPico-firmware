@@ -48,6 +48,7 @@ void hello(uint32_t peer, uint8_t salt[SALT], uint8_t nonce[NONCE]);    // salt:
 enum Login : uint8_t { L_OK, L_NO, L_WAIT };                // L_WAIT: too soon after a wrong try
 Login login(uint32_t peer, const uint8_t nonce[NONCE], const uint8_t proof[HASH], uint8_t token[TOKEN]);
 bool session(uint32_t peer, const uint8_t token[TOKEN]);    // true: it lives (and is not idle now)
+void tick();                                                // about every second: ends what is over
 void logout(const uint8_t token[TOKEN]);
 void open_session(uint32_t peer, uint8_t token[TOKEN]);                    // for the browser that just set the password
 // The record as the ini stores it (before scrambling)
