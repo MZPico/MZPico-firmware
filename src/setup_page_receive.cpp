@@ -18,7 +18,7 @@ bool build(form::Header& h, form::Sink sink, void* user) {
     const bool up = now.ip[0] != 0;
 
     form::Field* f = &form::blank(form::W_INFO);
-    if (up) snprintf(f->text, sizeof(f->text), "http://%u.%u.%u.%u:8080", now.ip[0], now.ip[1], now.ip[2], now.ip[3]);
+    if (up) snprintf(f->text, sizeof(f->text), "http://%u.%u.%u.%u", now.ip[0], now.ip[1], now.ip[2], now.ip[3]);
     else strcpy(f->text, "WiFi is not connected");
     strcpy(f->line1, "Open it in the PC's browser");
     sink(*f, user);

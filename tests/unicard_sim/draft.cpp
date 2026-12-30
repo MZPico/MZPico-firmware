@@ -824,7 +824,7 @@ int main() {
         CHECK(lines() == "Files from a PC, over WiFi|WiFi is not connected|Into  sd:/|Start|" || lines().find("WiFi is not connected|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());
         CHECK(sets("start").find("WiFi is not connected") != std::string::npos && !rx::running(), "%s", sets("start").c_str());
         const uint8_t ip[4] = { 192, 168, 100, 123 }; memcpy(g_sim_ip, ip, 4);
-        CHECK(lines().find("http://192.168.100.123:8080|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());
+        CHECK(lines().find("http://192.168.100.123|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());
         // the folder: picked in its list, with F1, typed
         CHECK(sets("into", "sd:/games/<this folder>") == "" && lines().find("|Into  sd:/games|") != std::string::npos, "%s", lines().c_str());
         CHECK(sets("into", "flash:/<this folder>") == "" && lines().find("|Into  flash:/|") != std::string::npos, "%s", lines().c_str());

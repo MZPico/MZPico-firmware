@@ -42,7 +42,7 @@ size=512K
   the state reads `pool_full` until the pool is cleared — raise `cow_pool`
   (or use learn) if that happens. REST (Pico W): `GET /api/ramdisk` shows
   the pool and learn (a short form inside `GET /api/heap`);
-  `GET /api/ramdisk/clear` empties it at the next MZ-800 reset.
+  `POST /api/ramdisk/clear` empties it at the next MZ-800 reset.
 - **RAM**: `cow_pool` KB plus about 6 bytes per KB of disk (3 KB for
   512 KB), allocated at boot. On a Pico W a cloud file load (up to 49 KB)
   takes what the heap can give and borrows the rest from free pool slots

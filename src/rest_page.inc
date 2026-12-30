@@ -18,7 +18,7 @@ const $=i=>document.getElementById(i),queue=[];let busy=0
 const clean=n=>n.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^ -~]|["*\/:<>?\\|]/g,"_")
 function send(how,name,args,body,li){return new Promise(done=>{
 const x=new XMLHttpRequest;x.open(how,"/api/receive?name="+encodeURIComponent(name)+args)
-x.setRequestHeader("X-Code",$("code").value.trim())
+x.setRequestHeader("X-MZPico","1");x.setRequestHeader("X-Code",$("code").value.trim())
 x.upload.onprogress=e=>{if(body)li.textContent=name+": "+Math.floor(e.loaded*100/(e.total||1))+"%"}
 x.onload=()=>{try{done(JSON.parse(x.responseText))}catch(e){done({result:"failed",text:"Not understood"})}}
 x.onerror=()=>done({result:"failed",text:"The connection to the card was lost"})

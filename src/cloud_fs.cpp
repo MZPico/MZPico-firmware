@@ -26,6 +26,18 @@ void cloud_wifi_ip(uint8_t out[4]) {
 #endif
 }
 
+#ifdef USE_PICO_W
+// For the web server (rest_api.cpp): what a browser may call this card
+void rest_local_ip(uint8_t ip[4]) { cloud_wifi_ip(ip); }
+const char *rest_local_name(void) {
+    const char *n = netif_default ? netif_get_hostname(netif_default) : nullptr;
+    return n ? n : "";
+}
+#ifdef WEB_DEV
+const uint8_t *rest_test_blob(void) { return (const uint8_t *)0x10000000; }
+#endif
+#endif
+
 #ifndef USE_PICO_W
 void cloud_wifi_ssid(char *out, unsigned n) { if (n) out[0] = 0; }
 bool cloud_wifi_change(const char *, const char *) { return false; }
