@@ -15,6 +15,11 @@
 #include "common.hpp"
 #include "ff.h"
 #include "inflate.h"
+// Jobs for core 1 and the snapshot (web_job.hpp, web_snap.hpp): only where a
+// web server can ask for them - and in the host harnesses
+#if defined(USE_PICO_W) || defined(UNICARD_HOST_SIM)
+#define MZPICO_WEB_JOBS 1
+#endif
 #include "cloud_fs.hpp"
 #include "unicard_net.hpp"
 #include "setup_form.hpp"

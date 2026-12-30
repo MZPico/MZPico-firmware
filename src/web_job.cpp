@@ -11,6 +11,9 @@ namespace wj {
 namespace {
 
 typedef std::atomic<uint32_t> Word;
+// Every Word has one writer: load and store do (a fetch_add is a spin lock
+// with the interrupts off on this processor, and is not needed)
+inline void bump(Word& w) { w.store(w.load() + 1); }
 
 // ---- written by core 0 ----
 struct {
@@ -66,8 +69,8 @@ void k_finish(uint8_t kind, uint8_t err, size_t len) {
     one.len = static_cast<uint16_t>(len);
     one.err = err;
     one.kind = kind;
-    if (kind == T_END) one.done.fetch_add(1);
-    one.ready.fetch_add(1);     // the slice first: len, kind and err are there when core 0 sees it
+    if (kind == T_END) one.done.store(one.done.load() + 1);
+    bump(one.ready);            // the slice first: len, kind and err are there when core 0 sees it
     one.finished.store(k_job);  // "over" after it: over WITHOUT a new slice means a reset (take())
     k_job = 0;
 }
@@ -107,15 +110,15 @@ void list_slice() {
         if (n + 6 * strlen(k_fno.fname) + 64 > BUF) break;
         n += static_cast<size_t>(sprintf(b + n, "%s{\"n\":\"", k_first ? "" : ","));
         n += json_text(b + n, k_fno.fname);
-        n += static_cast<size_t>(sprintf(b + n, "\",\"d\":%d,\"s\":%lu,\"t\":%lu}",
-                                         (k_fno.fattrib & AM_DIR) ? 1 : 0, static_cast<unsigned long>(k_fno.fsize),
+        n += static_cast<size_t>(sprintf(b + n, "\",\"d\":%d,\"s\":%llu,\"t\":%lu}",
+                                         (k_fno.fattrib & AM_DIR) ? 1 : 0, static_cast<unsigned long long>(k_fno.fsize),
                                          (static_cast<unsigned long>(k_fno.fdate) << 16) | k_fno.ftime));
         k_first = false;
         k_pending = false;
     }
     one.len = static_cast<uint16_t>(n);
     one.kind = T_DATA;
-    one.ready.fetch_add(1);
+    bump(one.ready);
 }
 
 }  // namespace
@@ -149,6 +152,13 @@ void core1_idle() {
     }
 }
 
+void core1_tidy() {
+    if (!k_job || zero.dropped.load() != k_job) return;
+    k_close();
+    one.finished.store(k_job);
+    k_job = 0;
+}
+
 void core1_reset() {
     if (!k_job) return;
     // the slice core 0 may be sending stays as it is: only the end is new
@@ -177,15 +187,18 @@ bool ask(Op op, const char* arg) {
     // of a job that was given up may still be unacknowledged - it is now
     zero.ack.store(one.ready.load());
     c_active = true;
-    zero.req.fetch_add(1);      // last: core 1 reads op and arg after it sees this
+    bump(zero.req);             // last: core 1 reads op and arg after it sees this
     return true;
 }
 
 Take take(const uint8_t** data, size_t* len) {
     if (!c_active) return T_WAIT;
+    // "over" is read BEFORE "a slice is ready": core 1 publishes the last
+    // slice first and "over" after it, so over-and-no-slice, read in this
+    // order, can only be a job that ended without one (a Z80 reset)
+    const bool over = one.finished.load() == zero.req.load();
     if (one.ready.load() == zero.ack.load()) {
-        // no new slice. Over without one (a Z80 reset)? Then that is the end
-        if (one.finished.load() == zero.req.load()) { c_active = false; *data = one.buf; *len = 0; return T_FAIL; }
+        if (over) { c_active = false; *data = one.buf; *len = 0; return T_FAIL; }
         return T_WAIT;
     }
     *data = one.buf;
