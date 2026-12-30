@@ -13,10 +13,18 @@ bool g_resolved = false;
 bool g_set = false;
 uint8_t g_rec[REC];
 
-constexpr unsigned NONCES = 4, PER_PEER = 2, FAILS = 4;
-struct { uint8_t v[NONCE]; uint32_t ms, peer; bool live; } g_nonce[NONCES];
-struct { uint8_t v[TOKEN]; uint32_t ms; bool live; } g_sess[2];
+constexpr unsigned USED = 4, FAILS = 4, KNOWN = 2, BUDGET = 5;
+constexpr uint32_t BUDGET_MS = 2000;        // one more wrong login allowed every so long
+// A nonce is not kept: it is the time it was made and a MAC of that and the
+// asker's address under a key that never leaves the card - nobody's hellos
+// can use up or push out anybody else's. Kept are only the ones a login used.
+uint8_t g_key[HASH];
+struct { uint8_t v[NONCE]; uint32_t ms; bool live; } g_used[USED];
+struct { uint8_t v[TOKEN]; uint32_t ms, born, peer; bool live; } g_sess[2];
 struct { uint32_t peer, ms; bool live; } g_fail[FAILS];     // who failed last, and when
+struct { uint32_t peer; bool live; } g_known[KNOWN];        // who logged in last (since power-on)
+unsigned g_budget = BUDGET, g_known_at = 0;                 // wrong logins the card still takes from strangers
+uint32_t g_budget_ms = 0;
 uint8_t g_pool[HASH];           // never given out: what the random bytes are derived from
 uint32_t g_drawn = 0;
 bool g_pool_set = false;
@@ -82,15 +90,34 @@ void resolve() {
     memset(g_boot, 0, sizeof(g_boot));
 }
 
-void new_session(uint8_t token[TOKEN]) {
+void new_session(uint32_t peer, uint8_t token[TOKEN]) {
     const uint32_t now = rx_ms();
     unsigned at = 0;
     // a free place, else the one idle longest
     if (g_sess[0].live && (!g_sess[1].live || now - g_sess[1].ms > now - g_sess[0].ms)) at = 1;
     random_bytes(g_sess[at].v, TOKEN);
-    g_sess[at].ms = now;
+    g_sess[at].ms = g_sess[at].born = now;
+    g_sess[at].peer = peer;
     g_sess[at].live = true;
     memcpy(token, g_sess[at].v, TOKEN);
+    for (auto& k : g_known) if (k.live && k.peer == peer) return;
+    g_known[g_known_at].peer = peer;
+    g_known[g_known_at].live = true;
+    g_known_at = (g_known_at + 1) % KNOWN;
+}
+
+// ms (4) || a running number (2) || MAC (10) of the address and both
+void make_nonce(uint32_t peer, uint32_t ms, uint16_t nr, uint8_t nonce[NONCE]) {
+    static bool keyed = false;
+    if (!keyed) { random_bytes(g_key, HASH); keyed = true; }
+    uint8_t in[10], h[HASH];
+    memcpy(in, &peer, 4);
+    memcpy(in + 4, &ms, 4);
+    memcpy(in + 8, &nr, 2);
+    sha256(g_key, HASH, in, sizeof(in), h);
+    memcpy(nonce, &ms, 4);
+    memcpy(nonce + 4, &nr, 2);
+    memcpy(nonce + 6, h, NONCE - 6);
 }
 
 }  // namespace
@@ -120,41 +147,47 @@ bool is_set() {
 void hello(uint32_t peer, uint8_t salt[SALT], uint8_t nonce[NONCE]) {
     resolve();
     if (g_set) memcpy(salt, g_rec, SALT); else memset(salt, 0, SALT);
-    const uint32_t now = rx_ms();
-    // Where it goes: this peer's older one when it has PER_PEER already; else
-    // a place that is free or stale; else the oldest of all (four peers at
-    // once is more than a home has browsers)
-    int at = -1, mine = 0, mine_old = -1, oldest = 0;
-    for (unsigned i = 0; i < NONCES; i++) {
-        if (g_nonce[i].live && now - g_nonce[i].ms > NONCE_MS) g_nonce[i].live = false;
-        if (!g_nonce[i].live) { if (at < 0) at = static_cast<int>(i); continue; }
-        if (g_nonce[i].peer == peer) { mine++; if (mine_old < 0 || now - g_nonce[i].ms > now - g_nonce[mine_old].ms) mine_old = static_cast<int>(i); }
-        if (now - g_nonce[i].ms > now - g_nonce[oldest].ms || !g_nonce[oldest].live) oldest = static_cast<int>(i);
-    }
-    if (mine >= static_cast<int>(PER_PEER)) at = mine_old;
-    else if (at < 0) at = oldest;
-    random_bytes(g_nonce[at].v, NONCE);
-    g_nonce[at].ms = now;
-    g_nonce[at].peer = peer;
-    g_nonce[at].live = true;
-    memcpy(nonce, g_nonce[at].v, NONCE);
+    static uint16_t nr;
+    make_nonce(peer, rx_ms(), ++nr, nonce);
 }
 
-Login login(uint32_t peer, const uint8_t proof[HASH], uint8_t token[TOKEN]) {
+Login login(uint32_t peer, const uint8_t nonce[NONCE], const uint8_t proof[HASH], uint8_t token[TOKEN]) {
     resolve();
     const uint32_t now = rx_ms();
     for (auto& f : g_fail) if (f.live && f.peer == peer && now - f.ms < FAIL_MS) return L_WAIT;
+    // Wrong logins of everybody together: a few at once, then one every two
+    // seconds - a wait per address alone ends with the number of addresses.
+    // Who logged in before (since power-on) is not held up by the others.
+    while (g_budget < BUDGET && now - g_budget_ms >= BUDGET_MS) { g_budget++; g_budget_ms += BUDGET_MS; }
+    bool known = false;
+    for (auto& k : g_known) if (k.live && k.peer == peer) known = true;
+    if (!known && !g_budget) return L_WAIT;
     bool ok = false;
-    if (g_set) {
-        for (auto& n : g_nonce) {
-            if (!n.live || n.peer != peer) continue;
-            if (now - n.ms > NONCE_MS) { n.live = false; continue; }
-            uint8_t want[HASH];
-            sha256(g_rec + SALT, HASH, n.v, NONCE, want);
-            if (same(want, proof, HASH)) { ok = true; n.live = false; }     // one use
+    uint32_t ms;
+    uint16_t nr;
+    memcpy(&ms, nonce, 4);
+    memcpy(&nr, nonce + 4, 2);
+    uint8_t want[HASH];
+    make_nonce(peer, ms, nr, want);
+    if (g_set && now - ms <= NONCE_MS && same(want, nonce, NONCE)) {
+        bool used = false;
+        for (auto& u : g_used) if (u.live && same(u.v, nonce, NONCE)) used = true;
+        sha256(g_rec + SALT, HASH, nonce, NONCE, want);
+        if (!used && same(want, proof, HASH)) {
+            ok = true;
+            unsigned at = 0;                                // one use: remembered while it could come again
+            for (unsigned i = 0; i < USED; i++) {
+                if (!g_used[i].live || now - g_used[i].ms > NONCE_MS) { at = i; break; }
+                if (now - g_used[i].ms > now - g_used[at].ms) at = i;
+            }
+            memcpy(g_used[at].v, nonce, NONCE);
+            g_used[at].ms = ms;
+            g_used[at].live = true;
         }
     }
     if (!ok) {
+        if (g_budget == BUDGET) g_budget_ms = now;
+        if (g_budget) g_budget--;
         // remembered for this peer: its own place, else a free one, else the oldest
         unsigned at = 0;
         bool found = false;
@@ -166,17 +199,17 @@ Login login(uint32_t peer, const uint8_t proof[HASH], uint8_t token[TOKEN]) {
         g_fail[at].live = true;
         return L_NO;
     }
-    new_session(token);
+    new_session(peer, token);
     return L_OK;
 }
 
-bool session(const uint8_t token[TOKEN]) {
+bool session(uint32_t peer, const uint8_t token[TOKEN]) {
     const uint32_t now = rx_ms();
     bool ok = false;
     for (auto& s : g_sess) {
         if (!s.live) continue;
-        if (now - s.ms > IDLE_MS) { s.live = false; continue; }
-        if (same(s.v, token, TOKEN)) { s.ms = now; ok = true; }
+        if (now - s.ms > IDLE_MS || now - s.born > LIFE_MS) { s.live = false; continue; }
+        if (s.peer == peer && same(s.v, token, TOKEN)) { s.ms = now; ok = true; }
     }
     return ok;
 }
@@ -205,12 +238,12 @@ bool stored(const char* text) {
     memcpy(g_rec, rec, REC);
     g_set = true;
     for (auto& s : g_sess) s.live = false;
-    for (auto& n : g_nonce) n.live = false;
+    for (auto& k : g_known) k.live = false;
     return true;
 }
 
-void open_session(uint8_t token[TOKEN]) {
-    new_session(token);
+void open_session(uint32_t peer, uint8_t token[TOKEN]) {
+    new_session(peer, token);
 }
 
 }  // namespace wa

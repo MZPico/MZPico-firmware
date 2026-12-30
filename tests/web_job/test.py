@@ -40,9 +40,9 @@ def get1(url, timeout=20, **q):
     h, _, t = b.partition(b"\r\n\r\n")
     return int(h.split()[1]) if h.startswith(b"HTTP/") else 0, t
 TOKEN = ""                                   # "X-MZPico-Token: ...\r\n" once there is a session
-def post(url, body="", token=None, peer=1):
+def post(url, body="", token=None, peer=1, method="POST"):
     s = socket.create_connection(("127.0.0.1", port), timeout=20)
-    s.sendall(("POST %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nX-Test-Peer: %d\r\n%sContent-Length: %d\r\n\r\n%s" % (url, peer, TOKEN if token is None else token, len(body), body)).encode())
+    s.sendall(("%s %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nX-Test-Peer: %d\r\n%sContent-Length: %d\r\n\r\n%s" % (method, url, peer, TOKEN if token is None else token, len(body), body)).encode())
     b = b""
     try:
         while (x := s.recv(65536)): b += x
@@ -67,8 +67,9 @@ def ours():
 def H(*parts): return hashlib.sha256(b"".join(parts)).digest()
 def hello(peer=1): return post("/api/v1/session:hello", token="", peer=peer)[1]
 def proof_of(h, password): return H(H(bytes.fromhex(h["salt"]), password.encode()), bytes.fromhex(h["nonce"])).hex()
-def login(password, peer=1):
-    return post("/api/v1/session:login", "proof=" + proof_of(hello(peer), password), token="", peer=peer)
+def login_with(h, password, peer=1):
+    return post("/api/v1/session:login", "nonce=%s&proof=%s" % (h["nonce"], proof_of(h, password)), token="", peer=peer)
+def login(password, peer=1): return login_with(hello(peer), password, peer)
 def pair(code, password, salt=b"saltsalt", peer=1):
     return post("/api/v1/session:pair", "code=%s&salt=%s&hash=%s" % (code, salt.hex(), H(salt, password.encode()).hex()), token="", peer=peer)
 def with_token(t): return "X-MZPico-Token: %s\r\n" % t
@@ -113,9 +114,8 @@ c, j = login("secret")
 check(c == 200 and j["ok"] and j["token"] != first, c, j)
 second = j["token"]
 h = hello()
-p = H(H(bytes.fromhex(h["salt"]), b"secret"), bytes.fromhex(h["nonce"])).hex()
-check(post("/api/v1/session:login", "proof=" + p, token="")[0] == 200)
-check(post("/api/v1/session:login", "proof=" + p, token="")[0] == 403, "a nonce is good once")
+check(login_with(h, "secret")[0] == 200)
+check(login_with(h, "secret")[0] == 403, "a nonce is good once")
 time.sleep(1.1)
 # two sessions: the third login ended the one idle longest (the first)
 TOKEN = with_token(first); check(get("/api/v1/status")[0] == 401, "the oldest session gave way")
@@ -183,6 +183,11 @@ check(hello()["salt"] == b"GONESALT".hex(), "stored without an answer: the card 
 c, j = login("owners"); check(c == 403, "not the password before")
 time.sleep(1.1)
 c, j = login("gone"); check(c == 200 and j["ok"], c, j); keep = j["token"]
+# -- the code that set a password has been on the wire: in this session it sets no second one
+c, j = pair("4567", "heard", b"HEARDSLT", peer=9); check(c == 403, "one password a Receive session", c, j)
+check(hello()["salt"] == b"GONESALT".hex())
+do("stop", "tidy"); time.sleep(.1)
+check(do("start", "sd:/", "-", 0) == "ok"); time.sleep(.1)
 # -- a store that fails leaves the password and the sessions as they were
 do("wstore", 2)
 c, j = pair("4567", "never", b"NEVERSLT"); check(c == 200 and j["ok"] is False, c, j)
@@ -194,7 +199,7 @@ do("stop", "tidy"); time.sleep(.1)
 stop_evil = False
 def hammer():
     while not stop_evil:
-        post("/api/v1/session:login", "proof=" + "00" * 32, token="", peer=9)
+        post("/api/v1/session:login", "nonce=%s&proof=%s" % ("00" * 16, "00" * 32), token="", peer=9)
         hello(9)
 th = threading.Thread(target=hammer); th.start(); time.sleep(.3)
 oks = 0
@@ -205,11 +210,48 @@ stop_evil = True; th.join()
 check(oks == 5, "the owner logs in at once, five times, under another address's wrong tries", oks)
 h1 = hello()
 for k in range(6): hello(9)
-check(post("/api/v1/session:login", "proof=" + proof_of(h1, "gone"), token="")[0] == 200, "another address's hellos do not take the owner's nonce")
-check(post("/api/v1/session:login", "proof=" + proof_of(hello(9), "wrong"), token="", peer=9)[0] in (403, 429))
+check(login_with(h1, "gone")[0] == 200, "another address's hellos do not take the owner's nonce")
+check(login_with(hello(9), "wrong", 9)[0] in (403, 429))
 check(login("gone", peer=9)[0] == 429, "the address that failed waits itself")
 time.sleep(1.1)
 c, j = login("gone"); check(c == 200); TOKEN = with_token(j["token"])
+# ======== what a second review found ========
+# -- a nonce and a session are good from the address they were given to
+check(login_with(hello(1), "gone", peer=7)[0] == 403, "another address's nonce")
+check(get("/api/v1/status")[0] == 200 and post("/api/v1/setup:close", token=TOKEN, peer=7)[0] == 401, "a token from another address")
+# -- hellos from many addresses do not take the owner's nonce (the card keeps none)
+h1 = hello()
+for k in range(40): hello(20 + k % 8)
+check(login_with(h1, "gone")[0] == 200, "forty hellos from eight addresses later")
+# -- a wrong proof does not leave the nonce usable... by the count: wrong logins from many addresses
+# -- together are held to five at once, then one every two seconds
+time.sleep(10.5)                             # the allowance is full again
+got = [login_with(hello(30 + k), "guess", peer=30 + k)[0] for k in range(40)]
+check(got.count(403) <= 6 and got.count(429) >= 34, "forty addresses, one guess each: a handful are even looked at", got.count(403), got.count(429))
+c, j = login("gone"); check(c == 200, "who logged in before is not held up by them", c, j)
+check(login("gone", peer=50)[0] == 429, "a stranger is, with the right password too - until the guessing stops")
+time.sleep(2.2)
+check(login("gone", peer=50)[0] == 200)
+# -- twelve hours and a session is over, however busy
+c, j = login("gone"); TOKEN = with_token(j["token"])
+for k in range(79): do("skip", 9 * 60 * 1000); get("/api/v1/status")
+check(get("/api/v1/status")[0] == 200, "twelve hours less a little: alive")
+do("skip", 9 * 60 * 1000)
+check(get("/api/v1/status")[0] == 401, "over twelve hours: log in again")
+c, j = login("gone"); check(c == 200); TOKEN = with_token(j["token"])
+# -- the code counts its wrong tries on both ways in: wrong codes with a file use up the tries for the password
+check(do("start", "sd:/", "-", 0) == "ok"); time.sleep(.1)
+for k in range(2): check(post("/api/receive?x=1", "x" * 16, token="X-Code: %04d\r\n" % k, peer=9, method="PUT")[0] == 403)
+check(pair("0002", "x", peer=9)[0] == 403)
+c, j = pair("4567", "twelfth", b"TWELFTHS", peer=9); check(c == 403, "the fourth guess is refused whichever way the first three came", c, j)
+do("stop", "tidy"); time.sleep(.1)
+# -- the code came with a file (in the clear): it sets no password after that
+check(do("start", "sd:/", "-", 0) == "ok"); time.sleep(.1)
+c, j = post("/api/receive?x=1", "x" * 16, token="X-Code: 4567\r\n", method="PUT")
+check(c != 403, "the request passed the code (and has no name: no file)", c, j)
+c, j = pair("4567", "heard", b"HEARDSLT", peer=9); check(c == 403, "who heard the code with a file cannot set the password", c, j)
+do("stop", "tidy"); time.sleep(.2)
+check(hello()["salt"] == b"GONESALT".hex(), "the password is what it was")
 
 time.sleep(1.2)                              # the polls of Receive are over: "a program runs"
 

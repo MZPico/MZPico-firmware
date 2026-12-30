@@ -137,9 +137,14 @@ interface, in work). A session needs the card's web password:
 1. **Set the password once**, standing at the MZ-800: open **Setup →
    Receive**, press **Start** - it shows a code - and run
    `scripts/mzpico_web.py 192.168.1.50 pair <code> <password>`.
-   The same sets a new password when the old one is forgotten.
+   The same sets a new password when the old one is forgotten. Do it
+   before sending files in that Receive session: a Start sets one password,
+   and none after its code went out with a file. Three wrong codes and that
+   Start sets none either - press Start again.
 2. **Log in**: `scripts/mzpico_web.py 192.168.1.50 login <password>` prints a
-   token, good until it was unused for ten minutes.
+   token, good from that computer until it was unused for ten minutes, and
+   for twelve hours at most. After wrong passwords the card makes everybody
+   new wait some seconds.
 3. Send it with the call:
 
 ```
@@ -148,7 +153,9 @@ curl -H "X-MZPico: 1" -H "X-MZPico-Token: <token>" -X POST http://192.168.1.50/a
 
 The password itself is never sent to the card, only a hash of it. This keeps
 other people on your network and web pages out; it does not protect against
-someone who can listen to your network's traffic.
+someone who can listen to your network's traffic - least of all while the
+password is being set: what is sent then logs in like the password itself,
+until you set a new one.
 
 
 | Request | Answer |

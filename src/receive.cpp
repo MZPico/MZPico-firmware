@@ -37,6 +37,7 @@ static struct {
     uint32_t size;
     bool replace, check;
     unsigned wrong, wrong_pair;
+    bool code_sent, paired;     // this session's code came with a file / has set the password
 } zero;
 
 // ==================== core 1 ====================
@@ -213,7 +214,7 @@ void text(char out[29]) {
 
 void core0_poll() {
     const uint32_t s = one.session.load();
-    if (s != zero.seen.load()) { zero.wrong = zero.wrong_pair = 0; zero.seen.store(s); }
+    if (s != zero.seen.load()) { zero.wrong = zero.wrong_pair = 0; zero.code_sent = zero.paired = false; zero.seen.store(s); }
 }
 
 bool is_open() {
@@ -227,22 +228,29 @@ bool code_ok(const char* code) {
     // too many wrong ones: core 1 closes the page at its next poll, and
     // until then no code is right any more
     if (zero.alarm.load() == zero.seen.load()) return false;
-    if (!strcmp(code, one.code)) return true;
+    if (!strcmp(code, one.code)) { zero.code_sent = true; return true; }
     if (++zero.wrong >= WRONG_CODES) zero.alarm.store(zero.seen.load());
     return false;
 }
 
 // The same code as the key to the web password (rest_api.cpp, session:pair):
-// it opens the whole card, so it gets far fewer tries - three wrong ones and
-// this page sets no password any more (files are still taken). Four digits
-// and three tries: one chance in 3,333 for somebody on the network who is
-// there while the page waits.
+// it opens the whole card, so it gets far less than a file does.
+//  - Three wrong codes in a session, on EITHER way in (a wrong code with a
+//    file tells as much as one here), and this page sets no password any
+//    more; files are still taken. Four digits and three tries: one chance in
+//    3,333 for somebody on the network who is there while the page waits.
+//  - Once per session, and not after the code came with a file: it travels
+//    in the clear, and who heard it must not be able to set the password
+//    with it.
 bool pair_ok(const char* code) {
-    if (!is_open() || zero.alarm.load() == zero.seen.load() || zero.wrong_pair >= WRONG_PAIR) return false;
+    if (!is_open() || zero.alarm.load() == zero.seen.load()) return false;
+    if (zero.paired || zero.code_sent || zero.wrong + zero.wrong_pair >= WRONG_PAIR) return false;
     if (!strcmp(code, one.code)) return true;
     zero.wrong_pair++;
     return false;
 }
+
+void pair_done() { zero.paired = true; }
 
 bool ask(const char* name, uint32_t size, bool replace, bool check) {
     if (!is_open() || one.finished.load() != zero.request.load()) return false;
