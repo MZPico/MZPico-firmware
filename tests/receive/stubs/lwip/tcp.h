@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 typedef int8_t err_t; typedef uint8_t u8_t; typedef uint16_t u16_t;
-enum { ERR_OK = 0, ERR_MEM = -1, ERR_BUF = -2, ERR_VAL = -6, ERR_ARG = -16, ERR_RST = -14 };
+enum { ERR_OK = 0, ERR_MEM = -1, ERR_BUF = -2, ERR_VAL = -6, ERR_ARG = -16, ERR_RST = -14, ERR_ABRT = -13 };
 #define TCP_WRITE_FLAG_COPY 1
 #define IPADDR_TYPE_ANY 46
 #define IP_ANY_TYPE nullptr

@@ -56,6 +56,11 @@ void setup_close() { if (w_owner == 2) { w_owner = 0; w_publish(); } }
 size_t setup_pages(char* out, size_t size) { return (size_t)snprintf(out, size, "{\"k\":0,\"n\":\"Card\"},{\"k\":7,\"n\":\"Exit\"}"); }
 }
 #endif
+// what a browser may call the card (cloud_fs.cpp on the card)
+void rest_local_ip(uint8_t ip[4]) { ip[0] = 127; ip[1] = 0; ip[2] = 0; ip[3] = 1; }
+const char *rest_local_name(void) { return "PicoW"; }
+static uint8_t g_blob[400000];
+const uint8_t *rest_test_blob(void) { for (size_t i = 0; i < sizeof(g_blob); i++) g_blob[i] = (uint8_t)(i * 31 + (i >> 8) * 7 + (i >> 16)); return g_blob; }
 static std::atomic<uint32_t> skipped{0};
 static const auto t0 = std::chrono::steady_clock::now();
 uint32_t rx_ms(void) { return skipped + (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(); }

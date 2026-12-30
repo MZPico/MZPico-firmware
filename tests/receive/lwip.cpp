@@ -18,7 +18,7 @@ int lwip_pbufs, lwip_pcbs, lwip_errors, lwip_port;
 constexpr int MSS = 1460, WND = 4 * MSS, SND = 8 * MSS;
 struct tcp_pcb {
     int fd = -1; bool listen = false, dead = false, fin = false, closed = false;
-    void* arg = nullptr; tcp_recv_fn recv = nullptr; tcp_err_fn err = nullptr; tcp_poll_fn poll = nullptr; tcp_accept_fn accept = nullptr;
+    void* arg = nullptr; tcp_recv_fn recv = nullptr; tcp_err_fn err = nullptr; tcp_poll_fn poll = nullptr; tcp_sent_fn sent = nullptr; tcp_accept_fn accept = nullptr;
     u8_t every = 0; uint32_t polled = 0; int unacked = 0; std::string out;
 };
 static std::vector<tcp_pcb*> all;
@@ -35,7 +35,7 @@ void tcp_accept(tcp_pcb* p, tcp_accept_fn f) { p->accept = f; }
 void tcp_arg(tcp_pcb* p, void* a) { if (live(p)) p->arg = a; }
 void tcp_recv(tcp_pcb* p, tcp_recv_fn f) { if (live(p)) p->recv = f; }
 void tcp_err(tcp_pcb* p, tcp_err_fn f) { if (live(p)) p->err = f; }
-void tcp_sent(tcp_pcb* p, tcp_sent_fn) { live(p); }
+void tcp_sent(tcp_pcb* p, tcp_sent_fn f) { if (live(p)) p->sent = f; }
 void tcp_poll(tcp_pcb* p, tcp_poll_fn f, u8_t e) { if (live(p)) { p->poll = f; p->every = e; p->polled = rx_ms(); } }
 err_t tcp_close(tcp_pcb* p) {
     if (!live(p)) return ERR_ARG;
@@ -71,7 +71,7 @@ void lwip_poll(void) {
             continue;
         }
         lwip_pcbs++;
-        if (!p->out.empty()) { ssize_t n = send(p->fd, p->out.data(), p->out.size(), MSG_NOSIGNAL); if (n > 0) p->out.erase(0, n); else if (n < 0 && errno != EAGAIN) p->out.clear(); }
+        if (!p->out.empty()) { ssize_t n = send(p->fd, p->out.data(), p->out.size() > 3000 ? 1 + rand() % 3000 : p->out.size(), MSG_NOSIGNAL); if (n > 0) { p->out.erase(0, n); if (p->sent && !p->closed) p->sent(p->arg, p, (u16_t)n); } else if (n < 0 && errno != EAGAIN) p->out.clear(); }
         if (p->closed) { if (p->out.empty()) p->dead = true; continue; }
         char b[MSS]; int room = WND - p->unacked; if (room > MSS) room = MSS;
         if (room > 0 && !p->fin && p->recv) {

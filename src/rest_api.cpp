@@ -25,9 +25,15 @@ extern "C" int ramdisk_cow_request(const char *what);
 extern "C" int mz_reset_diag_json(char *buf, size_t len);
 
 
+// The web server's port. 8080 was the only one up to v0.8.0 and keeps
+// answering for one release (docs/design/web-interface.md)
 #ifndef REST_API_PORT
-#define REST_API_PORT 8080
+#define REST_API_PORT 80
 #endif
+#ifndef REST_API_PORT_OLD
+#define REST_API_PORT_OLD 8080       // -1: none
+#endif
+#define REST_MAX_CONNS 3                // lwIP has five TCP connections, the cloud and the NET relay need theirs
 
 #define REST_MAX_REQ_SIZE 2048          // the head of a browser's request, cookies of other ports included
 #define REST_MAX_CMD_SIZE 128
@@ -49,7 +55,14 @@ struct RestConn {
     uint16_t held_at;           // the browser waits
     bool drain;                 // refused: read on, or the answer is lost
     uint32_t drain_ms;
+    // a body that lies in the flash and goes out as the connection takes it (out_more)
+    const uint8_t *out;
+    uint32_t out_left;
 };
+
+// Who is connected: at most REST_MAX_CONNS (rest_accept)
+static RestConn *g_conns[REST_MAX_CONNS];
+
 
 // The one file on its way
 static struct {
@@ -65,7 +78,7 @@ static const char PAGE_HTML[] =
 #include "rest_page.inc"
 ;
 
-static struct tcp_pcb *g_listen_pcb = nullptr;
+static struct tcp_pcb *g_listen_pcb = nullptr, *g_listen_old = nullptr;
 static bool g_started = false;
 static char g_last_cmd[REST_MAX_CMD_SIZE] = {0};
 static RestApiCommandHandler g_cmd_handler = nullptr;
@@ -136,9 +149,14 @@ static void up_leave(RestConn *conn) {
     g_up.conn = nullptr;
 }
 
+static void conn_forget(RestConn *conn) {
+    for (auto &c : g_conns) if (c == conn) c = nullptr;
+}
+
 static void rest_close_conn(RestConn *conn) {
     if (!conn) return;
     up_leave(conn);
+    conn_forget(conn);
     if (conn->pcb) {
         tcp_arg(conn->pcb, nullptr);
         tcp_recv(conn->pcb, nullptr);
@@ -172,6 +190,45 @@ static err_t rest_send_response(RestConn *conn, const char *status, const char *
     tcp_output(conn->pcb);
     conn->responded = true;
     return ERR_OK;
+}
+
+// A body of any length that lies in the flash (the page; never copied): as
+// much as the connection takes now, the rest from rest_sent as the browser
+// acknowledges. gzip: the bytes are a gzip stream and the browser is told so.
+static void out_more(RestConn *conn) {
+    while (conn->out_left) {
+        u16_t n = tcp_sndbuf(conn->pcb);
+        if (!n) break;
+        if (n > 2 * 1460) n = 2 * 1460;             // one entry of the send queue
+        if (n > conn->out_left) n = (u16_t)conn->out_left;
+        if (tcp_write(conn->pcb, conn->out, n, 0) != ERR_OK) break;    // no memory now: rest_sent or rest_poll come again
+        conn->out += n;
+        conn->out_left -= n;
+        conn->idle = 0;
+    }
+    tcp_output(conn->pcb);
+    if (!conn->out_left) conn->responded = true;    // rest_poll closes it; what is queued still goes out
+}
+
+static err_t rest_sent(void *arg, struct tcp_pcb *tpcb, u16_t len) {
+    (void)tpcb; (void)len;
+    RestConn *conn = (RestConn *)arg;
+    if (conn && conn->out_left) out_more(conn);
+    return ERR_OK;
+}
+
+static void rest_send_flash(RestConn *conn, const char *content_type, bool gzip, const uint8_t *data, uint32_t len) {
+    if (!conn || !conn->pcb) return;
+    // (g_json_buf is free here: this is an answer of its own)
+    static char head[200];
+    const int n = snprintf(head, sizeof(head),
+                           "HTTP/1.1 200 OK\r\nContent-Type: %s\r\n%sContent-Length: %lu\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+                           content_type, gzip ? "Content-Encoding: gzip\r\n" : "", (unsigned long)len);
+    if (tcp_write(conn->pcb, head, (u16_t)n, TCP_WRITE_FLAG_COPY) != ERR_OK) { conn->responded = true; return; }
+    conn->out = data;
+    conn->out_left = len;
+    tcp_sent(conn->pcb, rest_sent);
+    out_more(conn);
 }
 
 static void rest_handle_command(const char *cmd) {
@@ -408,6 +465,10 @@ static void job_poll(void) {
     }
 }
 
+// what /api/v1/blob sends: the start of the firmware in the flash (the host test has its own)
+const uint8_t *rest_test_blob(void);
+static const uint8_t *blob_of(void) { return rest_test_blob(); }
+
 static void status_v1(RestConn *conn) {
     static snap::State st;
     snap::read(st);
@@ -459,6 +520,29 @@ void rest_api_poll(void) {
     if (!conn->drain) rest_close_conn(conn);
 }
 
+// The card's address and name as a browser may use them (cloud_fs.cpp; the
+// host tests have stand-ins)
+void rest_local_ip(uint8_t ip[4]);
+const char *rest_local_name(void);
+
+// `host`: the value of a Host header (up to its \r): the card's IP address,
+// mzpico.local, or the name it gave the router - bare or with .local / .lan -
+// with or without a port. Nothing else: see rest_parse_and_handle
+static bool host_is_ours(const char *host) {
+    size_t n = strcspn(host, "\r:");
+    if (!n || n > 63) return false;
+    static char ipt[16];
+    uint8_t ip[4];
+    rest_local_ip(ip);
+    snprintf(ipt, sizeof(ipt), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    if ((ip[0] | ip[1] | ip[2] | ip[3]) && strlen(ipt) == n && !memcmp(ipt, host, n)) return true;
+    if (n == 12 && !strncasecmp(host, "mzpico.local", 12)) return true;
+    const char *name = rest_local_name();
+    const size_t l = name ? strlen(name) : 0;
+    if (!l || n < l || strncasecmp(host, name, l)) return false;
+    return n == l || (n == l + 6 && !strncasecmp(host + l, ".local", 6)) || (n == l + 4 && !strncasecmp(host + l, ".lan", 4));
+}
+
 static void rest_parse_and_handle(RestConn *conn) {
 #ifdef WEB_DEV
     if (g_job.conn == conn) return;     // its request is being answered: more bytes are not another one
@@ -474,15 +558,55 @@ static void rest_parse_and_handle(RestConn *conn) {
     const char *line_end = strstr(conn->buffer, "\r\n");
     if (!line_end) return;
 
+    // "METHOD target HTTP/1.1": by hand (sscanf costs 900 bytes of this
+    // core's nearly full stack, #46, and 9 KB of flash)
     char method[8] = {0};
-    char uri[256] = {0};
-    if (sscanf(conn->buffer, "%7s %255s", method, uri) != 2) {
-        rest_send_response(conn, "400 Bad Request", "application/json", "{\"error\":\"bad request\"}");
-        return;
+    static char uri[256];
+    {
+        const char *b = conn->buffer;
+        size_t m = 0, u = 0;
+        while (*b != ' ' && b < line_end && m < sizeof(method) - 1) method[m++] = *b++;
+        while (*b != ' ' && b < line_end) b++;          // a method longer than any we know
+        while (*b == ' ') b++;
+        while (*b != ' ' && b < line_end && u < sizeof(uri) - 1) uri[u++] = *b++;
+        uri[u] = 0;
+        if (!m || !u) {
+            rest_send_response(conn, "400 Bad Request", "application/json", "{\"error\":\"bad request\"}");
+            return;
+        }
+        // cut short: another target than the one asked for
+        if (*b != ' ' && b < line_end) {
+            rest_send_response(conn, "414 URI Too Long", "application/json", "{\"ok\":false,\"error\":\"path\",\"text\":\"The request is too long\"}\n");
+            return;
+        }
+    }
+
+    const char *headers = line_end + 2;
+    // Who may ask (docs/design/web-interface.md, "Security"). The name the
+    // browser used must be the card's own: a foreign page that lets its own
+    // name point at the card (DNS rebinding) is turned away here.
+    {
+        const char *host = get_header_value(headers, "Host");
+        if (!host || !host_is_ours(host)) {
+            rest_send_response(conn, "403 Forbidden", "application/json", "{\"ok\":false,\"error\":\"host\",\"text\":\"Open the card by its address\"}\n");
+            return;
+        }
+        // Every call of the API carries a header no page of another site can
+        // send (it would need a preflight, which is never answered: no CORS
+        // header anywhere), and an Origin, when there is one, is the card's.
+        if (!strncmp(uri, "/api/", 5)) {
+            const char *mark = get_header_value(headers, "X-MZPico");
+            const char *origin = get_header_value(headers, "Origin");
+            const size_t hl = strcspn(host, "\r");
+            const bool own = !origin || (!strncasecmp(origin, "http://", 7) && strcspn(origin + 7, "\r") == hl && !strncasecmp(origin + 7, host, hl));
+            if (!mark || mark[0] != '1' || mark[1] != '\r' || !own) {
+                rest_send_response(conn, "403 Forbidden", "application/json", "{\"ok\":false,\"error\":\"header\",\"text\":\"Calls need the header X-MZPico: 1\"}\n");
+                return;
+            }
+        }
     }
 
     // Determine content length (for POST)
-    const char *headers = line_end + 2;
     const char *cl = get_header_value(headers, "Content-Length");
     if (cl) {
         conn->content_length = (size_t)strtoul(cl, nullptr, 10);
@@ -533,15 +657,15 @@ static void rest_parse_and_handle(RestConn *conn) {
     }
 
     // COW RAM disk: its state, and a pool clear armed for the next Z80 reset
-    if (strncmp(uri, "/api/ramdisk/clear", 18) == 0 &&
-        (strcasecmp(method, "POST") == 0 || strcasecmp(method, "GET") == 0)) {
+    // (POST only since the web interface: no GET changes anything)
+    if (strncmp(uri, "/api/ramdisk/clear", 18) == 0 && is_post) {
         ramdisk_cow_request_clear();
         rest_send_response(conn, "200 OK", "application/json",
                            "{\"clear\":\"armed: the pool clears at the next MZ-800 reset\"}");
         return;
     }
     // learn: relearn (blank image), freeze, unfreeze - at the next MZ-800 reset
-    if ((strcasecmp(method, "POST") == 0 || strcasecmp(method, "GET") == 0) &&
+    if (is_post &&
         strncmp(uri, "/api/ramdisk/", 13) == 0 &&
         (strcmp(uri + 13, "relearn") == 0 || strcmp(uri + 13, "freeze") == 0 ||
          strcmp(uri + 13, "unfreeze") == 0)) {
@@ -553,7 +677,7 @@ static void rest_parse_and_handle(RestConn *conn) {
                                "{\"error\":\"no learn RAM disk\"}");
         return;
     }
-    if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/ramdisk", 12) == 0) {
+    if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/ramdisk", 12) == 0 && (!uri[12] || uri[12] == '?')) {
         ramdisk_cow_json_full(g_json_buf, sizeof(g_json_buf));
         rest_send_response(conn, "200 OK", "application/json", g_json_buf);
         return;
@@ -566,7 +690,7 @@ static void rest_parse_and_handle(RestConn *conn) {
         return;
     }
 
-    if ((strcasecmp(method, "GET") == 0 || is_post) && strncmp(uri, "/api/command", 12) == 0) {
+    if (is_post && strncmp(uri, "/api/command", 12) == 0) {
         char cmd_decoded[REST_MAX_CMD_SIZE];
         cmd_decoded[0] = '\0';
 
@@ -605,6 +729,15 @@ static void rest_parse_and_handle(RestConn *conn) {
     }
 
 #ifdef WEB_DEV
+    // a body of n bytes straight from the flash (the firmware's own image), to
+    // try the sender: 0x10000000 + n must lie inside the image
+    if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/blob", 12) == 0) {
+        char v[12];
+        uint32_t n = query_value(uri, "n", v, sizeof(v)) ? (uint32_t)strtoul(v, nullptr, 10) : 30000;
+        if (n > 400000) n = 400000;
+        rest_send_flash(conn, "application/octet-stream", false, blob_of(), n);
+        return;
+    }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
     if (is_post && !strcmp(uri, "/api/v1/setup:open")) { g_setup_ms = rx_ms(); job_request(conn, wj::OP_SETUP_OPEN, ""); return; }
     if (is_post && !strcmp(uri, "/api/v1/setup:close")) { job_request(conn, wj::OP_SETUP_CLOSE, ""); return; }
@@ -683,6 +816,7 @@ static void rest_err(void *arg, err_t err) {
     if (conn) {
         conn->pcb = nullptr;
         up_leave(conn);
+        conn_forget(conn);
         free(conn);
     }
 }
@@ -691,6 +825,7 @@ static err_t rest_poll(void *arg, struct tcp_pcb *tpcb) {
     RestConn *conn = (RestConn *)arg;
     if (!conn || !tpcb) return ERR_OK;
     // answered; or a browser's connection kept in reserve: there are only five
+    if (conn->out_left) out_more(conn);                 // a tcp_write that found no memory is tried again here
     const bool over = conn->drain ? rx_ms() - conn->drain_ms > UP_DRAIN_MS : conn->responded || (conn != g_up.conn && ++conn->idle > 5);
     if (over) rest_close_conn(conn);
     return ERR_OK;
@@ -700,11 +835,24 @@ static err_t rest_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
     (void)arg;
     if (err != ERR_OK || !newpcb) return ERR_VAL;
 
+    // A place for it. When all are taken, a connection nothing was asked on
+    // yet goes (a browser keeps some open in reserve) - the one that waited
+    // longest; when every one is at work, the new one is refused
+    RestConn **slot = nullptr;
+    for (auto &c : g_conns) if (!c) { slot = &c; break; }
+    if (!slot) {
+        for (auto &c : g_conns)
+            if (!c->header_done && !c->body && !c->responded && c != g_up.conn && (!slot || c->idle > (*slot)->idle)) slot = &c;
+        if (!slot) { tcp_abort(newpcb); return ERR_ABRT; }
+        rest_close_conn(*slot);         // empties the slot
+    }
+
     RestConn *conn = (RestConn *)calloc(1, sizeof(RestConn));
     if (!conn) {
         tcp_abort(newpcb);
-        return ERR_MEM;
+        return ERR_ABRT;
     }
+    *slot = conn;
 
     conn->pcb = newpcb;
     tcp_arg(newpcb, conn);
@@ -714,35 +862,31 @@ static err_t rest_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
     return ERR_OK;
 }
 
+static struct tcp_pcb *listen_on(int port) {
+    struct tcp_pcb *p = tcp_new_ip_type(IPADDR_TYPE_ANY);
+    if (!p) return nullptr;
+    if (tcp_bind(p, IP_ANY_TYPE, (u16_t)port) != ERR_OK) { tcp_close(p); return nullptr; }
+    p = tcp_listen_with_backlog(p, 2);
+    if (p) tcp_accept(p, rest_accept);
+    return p;
+}
+
 int rest_api_init(void) {
     if (g_started) return 0;
-
-    g_listen_pcb = tcp_new_ip_type(IPADDR_TYPE_ANY);
+    g_listen_pcb = listen_on(REST_API_PORT);
     if (!g_listen_pcb) return -1;
-
-    err_t err = tcp_bind(g_listen_pcb, IP_ANY_TYPE, REST_API_PORT);
-    if (err != ERR_OK) {
-        tcp_close(g_listen_pcb);
-        g_listen_pcb = nullptr;
-        return -2;
-    }
-
-    g_listen_pcb = tcp_listen_with_backlog(g_listen_pcb, 2);
-    if (!g_listen_pcb) return -3;
-
-    tcp_accept(g_listen_pcb, rest_accept);
+    if (REST_API_PORT_OLD >= 0) g_listen_old = listen_on(REST_API_PORT_OLD);    // without it the card still serves
     g_started = true;
-    printf("REST API listening on port %d\n", REST_API_PORT);
+    printf("Web server on port %d\n", REST_API_PORT);
     return 0;
 }
 
 void rest_api_shutdown(void) {
     if (!g_started) return;
-    if (g_up.conn) rest_close_conn(g_up.conn);          // the WiFi goes: no more of that file
-    if (g_listen_pcb) {
-        tcp_close(g_listen_pcb);
-        g_listen_pcb = nullptr;
-    }
+    // the WiFi goes: no more of that file, and nobody is connected any more
+    for (auto &c : g_conns) if (c) rest_close_conn(c);
+    if (g_listen_pcb) { tcp_close(g_listen_pcb); g_listen_pcb = nullptr; }
+    if (g_listen_old) { tcp_close(g_listen_old); g_listen_old = nullptr; }
     g_started = false;
 }
 

@@ -6,6 +6,13 @@ All notable changes to the MZPico firmware.
 
 ### Web interface (in work, Pico W)
 
+- **The card's web server moved to port 80 and checks who asks (#89).**
+  Open `http://<address>` - no `:8080` any more (8080 still answers in this
+  release). Calls of the REST API now need the header `X-MZPico: 1`, must
+  address the card by its own address or name, and requests that change
+  something are `POST` only (`/api/ramdisk/clear`, `/api/command`): a web
+  page of another site, open in a browser on your network, can no longer
+  talk to the card. **Scripts that call the API need the header added.**
 - **The card works for a web request only when the MZ-800 asks it to (#99).**
   A new Unicard command, IDLE, sent by the menu, the explorer and Setup while
   they wait for a key; inside it the card runs one slice of a waiting job.

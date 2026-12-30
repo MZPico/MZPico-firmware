@@ -19,20 +19,29 @@ def do(*a):
         return card.stdout.readline().rstrip("\n")
 
 def get(url, timeout=20, **q):
+    """(status, body) of GET; again when the card turned the connection away (it has three, all at work)"""
+    for _ in range(300):
+        c, b = get1(url, timeout, **q)
+        if c or b: return c, b
+        time.sleep(.01)
+    return 0, b""
+def get1(url, timeout=20, **q):
     """(status, body) of GET path; the body is read until the card closes"""
     s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
     u = url + ("?" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote) if q else "")
-    s.sendall(("GET %s HTTP/1.1\r\nHost: x\r\n\r\n" % u).encode())
+    s.sendall(("GET %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n" % u).encode())
     b = b""
     try:
         while (x := s.recv(65536)): b += x
-    except (ConnectionResetError, socket.timeout): b += b"<cut>"
+    except socket.timeout: b += b"<cut>"
+    except ConnectionResetError:            # before any byte: turned away, get() comes again
+        if b: b += b"<cut>"
     s.close()
     h, _, t = b.partition(b"\r\n\r\n")
     return int(h.split()[1]) if h.startswith(b"HTTP/") else 0, t
 def post(url):
     s = socket.create_connection(("127.0.0.1", port), timeout=20)
-    s.sendall(("POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n" % url).encode())
+    s.sendall(("POST %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nContent-Length: 0\r\n\r\n" % url).encode())
     b = b""
     try:
         while (x := s.recv(65536)): b += x
@@ -112,7 +121,7 @@ check(len(ok) >= 1 and len(ok) + len(again) == 4 and all(r[1] == j for r in ok) 
 
 # ---- the browser goes away in the middle: the job is given up, the next one works ----
 do("idle", 1, 20000)                         # slow polls: the answer takes a while
-s = socket.create_connection(("127.0.0.1", port)); s.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: x\r\n\r\n")
+s = socket.create_connection(("127.0.0.1", port)); s.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")
 time.sleep(.1); s.close()
 do("idle", 1)
 for _ in range(200):
@@ -170,7 +179,7 @@ check(c in (400, 414), c, k)
 # ---- more bytes on a connection whose answer is going out are thrown away ----
 do("idle", 1, 3000)
 s2 = socket.create_connection(("127.0.0.1", port), timeout=20)
-s2.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: x\r\n\r\n")
+s2.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")
 time.sleep(.05); s2.sendall(b"x" * 3000)
 b2 = b""
 try:
@@ -235,6 +244,28 @@ for _ in range(200):
     if c == 200: break
     time.sleep(.02); c, k = listing("sd:/games")
 check(c == 200 and len(k["entries"]) == 7, "the server's own job leaves the channel free")
+
+# ---- a long body from the flash: every byte, also for three browsers at once ----
+def blob(n): return get("/api/v1/blob", n=n)
+ref = bytes((i * 31 + (i >> 8) * 7 + (i >> 16)) & 255 for i in range(400000))
+for n in (0, 1, 2919, 2920, 2921, 11680, 30000, 400000):
+    c, b = blob(n)
+    check(c == 200 and b == ref[:n], n, c, len(b))
+res = []
+ts = [threading.Thread(target=lambda: res.append(blob(200000))) for _ in range(3)]
+for t in ts: t.start()
+for t in ts: t.join()
+check(all(c == 200 and b == ref[:200000] for c, b in res), [(c, len(b)) for c, b in res])
+# a reader that goes away in the middle leaves nothing behind
+s3 = socket.create_connection(("127.0.0.1", port)); s3.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n"); s3.recv(1000); s3.close()
+c, b = blob(30000)
+check(c == 200 and b == ref[:30000])
+# at most three connections: idle ones in reserve give way, the fourth is still served
+idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(3)]
+time.sleep(.3)
+c, b = get1("/api/v1/blob", n=5000)
+check(c == 200 and b == ref[:5000], "a request with three idle connections open", c)
+for s4 in idle: s4.close()
 
 # ---- a storm: listings and status from four threads while the polls come and go ----
 do("idle", 1)

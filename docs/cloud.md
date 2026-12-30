@@ -96,7 +96,7 @@ what happens to files that exist already: [Setup → Receive](settings.md#receiv
 It works from the command line too, while the page is waiting:
 
 ```
-curl -T game.mzf -H "X-Code: 4821" "http://192.168.1.50:8080/api/receive?name=game.mzf"
+curl -T game.mzf -H "X-MZPico: 1" -H "X-Code: 4821" "http://192.168.1.50/api/receive?name=game.mzf"
 ```
 
 `&replace=1` at the end of the address replaces an existing file.
@@ -115,8 +115,20 @@ disables network time. Save with **Exit → Save and restart**. See [Setup → C
 
 ## REST API
 
-The card answers simple HTTP requests on port **8080** of its IP address
-(shown on Setup → WiFi), for example `http://192.168.1.50:8080/api/status`:
+The card answers simple HTTP requests on port **80** of its IP address
+(shown on Setup → WiFi), for example `http://192.168.1.50/api/status`. Port
+8080, the only one up to v0.8.0, still answers in this release.
+
+**Every call needs the header `X-MZPico: 1`** (new after v0.8.0), and the card
+must be addressed by its IP address, by `mzpico.local` or by the name it gave
+your router - a request under any other name is refused. Both keep web pages
+of other sites, open in a browser on your network, from talking to the card.
+Requests that change something are `POST`; no `GET` changes anything.
+
+```
+curl -H "X-MZPico: 1" http://192.168.1.50/api/status
+curl -H "X-MZPico: 1" -X POST http://192.168.1.50/api/ramdisk/clear
+```
 
 | Request | Answer |
 |---------|--------|
@@ -124,10 +136,10 @@ The card answers simple HTTP requests on port **8080** of its IP address
 | `GET /api/status` | Uptime, the last MZ-800 reset's timing, memory use |
 | `GET /api/heap` | Memory use in detail; `"stack"`: how deep each core's 4 KB stack has been used, and whether one overflowed |
 | `GET /api/ramdisk` | The [COW RAM disk](ramdisk-cow.md)'s state: pool, learn, counters |
-| `GET /api/ramdisk/clear` | Empty the COW pool at the next MZ-800 reset |
+| `POST /api/ramdisk/clear` | Empty the COW pool at the next MZ-800 reset |
 | `POST /api/ramdisk/relearn` | Blank the image and learn it again, at the next reset |
 | `POST /api/ramdisk/freeze` · `/unfreeze` | Stop / resume learning, at the next reset |
-| `GET /api/command?cmd=…` · `POST /api/command` | Pass a command string to the card (developer use) |
+| `POST /api/command` | Pass a command string to the card (developer use) |
 | `GET /api/last` | The last command received |
 | `PUT /api/receive?name=…` · `POST /api/receive?name=…&size=…` | A file for the card, or the question whether it would be taken — only while [Setup → Receive](settings.md#receive) waits, with its code in the header `X-Code` |
 

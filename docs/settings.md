@@ -131,7 +131,7 @@ seconds (its free space is counted once).
 ## WiFi
 
 *(Pico W)* The configured network, the connection state, the card's IP
-address and the REST API port.
+address and the web port.
 
 `CR` changes the network:
 

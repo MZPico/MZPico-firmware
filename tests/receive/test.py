@@ -31,7 +31,7 @@ def sum_of(b): return "%d %08x" % (len(b), zlib.crc32(b))
 def ask(method, name, body=None, code="4567", **q):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
     url = "/api/receive?" + urllib.parse.urlencode({"name": name, **q}, quote_via=urllib.parse.quote)
-    c.request(method, url, body=body, headers={"X-Code": code} if code else {})
+    c.request(method, url, body=body, headers={"X-MZPico": "1", **({"X-Code": code} if code else {})})
     r = c.getresponse(); t = r.read(); c.close()
     return r.status, json.loads(t)["result"]
 def put(name, body, **q): return ask("PUT", name, body, **q)
@@ -53,7 +53,7 @@ def rest(s):
             if b"Content-Length: " in h and len(t) >= int(h.split(b"Content-Length: ")[1].split(b"\r")[0]): break
     except ConnectionResetError: b += b"<reset>"
     s.close(); return b
-def head(name, n, extra=b""): return b"PUT /api/receive?name=%s HTTP/1.1\r\nHost: x\r\nX-Code: 4567\r\n%sContent-Length: %d\r\n\r\n" % (name, extra, n)
+def head(name, n, extra=b""): return b"PUT /api/receive?name=%s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nX-Code: 4567\r\n%sContent-Length: %d\r\n\r\n" % (name, extra, n)
 rnd = os.urandom
 
 # the page, and nothing without Start
@@ -119,10 +119,26 @@ check(b"200 OK" in rest(s) and do("sum", "sd:/slow.bin") == sum_of(b))
 s = raw(head(b"more.bin", 10) + b"0123456789and more"); rest(s)
 check(until(lambda: do("sum", "sd:/more.bin") == sum_of(b"0123456789")), do("sum", "sd:/more.bin"))
 # heads
-check(b"411" in rest(raw(b"PUT /api/receive?name=x HTTP/1.1\r\nX-Code: 4567\r\n\r\n")))
+check(b"411" in rest(raw(b"PUT /api/receive?name=x HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nX-Code: 4567\r\n\r\n")))
 check(b"200 OK" in rest(raw(head(b"cookie.bin", 3, b"Cookie: " + b"c" * 1700 + b"\r\n") + b"abc")) and do("sum", "sd:/cookie.bin") == sum_of(b"abc"))
-s = raw(b"GET / HTTP/1.1\r\nCookie: " + b"c" * 5000 + b"\r\n\r\n"); check(b"413" in rest(s))
-check(b"404" in rest(raw(b"OPTIONS /api/receive?name=x HTTP/1.1\r\n\r\n")), "another site's page may not send")
+s = raw(b"GET / HTTP/1.1\r\nHost: PicoW\r\nCookie: " + b"c" * 5000 + b"\r\n\r\n"); check(b"413" in rest(s))
+# another site's page may not send: its preflight is not answered as one, its call lacks the header,
+# and a name that is not the card's is turned away whatever it asks for
+r = rest(raw(b"OPTIONS /api/receive?name=x HTTP/1.1\r\nHost: PicoW\r\nOrigin: http://evil.example\r\nAccess-Control-Request-Headers: x-mzpico\r\n\r\n"))
+check(b" 403 " in r.split(b"\r\n")[0] and b"Access-Control" not in r, r[:80])
+check(b" 403 " in rest(raw(b"PUT /api/receive?name=x HTTP/1.1\r\nHost: PicoW\r\nX-Code: 4567\r\nContent-Length: 1\r\n\r\nx")).split(b"\r\n")[0], "no X-MZPico")
+check(b" 403 " in rest(raw(b"PUT /api/receive?name=x HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nOrigin: http://evil.example\r\nX-Code: 4567\r\nContent-Length: 1\r\n\r\nx")).split(b"\r\n")[0], "a foreign Origin")
+check(b" 403 " in rest(raw(b"GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n")).split(b"\r\n")[0], "a foreign Host")
+check(b" 403 " in rest(raw(b"GET / HTTP/1.1\r\n\r\n")).split(b"\r\n")[0], "no Host")
+check(b" 403 " in rest(raw(b"GET / HTTP/1.1\r\nHost: PicoW.evil.example\r\n\r\n")).split(b"\r\n")[0], "the card's name as a part of another")
+for h in (b"127.0.0.1", b"127.0.0.1:8080", b"picow", b"PicoW.local", b"picow.lan:80", b"mzpico.local"):
+    check(b" 200 " in rest(raw(b"GET / HTTP/1.1\r\nHost: " + h + b"\r\n\r\n")).split(b"\r\n")[0], h)
+check(b" 200 " in rest(raw(b"GET /api/ping HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nOrigin: http://picow\r\n\r\n")).split(b"\r\n")[0], "the card's own Origin")
+check(b" 403 " in rest(raw(b"GET /api/ping HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 10\r\n\r\n")).split(b"\r\n")[0], "X-MZPico: 10 is not 1")
+# no GET changes anything
+for u in (b"/api/command?cmd=x", b"/api/ramdisk/clear", b"/api/ramdisk/relearn"):
+    check(b" 404 " in rest(raw(b"GET " + u + b" HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")).split(b"\r\n")[0], u)
+check(b" 414 " in rest(raw(b"GET /" + b"a" * 400 + b" HTTP/1.1\r\nHost: PicoW\r\n\r\n")).split(b"\r\n")[0], "a target too long")
 # two at a time: the second waits for no one
 s = raw(head(b"one.bin", 100000) + rnd(1000)); until(lambda: "one.bin" in do("text"))
 check(put("two.bin", b"2") == (503, "busy")); s.close(); until(lambda: "broken off" in do("text"))
@@ -130,7 +146,7 @@ check(put("two.bin", b"2") == (200, "ok"))
 # curl's way
 if subprocess.run(["which", "curl"], capture_output=True).returncode == 0:
     p = "/tmp/receive_test_%d" % os.getpid(); b = rnd(1500000); open(p, "wb").write(b)
-    o = subprocess.run(["curl", "-s", "-T", p, "-H", "X-Code: 4567", "http://127.0.0.1:%d/api/receive?name=curl.bin" % port], capture_output=True, text=True).stdout
+    o = subprocess.run(["curl", "-s", "-T", p, "-H", "X-MZPico: 1", "-H", "X-Code: 4567", "http://127.0.0.1:%d/api/receive?name=curl.bin" % port], capture_output=True, text=True).stdout
     check('"ok"' in o and "tmp" not in do("ls", "sd:/") and do("sum", "sd:/curl.bin") == sum_of(b), o, do("free")); os.unlink(p)
 # connections a browser keeps in reserve do not take all five
 idle = [raw(b"") for _ in range(4)]; time.sleep(.2)
