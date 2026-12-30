@@ -577,6 +577,9 @@ static void rest_parse_and_handle(RestConn *conn) {
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/files", 13) == 0) {
         static char path[wj::ARG];
+        // the request line is read up to 255 characters: a longer one was cut,
+        // and a cut path is another folder
+        if (strlen(uri) >= 255) { job_fail(conn, "414 URI Too Long", "path", "The request is too long"); return; }
         if (!query_value(uri, "path", path, sizeof(path))) { job_fail(conn, "400 Bad Request", "path", "path= is missing or too long"); return; }
         job_request(conn, wj::OP_LIST, path);
         return;
@@ -599,6 +602,16 @@ static err_t rest_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t er
         return ERR_OK;
     }
 
+#ifdef WEB_DEV
+    // its request is being answered by a job: what else it sends is taken
+    // and thrown away (it must not fill the request buffer and end in a 413
+    // inside the answer)
+    if (g_job.conn == conn) {
+        tcp_recved(tpcb, p->tot_len);
+        pbuf_free(p);
+        return ERR_OK;
+    }
+#endif
     conn->idle = 0;
     u16_t n = 0;                                        // what goes into the buffer
     if (!conn->body) {
