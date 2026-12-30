@@ -45,6 +45,7 @@ err_t tcp_close(tcp_pcb* p) {
 void tcp_abort(tcp_pcb* p) { if (live(p)) { p->out.clear(); p->closed = true; } }
 err_t tcp_write(tcp_pcb* p, const void* d, u16_t n, u8_t) { if (!live(p)) return ERR_ARG; if (p->out.size() + n > SND) { BAD("send buffer"); return ERR_MEM; } p->out.append((const char*)d, n); return ERR_OK; }
 err_t tcp_output(tcp_pcb*) { return ERR_OK; }
+u16_t tcp_sndbuf(tcp_pcb* p) { return live(p) && p->out.size() < SND ? (u16_t)(SND - p->out.size()) : 0; }
 void tcp_recved(tcp_pcb* p, u16_t n) { if (live(p)) { p->unacked -= n; if (p->unacked < 0) BAD("%d bytes too many acknowledged", -p->unacked); } }
 static pbuf* make(const char* d, u16_t n) { auto* b = new pbuf{nullptr, malloc(n), n, n, 1}; memcpy(b->payload, d, n); lwip_pbufs++; return b; }
 u8_t pbuf_free(pbuf* b) { u8_t n = 0; while (b && --b->ref == 0) { pbuf* x = b->next; free(b->payload); delete b; lwip_pbufs--; n++; b = x; } return n; }

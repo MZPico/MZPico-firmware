@@ -4,6 +4,14 @@ All notable changes to the MZPico firmware.
 
 ## Unreleased
 
+### Web interface (in work, Pico W)
+
+- **The card works for a web request only when the MZ-800 asks it to (#99).**
+  A new Unicard command, IDLE, sent by the menu, the explorer and Setup while
+  they wait for a key; inside it the card runs one slice of a waiting job.
+  Nothing is done behind a running program's back. No web function uses it
+  yet in a normal build.
+
 ### Internals
 
 - **Room for new features (#73).** Setup and BASIC are kept packed inside the

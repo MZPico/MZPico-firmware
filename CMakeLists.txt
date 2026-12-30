@@ -118,6 +118,12 @@ endif()
 
 add_dependencies(mzpico generate_mzf_headers)
 target_compile_definitions(mzpico PRIVATE MZPICO_VERSION="${VERSION_TAG}")
+# Development (#95): the web interface's calls under /api/v1 while they have
+# no login yet (#89). They tell anyone on the network what is on the card.
+option(WEB_DEV "Development: /api/v1 without a login (Pico W)" OFF)
+if(WEB_DEV)
+    target_compile_definitions(mzpico PRIVATE WEB_DEV=1)
+endif()
 option(UNICARD_TRACE "Diagnostic: trace the unicard protocol to sd:/unicard.log" OFF)
 if(UNICARD_TRACE)
     target_compile_definitions(mzpico PRIVATE UNICARD_TRACE=1)
@@ -207,6 +213,8 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/fw_fetch.cpp
     ${SRC_ROOT}/piece_file.cpp
     ${SRC_ROOT}/receive.cpp
+    ${SRC_ROOT}/web_job.cpp
+    ${SRC_ROOT}/web_snap.cpp
     ${SRC_ROOT}/receive_env.cpp
     ${SRC_ROOT}/setup_page_receive.cpp
     ${SRC_ROOT}/mz_devices/unicard_receive.cpp
@@ -348,6 +356,8 @@ set_source_files_properties(
     ${SRC_ROOT}/fw_fetch.cpp
     ${SRC_ROOT}/piece_file.cpp
     ${SRC_ROOT}/receive.cpp
+    ${SRC_ROOT}/web_job.cpp
+    ${SRC_ROOT}/web_snap.cpp
     ${SRC_ROOT}/rest_api.cpp
     ${SRC_ROOT}/setup_page_receive.cpp
     ${SRC_ROOT}/mz_devices/unicard_receive.cpp

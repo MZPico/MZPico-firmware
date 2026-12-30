@@ -218,6 +218,17 @@ int main() {
     { bool ok = rd() == 0x01 && rd() == 'S'; for (int i = 2; i < 627; i++) rd(); ok = ok && !(st() & 0x20); rd();
       CHECK(ok && (st() & 0x20), "@setup: 628 unpacked bytes, then EOF"); }
     cmd(uc::cmdCLOSE);
+    // IDLE (0xB4): "anything to do?" from a program waiting for a key. Two bytes
+    // of output (the WiFi state, flags); an open file and the status of the
+    // session are what they were - the menu and Setup send it between keys
+    { cmd(uc::cmdOPEN); wr(FA_READ); wstr("@menu"); rd(); rd();
+      cmd(uc::cmdX_IDLE); uint8_t s[4]; st4(s);
+      CHECK((s[0] & 0x82) == 0x02 && s[1] == uc::cmdX_IDLE && s[2] == 2, "IDLE: two bytes of output (%02x %02x %02x)", s[0], s[1], s[2]);
+      rd(); CHECK(rd() == 0, "IDLE: flags 0");
+      CHECK(rd() == 'E', "IDLE leaves the open file where it was");
+      for (int i = 0; i < 50; i++) { cmd(uc::cmdX_IDLE); rd(); rd(); }
+      CHECK(rd() == 'N', "and so do fifty of them");
+      cmd(uc::cmdCLOSE); }
     // SERVEDSUM: 16-bit sum of everything served since OPEN (loader verification)
     cmd(uc::cmdOPEN); wr(FA_READ); wstr("@menu");
     { uint16_t sum = 0; for (size_t i = 0; i < emb_menu_size; i++) sum += rd();

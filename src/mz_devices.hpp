@@ -122,6 +122,8 @@ public:
     static MZDevice* findRunning(const char* devID);
     static void flushAll();
     static void softResetAll();
+    // called when every device has taken a Z80 reset (the snapshot: web_snap.hpp)
+    static inline void (*afterSoftReset)() = nullptr;
     static int disableDevice(MZDevice* dev);
     static int enableDevice(MZDevice* dev);
     // Configure a device with explicit port lists

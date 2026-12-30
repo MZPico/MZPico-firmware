@@ -11,6 +11,11 @@
 #include "lwip/tcp.h"
 #include "heap_diag.h"
 #include "receive.hpp"
+#ifdef WEB_DEV
+#include "ff.h"
+#include "web_job.hpp"
+#include "web_snap.hpp"
+#endif
 // src/mz_devices/ramdisk.cpp
 extern "C" int ramdisk_cow_json(char *buf, size_t len);
 extern "C" void ramdisk_cow_request_clear(void);
@@ -117,7 +122,13 @@ static const char *get_header_value(const char *headers, const char *name) {
 }
 
 // The connection is over, or its request answered
+#ifdef WEB_DEV
+static void job_leave(RestConn *conn);
+#endif
 static void up_leave(RestConn *conn) {
+#ifdef WEB_DEV
+    job_leave(conn);
+#endif
     if (conn->held) { pbuf_free(conn->held); conn->held = nullptr; }
     if (g_up.conn != conn) return;
     // STORE: all of it is there, it may be finished
@@ -286,7 +297,102 @@ static bool up_feed(RestConn *conn) {
     return !conn->left && conn->buf_at == conn->len;
 }
 
+#ifdef WEB_DEV
+// -------------------- jobs for core 1 (web_job.hpp) --------------------
+// DEVELOPMENT BUILDS ONLY until the server has its login (#89): the calls
+// below tell anyone on the network what files are on the card.
+//
+// One request at a time waits for a job. Its answer comes in slices as the
+// MZ-800 polls the card, so it is sent without a length and ends with the
+// connection.
+static struct {
+    RestConn *conn;         // nullptr: none
+    uint32_t ms;            // the last progress
+    bool head;              // the 200 line went out
+} g_job;
+
+static const uint32_t JOB_IDLE_MS = 3000;   // no slice for that long: the MZ-800 stopped polling
+
+static void job_leave(RestConn *conn) {
+    if (g_job.conn != conn) return;
+    wj::drop();
+    g_job.conn = nullptr;
+}
+
+static void job_fail(RestConn *conn, const char *status, const char *code, const char *text) {
+    // no locals of any size here: core 0's stack is nearly full (#46)
+    snprintf(g_json_buf, sizeof(g_json_buf), "{\"ok\":false,\"error\":\"%s\",\"text\":\"%s\"}\n", code, text);
+    rest_send_response(conn, status, "application/json", g_json_buf);
+}
+
+static const char JOB_NOT_NOW[] = "The MZ-800 is running a program: this works while it is in the menu, the explorer or Setup";
+
+static void job_request(RestConn *conn, wj::Op op, const char *arg) {
+    if (!wj::mz_polling()) { job_fail(conn, "503 Service Unavailable", "busy", JOB_NOT_NOW); return; }
+    if (g_job.conn || !wj::ask(op, arg)) { job_fail(conn, "503 Service Unavailable", "again", "Another request is under way, try again"); return; }
+    g_job.conn = conn;
+    g_job.ms = rx_ms();
+    g_job.head = false;
+}
+
+static void job_poll(void) {
+    RestConn *const conn = g_job.conn;
+    if (!conn) { wj::busy(); return; }      // lets a dropped job be seen as over
+    const uint8_t *data; size_t len;
+    const wj::Take t = wj::take(&data, &len);
+    if (t == wj::T_WAIT) {
+        if (rx_ms() - g_job.ms < JOB_IDLE_MS) return;
+        wj::drop();
+        g_job.conn = nullptr;
+        if (g_job.head) rest_close_conn(conn);      // cut short: the browser sees a broken answer
+        else job_fail(conn, "503 Service Unavailable", "busy", JOB_NOT_NOW);
+        return;
+    }
+    if (t == wj::T_FAIL) {
+        const uint8_t e = wj::error();
+        wj::sent();
+        g_job.conn = nullptr;
+        if (g_job.head) { rest_close_conn(conn); return; }
+        static char text[48];
+        snprintf(text, sizeof(text), e == wj::E_PATH ? "Not a path of sd:/ or flash:/" : e == wj::E_RESET ? "The MZ-800 was reset" : "The card says %u", (unsigned)e);
+        job_fail(conn, e == wj::E_PATH ? "400 Bad Request" : e == FR_NO_PATH || e == FR_NO_FILE ? "404 Not Found" : "500 Internal Server Error",
+                 e == wj::E_PATH ? "path" : e == wj::E_RESET ? "reset" : "storage", text);
+        return;
+    }
+    // a slice: when the connection has room for it (and the head)
+    static const char HEAD[] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    if (tcp_sndbuf(conn->pcb) < len + sizeof(HEAD)) return;
+    if (!g_job.head) {
+        if (tcp_write(conn->pcb, HEAD, sizeof(HEAD) - 1, 0) != ERR_OK) return;
+        g_job.head = true;
+    }
+    if (len && tcp_write(conn->pcb, data, (u16_t)len, TCP_WRITE_FLAG_COPY) != ERR_OK) return;     // out of memory: next time
+    tcp_output(conn->pcb);
+    wj::sent();
+    g_job.ms = rx_ms();
+    if (t == wj::T_END) {
+        g_job.conn = nullptr;
+        conn->responded = true;     // rest_poll closes it when it is out
+    }
+}
+
+static void status_v1(RestConn *conn) {
+    static snap::State st;
+    snap::read(st);
+    // the mounts text has \r between the lines: | in JSON
+    for (char *p = st.mounts; *p; p++) if (*p == '\r') *p = '|'; else if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '?';
+    snprintf(g_json_buf, sizeof(g_json_buf),
+             "{\"ok\":true,\"mz\":\"%s\",\"job\":%s,\"jobs_done\":%lu,\"draft\":%u,\"mounts\":\"%s\"}\n",
+             wj::mz_polling() ? "ours" : "program", wj::busy() ? "true" : "false",
+             (unsigned long)wj::jobs_done(), (unsigned)st.draft_open, st.mounts);
+    rest_send_response(conn, "200 OK", "application/json", g_json_buf);
+}
+#endif
+
 void rest_api_poll(void) {
+#ifdef WEB_DEV
+    job_poll();
+#endif
     rx::core0_poll();
     RestConn *const conn = g_up.conn;
     if (!conn) return;
@@ -461,6 +567,16 @@ static void rest_parse_and_handle(RestConn *conn) {
         rest_send_response(conn, "200 OK", "application/json", "{\"ok\":true}");
         return;
     }
+
+#ifdef WEB_DEV
+    if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
+    if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/files", 13) == 0) {
+        static char path[wj::ARG];
+        if (!query_value(uri, "path", path, sizeof(path))) { job_fail(conn, "400 Bad Request", "path", "path= is missing"); return; }
+        job_request(conn, wj::OP_LIST, path);
+        return;
+    }
+#endif
 
     rest_send_response(conn, "404 Not Found", "application/json", "{\"error\":\"not found\"}");
 }
