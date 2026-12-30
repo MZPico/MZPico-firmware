@@ -11,6 +11,8 @@
 #include "web_job.hpp"
 #include "setup_form.hpp"
 #include "wifi_secret.hpp"      // MZPICO_WIFI_SECRET: the conversion below
+#include "ini_edit.hpp"
+#include "config.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -38,6 +40,30 @@ void UnicardDevice::webSetupClose() {
     publishSnapshot();
 }
 
+// The web password's record (web_auth.hpp) into mzpico.ini, scrambled like
+// the WiFi password. It is written to the FILE at once, whoever holds a draft:
+// it is set from a browser with the Receive page's code, while Setup is open
+// on the MZ-800 - and it is no setting of Setup's (not shown, not saved or
+// discarded with the rest). A draft with unsaved text gets the same line, or
+// its Save would take the key out of the file again.
+uint8_t UnicardDevice::webPasswordStore(const char* record_text) {
+#ifdef MZPICO_WIFI_SECRET
+    if (file_open_) return WS_FILE;             // fil_ is what the ini is written with
+    if (picoConfigPath.empty()) return WS_FAILED;
+    static char enc[wifi_secret::ENC_LEN + 1];  // not on the core-1 stack
+    if (!wifi_secret::encode(record_text, enc)) return WS_FAILED;
+    if (ini_edit::file(fil_, fno_, picoConfigPath.c_str(), "cloud", "web_password_enc", enc) != FR_OK) return WS_FAILED;
+    if (draft_) {
+        draftBegin();
+        draftEnd(draftKey("cloud", "web_password_enc", enc));
+    }
+    return WS_OK;
+#else
+    (void)record_text;
+    return WS_FAILED;           // no WiFi, no web interface (a host test without the scrambling)
+#endif
+}
+
 // ---- what web_job.cpp calls ----
 namespace wjdev {
 
@@ -49,6 +75,11 @@ uint8_t setup_open() {
 void setup_close() {
     UnicardDevice* d = UnicardDevice::theCard();
     if (d) d->webSetupClose();
+}
+
+uint8_t web_password(const char* record_text) {
+    UnicardDevice* d = UnicardDevice::theCard();
+    return d ? d->webPasswordStore(record_text) : static_cast<uint8_t>(UnicardDevice::WS_FAILED);
 }
 
 // The page list of this board as JSON array elements: {"k":kind,"n":"name"},...

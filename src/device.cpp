@@ -44,6 +44,9 @@
 #include "net_relay.hpp"
 #include "heap_diag.h"
 #include "wifi_secret.hpp"
+#ifdef USE_PICO_W
+#include "web_auth.hpp"
+#endif
 #include "pico/cyw43_arch.h"
 #endif
 
@@ -556,6 +559,8 @@ static void __attribute__((noinline)) boot_devices(void) {
     // A scrambled password is only remembered here (a copy): core 0 decodes
     // it before its first join (wifi_secret.hpp). The plain key wins.
     wifi_secret::boot(pass, iniparser_getstring(ini, "cloud:wifi_password_enc", ""));
+    // the web interface's password record, as scrambled (web_auth.hpp)
+    wa::boot(iniparser_getstring(ini, "cloud:web_password_enc", ""));
     if (ssid && ssid[0]) {            // no password = an open network
         if (!pass) pass = "";
         CloudWifiConfig wifi_cfg{ssid, pass, static_cast<uint32_t>(pass[0] ? CYW43_AUTH_WPA2_AES_PSK : CYW43_AUTH_OPEN), 5};

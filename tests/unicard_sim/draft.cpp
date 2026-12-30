@@ -5,6 +5,7 @@
 // malloc is wrapped (run.sh, -Wl,--wrap=malloc): any allocation can fail.
 #include "unicard.hpp"
 #include "web_job.hpp"
+#include "web_auth.hpp"
 #include "clock.hpp"
 #include "config.hpp"
 #include "device.hpp"
@@ -946,6 +947,58 @@ int main() {
         CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "closed: now");
         dev->webSetupClose();
         CHECK(file() == before, "none of it touched the file");
+    }
+    // ---- the web password's record (web_auth.hpp): in the file at once, whoever holds a draft ----
+    {
+        static const char REC[] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";      // 54: forty zero bytes
+        static const char REC2[] = "c2FsdHNhbHQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";     // "saltsalt", then zeros
+        dev->softReset();
+        writefile(INI, BASE);
+        // no draft: straight into the file
+        CHECK(dev->webPasswordStore(REC) == UnicardDevice::WS_OK && has("web_password_enc=v1:"), "stored: %s", file().c_str());
+        { char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
+          CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC), "scrambled as the WiFi password is: this card reads it back");
+          wa::boot(v.c_str()); uint8_t salt[wa::SALT], nonce[wa::NONCE]; wa::hello(salt, nonce);
+          CHECK(wa::is_set() && !memcmp(salt, "\0\0\0\0\0\0\0\0", 8), "and the next boot has the password"); }
+        // Setup open on the MZ-800 with an unsaved change: the file gets the record now, nothing new is unsaved,
+        // and Save keeps it
+        fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+        setconfig("psg", "volume", "44");
+        const std::string unsaved = stars();
+        CHECK(dev->webPasswordStore(REC2) == UnicardDevice::WS_OK, "stored with a draft open");
+        { char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
+          CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC2) && !has("volume=44") && !has("volume = 44"), "in the file at once, the draft's change is not"); }
+        CHECK(stars() == unsaved, "nothing more is unsaved (%s / %s)", stars().c_str(), unsaved.c_str());
+        CHECK(row("=cloud", "web_pass") == "(no row)" && row("=cloud", "wifi_ssid") != "(no row)", "the record is not a row of All settings: %s", row("=cloud", "web_pass").c_str());
+        save();
+        { char text[64]; std::string v = file(); const size_t at = v.find("web_password_enc=");
+          v = at == std::string::npos ? "" : v.substr(at + 17); v = v.substr(0, v.find('\r'));
+          CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC2) && (has("volume=44") || has("volume = 44")), "Save keeps the record and writes the change"); }
+        // discarded changes do not take it away either
+        setconfig("psg", "volume", "55");
+        CHECK(dev->webPasswordStore(REC) == UnicardDevice::WS_OK, "stored again");
+        discard(true);
+        { char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
+          CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC), "Discard does not touch it"); }
+        // a file open on the Z80
+        cmd(uc::cmdOPEN); wr(FA_READ); wstr("sd:/a.dsk"); st4();
+        CHECK(dev->webPasswordStore(REC2) == UnicardDevice::WS_FILE, "a file open on the MZ-800: not now");
+        cmd(uc::cmdCLOSE);
+        // the whole way: core 0 asks, and the job runs in Receive's poll (the page that shows the code)
+        { const uint8_t* d = nullptr; size_t n = 0;
+          const auto sets = [&](const char* key, const char* v = "") { return set("Receive", form::ACT_SET, "", key, v); };
+          fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+          memcpy(g_sim_ip, "\xC0\xA8\x64\x7B", 4);
+          sets("start");
+          CHECK(rx::running() && wj::ask(wj::OP_WEB_PASSWORD, REC2), "Receive waits, core 0 asks");
+          sets("start", "+");
+          CHECK(wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n) == "{\"ok\":true}\n", "the job ran in Receive's poll");
+          wj::sent();
+          char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
+          CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC2), "and the record is in the file");
+          sets("start", ""); rx::core0_poll(); memset(g_sim_ip, 0, 4);
+          discard(true); }
+        writefile(INI, BASE);
     }
     delete dev;
 

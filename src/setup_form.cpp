@@ -270,6 +270,9 @@ static void entries(const char* ini, const std::string& sec, std::vector<Ent>& o
         // wifi_password one, and what is stored is never shown
         // (wifi_secret.hpp): set = "********", and a new one can be typed.
         // Every board: an ini with a password may sit in a card without WiFi
+        // [cloud] web_password_enc (web_auth.hpp) is nobody's to read or edit
+        // here: it is set from a browser, with the code of the Receive page
+        if (!strcasecmp(sec.c_str(), "cloud") && !strcasecmp(e.k.c_str(), "web_password_enc")) continue;
         if (wifi_secret::is_key(sec.c_str(), e.k.c_str())) {
             if (e.v.empty()) continue;
             for (Ent& o : out) if (!strcasecmp(o.key.c_str(), wifi_secret::KEY_PLAIN)) { o.value = wifi_secret::MASK; o.set = true; }

@@ -51,7 +51,7 @@ build -DUNICARD_HOST_SIM $I wifi.cpp $UNICARD $R/wifi_secret.cpp -o /tmp/unicard
 # list and the key catalog of a Deluxe W, the only two files that need to know
 D="-g -fsanitize=address,undefined"
 { { g++ -std=c++17 -O1 -w $D -DBOARD_DELUXE -DUSE_PICO_W $CRYPTO_FLAGS -I $R -c $R/setup_form.cpp -o /tmp/draft_form.o && g++ -std=c++17 -O1 -w $D -DBOARD_DELUXE -DUSE_PICO_W $CRYPTO_FLAGS -I $R -c $R/ini_catalog.cpp -o /tmp/draft_catalog.o &&
-    g++ -std=c++17 -O1 -w $D -Wl,--wrap=malloc -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM $I draft.cpp $(echo $UNICARD | sed "s,$R/setup_form.cpp,/tmp/draft_form.o,; s,$R/ini_catalog.cpp,/tmp/draft_catalog.o,") $R/wifi_secret.cpp -o /tmp/unicard_draft; } || echo draft.cpp >> "$FAILED"; } &
+    g++ -std=c++17 -O1 -w $D -Wl,--wrap=malloc -DUNICARD_HOST_SIM -DWIFI_SECRET_SIM $I draft.cpp $(echo $UNICARD | sed "s,$R/setup_form.cpp,/tmp/draft_form.o,; s,$R/ini_catalog.cpp,/tmp/draft_catalog.o,") $R/wifi_secret.cpp $R/web_auth.cpp -o /tmp/unicard_draft; } || echo draft.cpp >> "$FAILED"; } &
 wait
 if [ -s "$FAILED" ]; then echo "did not compile:"; cat "$FAILED"; exit 1; fi
 
