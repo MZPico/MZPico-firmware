@@ -10,6 +10,7 @@
 #ifdef MZPICO_WEB_JOBS
 #include "web_job.hpp"
 #include "setup_form.hpp"
+#include "wifi_secret.hpp"      // MZPICO_WIFI_SECRET: the conversion below
 #include <cstdio>
 #include <cstring>
 

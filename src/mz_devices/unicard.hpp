@@ -124,6 +124,7 @@ public:
     enum WebOpen : uint8_t { WO_OK = 0, WO_MZ = 1, WO_FILE = 2 };
     uint8_t webSetupOpen();             // the draft becomes the browser's
     void webSetupClose();               // dropped, as Setup's DISCARD on leaving
+    uint8_t draftOwner() const { return static_cast<uint8_t>(draft_owner_); }   // 0 nobody, 1 the MZ-800, 2 a browser
 private:
     bool fileEof() const;
     uint32_t fileSize() const;
