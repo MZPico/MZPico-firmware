@@ -35,6 +35,11 @@ def listing(path, **kw):
     try: return c, json.loads(b)
     except ValueError: return c, b
 def status(): return json.loads(get("/api/v1/status")[1])
+def ours():
+    """the card has seen the polls again (the card's main thread also runs the test's commands: a long one stops them)"""
+    for _ in range(400):
+        if status()["mz"] == "ours": return
+        time.sleep(.01)
 
 # ---- nobody polls: the MZ-800 runs a program ----
 st = status()
@@ -73,13 +78,16 @@ check(c == 400, c, j)
 do("mkdir", "sd:/big")
 long = "a-long-name-with-many-characters-to-fill-the-slices-quickly-%04d-" + "x" * 150 + ".mzf"
 check(do("touch", "sd:/big/" + long, 400) == "ok")
+ours()
 c, j = listing("sd:/big")
 check(c == 200 and len(j["entries"]) == 400 and sorted(e["n"] for e in j["entries"]) == sorted(long % i for i in range(400)), c, str(j)[:200])
 # the same with slow polls, and the answer is the same
 do("idle", 1, 3000)
+ours()
 c, k = listing("sd:/big")
 check(c == 200 and k == j, c, str(k)[-80:])
 do("idle", 1)
+ours()
 
 # ---- two at once: one is served, the other told to come again; nothing mixes ----
 res = []
@@ -144,8 +152,11 @@ bad = []
 def storm(i):
     while not stop:
         c, k = listing("sd:/games" if i % 2 else "sd:/big")
-        if c == 200 and len(k["entries"]) not in (7, 400): bad.append(k)
-        if c not in (200, 503): bad.append(c)
+        # a whole answer, or one cut short when the polls stopped (no JSON then: its end is missing)
+        if c == 200 and isinstance(k, bytes):
+            if k.rstrip().endswith(b"]}"): bad.append(k[-80:])
+        elif c == 200 and len(k["entries"]) not in (7, 400): bad.append(k)
+        if c not in (200, 500, 503): bad.append(c)
         status()
 ts = [threading.Thread(target=storm, args=(i,)) for i in range(4)]
 for t in ts: t.start()

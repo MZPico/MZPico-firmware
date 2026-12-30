@@ -28,9 +28,12 @@ void copy(State& to, const State& from) {
 void publish(const State& s) {
     if (!memcmp(&s, &g_last, sizeof(State))) return;
     memcpy(&g_last, &s, sizeof(State));
-    g_seq.fetch_add(1);             // odd: being written
+    // one writer: load and store do (fetch_add is a spin lock with the
+    // interrupts off on this processor)
+    const uint32_t seq = g_seq.load();
+    g_seq.store(seq + 1);           // odd: being written
     copy(g_state, s);
-    g_seq.fetch_add(1);
+    g_seq.store(seq + 2);
 }
 
 void read(State& out) {

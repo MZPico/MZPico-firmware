@@ -50,5 +50,9 @@ uint32_t jobs_done();                       // for the status and the tests
 // ---- core 1 ----
 void core1_idle();                          // the IDLE command: the time, and one slice
 void core1_reset();                         // a Z80 reset: the job is over
+// Any Unicard command: a job core 0 gave up is closed here too (its folder
+// would stay locked for as long as the program that followed the menu runs).
+// No work for the web: two loads, and a close when there is something to close
+void core1_tidy();
 
 }  // namespace wj

@@ -30,8 +30,10 @@
 #include "cow_disk.hpp"
 #endif
 #include "embedded_mzf.hpp"
+#ifdef MZPICO_WEB_JOBS
 #include "web_job.hpp"
 #include "web_snap.hpp"
+#endif
 #include "sharpmz_ascii.h"
 #include <cstring>
 #include <cstdint>
@@ -99,8 +101,10 @@ static inline void trace(char kind, uint8_t hi, uint8_t v) {
 static UnicardDevice* g_snapshot_of = nullptr;
 
 UnicardDevice::UnicardDevice() {
+#ifdef MZPICO_WEB_JOBS
     g_snapshot_of = this;
     MZDeviceManager::afterSoftReset = [] { if (g_snapshot_of) g_snapshot_of->publishSnapshot(); };
+#endif
     readMappings[0].fn = UnicardDevice::readStatus;
     readMappings[1].fn = UnicardDevice::readData;
     writeMappings[0].fn = UnicardDevice::writeCmd;
@@ -150,7 +154,9 @@ void UnicardDevice::softReset() {
     // Settings' unsaved changes go first (unicard_draft.cpp: no storage work)
     draftDrop(true);
     draft_open_ = false;
+#ifdef MZPICO_WEB_JOBS
     wj::core1_reset();          // a web job ends with the session
+#endif
     updateDrop();
     // An in-flight cloud transfer still owns its buffers on core 0: keep
     // it (the fresh session sees "busy" until it completes)
@@ -208,11 +214,18 @@ int UnicardDevice::mountsText(char* b, int size) {
 }
 
 void UnicardDevice::publishSnapshot() {
+#ifdef MZPICO_WEB_JOBS
     static snap::State st;      // no local: 257 bytes on the 4 KB stack
     memset(&st, 0, sizeof(st));
-    mountsText(st.mounts, sizeof(st.mounts));
+    const int n = mountsText(st.mounts, sizeof(st.mounts));
+    // cut short: back to the last whole line (not into a UTF-8 character)
+    if (n >= static_cast<int>(sizeof(st.mounts)) - 1) {
+        char* cr = strrchr(st.mounts, '\r');
+        if (cr) cr[1] = 0; else st.mounts[0] = 0;
+    }
     st.draft_open = draft_open_ ? 1 : 0;
     snap::publish(st);
+#endif
 }
 
 void UnicardDevice::closeDir() {
@@ -533,8 +546,10 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // Output: the WiFi state (as the first byte of WIFISTATUS), then a flags
     // byte (0 for now: a program to start will be said here).
     case uc::cmdX_IDLE: {
+#ifdef MZPICO_WEB_JOBS
         wj::core1_idle();
         publishSnapshot();
+#endif
         uint8_t s[2];
         s[0] = static_cast<uint8_t>(cloud_wifi_state());
         s[1] = 0;
@@ -1874,6 +1889,9 @@ RAM_FUNC int UnicardDevice::writeCmd(MZDevice* self, uint8_t, uint8_t dt, uint8_
     TRACE('C', hi, dt);
     d->sts_pos_ = 0;
     d->finishAsync();
+#ifdef MZPICO_WEB_JOBS
+    wj::core1_tidy();           // a given-up web job lets go of its folder
+#endif
     d->doCommand(dt);
     return 0;
 }

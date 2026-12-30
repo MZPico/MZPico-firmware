@@ -344,8 +344,8 @@ static void job_poll(void) {
         if (rx_ms() - g_job.ms < JOB_IDLE_MS) return;
         wj::drop();
         g_job.conn = nullptr;
-        if (g_job.head) rest_close_conn(conn);      // cut short: the browser sees a broken answer
-        else job_fail(conn, "503 Service Unavailable", "busy", JOB_NOT_NOW);
+        if (!g_job.head) job_fail(conn, "503 Service Unavailable", "busy", JOB_NOT_NOW);
+        rest_close_conn(conn);      // with the head out: cut short, the browser sees a broken answer
         return;
     }
     if (t == wj::T_FAIL) {
@@ -357,6 +357,7 @@ static void job_poll(void) {
         snprintf(text, sizeof(text), e == wj::E_PATH ? "Not a path of sd:/ or flash:/" : e == wj::E_RESET ? "The MZ-800 was reset" : "The card says %u", (unsigned)e);
         job_fail(conn, e == wj::E_PATH ? "400 Bad Request" : e == FR_NO_PATH || e == FR_NO_FILE ? "404 Not Found" : "500 Internal Server Error",
                  e == wj::E_PATH ? "path" : e == wj::E_RESET ? "reset" : "storage", text);
+        rest_close_conn(conn);
         return;
     }
     // a slice: when the connection has room for it (and the head)
@@ -372,7 +373,7 @@ static void job_poll(void) {
     g_job.ms = rx_ms();
     if (t == wj::T_END) {
         g_job.conn = nullptr;
-        conn->responded = true;     // rest_poll closes it when it is out
+        rest_close_conn(conn);      // the end of the answer is the end of the connection; what is queued still goes out
     }
 }
 
@@ -427,6 +428,9 @@ void rest_api_poll(void) {
 }
 
 static void rest_parse_and_handle(RestConn *conn) {
+#ifdef WEB_DEV
+    if (g_job.conn == conn) return;     // its request is being answered: more bytes are not another one
+#endif
     conn->buffer[conn->len] = '\0';
     const char *header_end = strstr(conn->buffer, "\r\n\r\n");
     if (!header_end) return;
@@ -572,7 +576,7 @@ static void rest_parse_and_handle(RestConn *conn) {
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/files", 13) == 0) {
         static char path[wj::ARG];
-        if (!query_value(uri, "path", path, sizeof(path))) { job_fail(conn, "400 Bad Request", "path", "path= is missing"); return; }
+        if (!query_value(uri, "path", path, sizeof(path))) { job_fail(conn, "400 Bad Request", "path", "path= is missing or too long"); return; }
         job_request(conn, wj::OP_LIST, path);
         return;
     }
