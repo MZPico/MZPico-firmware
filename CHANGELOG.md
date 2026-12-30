@@ -11,6 +11,10 @@ All notable changes to the MZPico firmware.
   they wait for a key; inside it the card runs one slice of a waiting job.
   Nothing is done behind a running program's back. No web function uses it
   yet in a normal build.
+- **One editor at a time (#88).** Setup's unsaved changes have an owner:
+  Setup on the MZ-800 or a browser. While a browser has them, the MZ-800's
+  Setup and the explorer's "add to boot menu" answer "Setup is open in a
+  browser"; a forgotten browser tab gives them back after ten minutes.
 
 ### Internals
 

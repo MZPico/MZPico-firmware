@@ -21,6 +21,9 @@ constexpr uint32_t POLLING_MS = 1000;   // "the MZ-800 is in one of our programs
 enum Op : uint8_t {
     OP_NONE = 0,
     OP_LIST = 1,        // arg: a folder of sd:/ or flash:/. Answer: JSON, see web_job.cpp
+    OP_SETUP_OPEN = 2,  // Setup's draft becomes the browser's. {"ok":true} or why not
+    OP_SETUP_CLOSE = 3, // the browser's draft is dropped
+    OP_SETUP_PAGES = 4, // the page list of this board
 };
 
 enum Take : uint8_t {
@@ -56,3 +59,11 @@ void core1_reset();                         // a Z80 reset: the job is over
 void core1_tidy();
 
 }  // namespace wj
+
+// What the jobs need of the Unicard device (mz_devices/unicard_web.cpp; the
+// host test of the channel has stand-ins). Core 1.
+namespace wjdev {
+uint8_t setup_open();                       // 0 ok, 1 Setup is open on the MZ-800, 2 the MZ-800 has a file open
+void setup_close();
+size_t setup_pages(char* out, size_t size); // JSON array elements
+}

@@ -148,6 +148,31 @@ void core1_idle() {
     if (one.ready.load() != zero.ack.load()) return;    // core 0 still has the last slice
     switch (k_op) {
     case OP_LIST: list_slice(); break;
+    case OP_SETUP_OPEN: {
+        static const char* const WHY[] = {
+            "{\"ok\":true}\n",
+            "{\"ok\":false,\"error\":\"mz\",\"text\":\"Setup is open on the MZ-800\"}\n",
+            "{\"ok\":false,\"error\":\"file\",\"text\":\"The MZ-800 has a file open: try again\"}\n",
+        };
+        const uint8_t r = wjdev::setup_open();
+        const char* a = WHY[r < 3 ? r : 2];
+        strcpy(reinterpret_cast<char*>(one.buf), a);
+        k_finish(T_END, E_OK, strlen(a));
+        break;
+    }
+    case OP_SETUP_CLOSE:
+        wjdev::setup_close();
+        strcpy(reinterpret_cast<char*>(one.buf), "{\"ok\":true}\n");
+        k_finish(T_END, E_OK, 12);
+        break;
+    case OP_SETUP_PAGES: {
+        char* const b = reinterpret_cast<char*>(one.buf);
+        size_t n = static_cast<size_t>(sprintf(b, "{\"ok\":true,\"pages\":["));
+        n += wjdev::setup_pages(b + n, BUF - n - 8);
+        n += static_cast<size_t>(sprintf(b + n, "]}\n"));
+        k_finish(T_END, E_OK, n);
+        break;
+    }
     default: k_finish(T_FAIL, E_PATH, 0); break;
     }
 }

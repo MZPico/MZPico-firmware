@@ -862,6 +862,50 @@ int main() {
         memset(g_sim_ip, 0, 4);
         discard(true);
     }
+    // ---- one editor at a time: the draft has an owner (unicard_web.cpp) ----
+    {
+        open_with(BASE); discard(true);                 // Setup was left: the draft is nobody's
+        const std::string before = file();
+        CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "a browser opens Setup");
+        CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "and again: it is its own");
+        St s = fcmd(form::OP_PAGES, 0, "");
+        CHECK(!s.ok() && s.b[2] == uc::errWEB, "the MZ-800's Setup is told so (PAGES: %02x %02x)", s.b[0], s.b[2]);
+        s = fcmd(form::OP_ROWS, 0, "card");
+        CHECK(!s.ok() && s.b[2] == uc::errWEB, "and its pages too");
+        s = setconfig("psg", "volume", "77");
+        CHECK(!s.ok() && s.b[2] == uc::errWEB && file() == before, "SETCONFIG (the explorer's add to boot menu) is refused, the file untouched");
+        s = audioset(0, 50);
+        CHECK(!s.ok() && s.b[2] == uc::errWEB, "AUDIOSET is refused");
+        s = wifiset("Other", "pw");
+        CHECK(!s.ok() && s.b[2] == uc::errWEB, "WIFISET is refused");
+        s = save();
+        CHECK(!s.ok() && s.b[2] == uc::errWEB, "SAVE from the MZ-800 is refused");
+        s = discard(true);
+        CHECK(!s.ok() && s.b[2] == uc::errWEB && dev->webSetupOpen() == UnicardDevice::WO_OK, "DISCARD from the MZ-800 does not take the browser's draft");
+        cmd(uc::cmdX_INI); s = st4();
+        CHECK(s.ok(), "reading the ini stays free (%02x %02x)", s.b[0], s.b[2]);
+        cmd(uc::cmdX_IDLE); s = st4(); rd(); rd();
+        CHECK(s.ok(), "IDLE is answered");
+        dev->webSetupClose();
+        s = fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+        CHECK(s.ok(), "the browser left: the MZ-800's Setup opens");
+        CHECK(dev->webSetupOpen() == UnicardDevice::WO_MZ, "and now the browser is told");
+        dev->webSetupClose();
+        CHECK(setconfig("psg", "volume", "35").unsaved() && file() == before, "closing from the browser did not take the MZ-800's draft: its change is unsaved");
+        discard(true);
+        CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "Setup left on the MZ-800: the browser may");
+        dev->softReset();
+        s = fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+        CHECK(s.ok(), "a Z80 reset ends the browser's draft");
+        discard(true);
+        // the Z80 holds a file: its FIL is what the ini is read with
+        cmd(uc::cmdOPEN); wr(FA_READ); wstr("sd:/a.dsk"); s = st4();
+        CHECK(s.ok() && dev->webSetupOpen() == UnicardDevice::WO_FILE, "a file open on the MZ-800: not now");
+        cmd(uc::cmdCLOSE);
+        CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "closed: now");
+        dev->webSetupClose();
+        CHECK(file() == before, "none of it touched the file");
+    }
     delete dev;
 
     printf("draft: %d checks, %d failures\n", checks, fails);

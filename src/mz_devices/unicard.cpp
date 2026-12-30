@@ -99,6 +99,7 @@ static inline void trace(char kind, uint8_t hi, uint8_t v) {
 // The card's one Unicard device, for the snapshot after a Z80 reset (the
 // drives have gone back to the ini's images by then)
 static UnicardDevice* g_snapshot_of = nullptr;
+UnicardDevice* UnicardDevice::theCard() { return g_snapshot_of; }
 
 UnicardDevice::UnicardDevice() {
 #ifdef MZPICO_WEB_JOBS
@@ -154,6 +155,7 @@ void UnicardDevice::softReset() {
     // Settings' unsaved changes go first (unicard_draft.cpp: no storage work)
     draftDrop(true);
     draft_open_ = false;
+    draft_owner_ = DraftOwner::NONE;
 #ifdef MZPICO_WEB_JOBS
     wj::core1_reset();          // a web job ends with the session
 #endif
@@ -224,6 +226,7 @@ void UnicardDevice::publishSnapshot() {
         if (cr) cr[1] = 0; else st.mounts[0] = 0;
     }
     st.draft_open = draft_open_ ? 1 : 0;
+    st.draft_owner = static_cast<uint8_t>(draft_owner_);
     snap::publish(st);
 #endif
 }
@@ -335,6 +338,14 @@ void UnicardDevice::onParamByte(uint8_t data) {
 
 void UnicardDevice::onParamsComplete() {
     phase_ = Phase::DONE;
+    // Setup is open in a browser: the configuration is its to change. The
+    // Z80's Setup, the explorer's "add to boot menu" and the sound levels get
+    // told so; reading (GETCONFIG, INI, INICHECK) is free.
+    if (draft_owner_ == DraftOwner::WEB &&
+        (cmd_ == uc::cmdX_SETCONFIG || cmd_ == uc::cmdX_WIFISET || cmd_ == uc::cmdX_AUDIOSET || cmd_ == uc::cmdX_FORM)) {
+        setError(uc::errWEB);
+        return;
+    }
     switch (cmd_) {
     case uc::cmdCHDIR:    cmdChdir(); break;
     case uc::cmdREADDIR:  cmdReaddir(false); break;
@@ -547,8 +558,8 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // byte (0 for now: a program to start will be said here).
     case uc::cmdX_IDLE: {
 #ifdef MZPICO_WEB_JOBS
-        wj::core1_idle();
-        publishSnapshot();
+        wj::core1_idle();           // a job may run device code that sets this command's status:
+        publishSnapshot();          // setOutput below makes it IDLE's own again
 #endif
         uint8_t s[2];
         s[0] = static_cast<uint8_t>(cloud_wifi_state());
@@ -1216,6 +1227,7 @@ void UnicardDevice::cmdForm() {
         // Settings starts with this, once. A draft that is still open is not its own
         draftDrop(false);
         draft_open_ = false;
+        draft_owner_ = DraftOwner::NONE;
         updateDrop();
 #ifdef MZPICO_WIFI_SECRET
         // A plain WiFi password of the ini is scrambled now, in the file
@@ -1226,6 +1238,7 @@ void UnicardDevice::cmdForm() {
 #endif
         // from here on what Settings changes stays in memory (unicard_draft.cpp)
         draft_open_ = true;
+        draft_owner_ = DraftOwner::MZ;
         form_recs_.assign(16 * form::PAGE_SIZE, 0);
         form_recs_.resize(form::pages(form_recs_.data(), 16) * form::PAGE_SIZE);
         form_rec_size_ = form::PAGE_SIZE;

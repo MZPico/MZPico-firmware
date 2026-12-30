@@ -30,6 +30,17 @@ def get(url, timeout=20, **q):
     s.close()
     h, _, t = b.partition(b"\r\n\r\n")
     return int(h.split()[1]) if h.startswith(b"HTTP/") else 0, t
+def post(url):
+    s = socket.create_connection(("127.0.0.1", port), timeout=20)
+    s.sendall(("POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n" % url).encode())
+    b = b""
+    try:
+        while (x := s.recv(65536)): b += x
+    except (ConnectionResetError, socket.timeout): b += b"<cut>"
+    s.close()
+    h, _, t = b.partition(b"\r\n\r\n")
+    try: return int(h.split()[1]), json.loads(t)
+    except ValueError: return 0, t
 def listing(path, **kw):
     c, b = get("/api/v1/files", path=path, **kw)
     try: return c, json.loads(b)
@@ -178,6 +189,52 @@ do("idle", 0)
 time.sleep(1.2)
 st = status()
 check(st["mz"] == "program" and st["mounts"] == "1:sd:/disks/cpm.dsk|2:|Q:sd:/qd|", st)
+
+# ---- Setup's draft has one owner ----
+do("idle", 1); ours()
+check(status()["setup"] == "none")
+c, j = get("/api/v1/setup/pages"); j = json.loads(j)
+check(c == 200 and [p["n"] for p in j["pages"]] == ["Card", "Exit"], c, j)
+check(post("/api/v1/setup:open") == (200, {"ok": True}))
+time.sleep(.05)
+check(status()["setup"] == "web" and status()["draft"] == 1, status())
+check(post("/api/v1/setup:open") == (200, {"ok": True}), "opening again is the same draft")
+check(post("/api/v1/setup:close") == (200, {"ok": True}))
+time.sleep(.05)
+check(status()["setup"] == "none")
+# the MZ-800 has it: the browser is told
+do("owner", 1); time.sleep(.05)
+check(status()["setup"] == "mz")
+c, j = post("/api/v1/setup:open")
+check(c == 200 and j["ok"] is False and j["error"] == "mz", c, j)
+check(post("/api/v1/setup:close") == (200, {"ok": True}) and status()["setup"] == "mz", "closing does not take the MZ-800's draft")
+do("owner", 0)
+# the MZ-800 holds a file
+do("zfile", 1)
+c, j = post("/api/v1/setup:open")
+check(c == 200 and j["ok"] is False and j["error"] == "file", c, j)
+do("zfile", 0)
+# while a program runs: not now
+do("idle", 0); time.sleep(1.2)
+c, j = post("/api/v1/setup:open")
+check(c == 503 and j["error"] == "busy", c, j)
+do("idle", 1); ours()
+# a forgotten tab: ten minutes without a changing call and the draft is dropped - when the MZ-800 polls
+check(post("/api/v1/setup:open") == (200, {"ok": True}))
+do("skip", 9 * 60 * 1000); time.sleep(1.5)
+check(status()["setup"] == "web", "nine minutes: still the browser's")
+do("idle", 0); do("skip", 2 * 60 * 1000); time.sleep(1.5)
+check(status()["setup"] == "web", "over the time, but a program runs: it waits")
+do("idle", 1)
+for _ in range(300):
+    if status()["setup"] == "none": break
+    time.sleep(.02)
+check(status()["setup"] == "none", "eleven minutes and a poll: dropped")
+c, k = listing("sd:/games")
+for _ in range(200):
+    if c == 200: break
+    time.sleep(.02); c, k = listing("sd:/games")
+check(c == 200 and len(k["entries"]) == 7, "the server's own job leaves the channel free")
 
 # ---- a storm: listings and status from four threads while the polls come and go ----
 do("idle", 1)

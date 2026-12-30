@@ -49,7 +49,8 @@ design and the exact contract MZPico follows are in
   (1 not implemented, 2 bad parameter, 3 overflow, 4 no file, 5 busy,
   6 file system — the FatFS code in byte 3, or 20 = `flash:/` is full,
   21 = `sd:/` is full, 7 cloud — the cloud code in
-  byte 3); a real Unicard leaves 0 there.
+  byte 3, 8 Setup is open in a browser — what changes the configuration is
+  refused meanwhile); a real Unicard leaves 0 there.
 - **Long-running commands** (cloud downloads, WiFi scans, NET joins) set
   status bit 6 (in progress); poll the status until it clears.
 

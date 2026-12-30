@@ -46,6 +46,16 @@ int ramdisk_cow_request(const char*) { return 0; } int mz_reset_diag_json(char* 
 int heap_diag_json(char* b, size_t n) { return snprintf(b, n, "{}"); }
 }
 
+#ifdef WEB_DEV
+// the Unicard device's part in the web's jobs (mz_devices/unicard_web.cpp): a draft with an owner
+static std::atomic<int> w_owner{0}; static std::atomic<bool> w_file{false};
+static void w_publish() { snap::State st{}; st.draft_owner = (uint8_t)w_owner.load(); st.draft_open = st.draft_owner != 0; snap::publish(st); }
+namespace wjdev {
+uint8_t setup_open() { if (w_owner == 2) return 0; if (w_owner == 1) return 1; if (w_file) return 2; w_owner = 2; w_publish(); return 0; }
+void setup_close() { if (w_owner == 2) { w_owner = 0; w_publish(); } }
+size_t setup_pages(char* out, size_t size) { return (size_t)snprintf(out, size, "{\"k\":0,\"n\":\"Card\"},{\"k\":7,\"n\":\"Exit\"}"); }
+}
+#endif
 static std::atomic<uint32_t> skipped{0};
 static const auto t0 = std::chrono::steady_clock::now();
 uint32_t rx_ms(void) { return skipped + (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(); }
@@ -93,7 +103,7 @@ int main() {
         if (asking && rx::running()) { rx::poll(); usleep(slow ? slow : 200); } else usleep(200);
 #ifdef WEB_DEV
         // the MZ-800 in the menu: one IDLE command after the other (tests/web_job)
-        if (idling) { wj::core1_idle(); snap::State st{}; snprintf(st.mounts, sizeof(st.mounts), "%s", mounts.c_str()); snap::publish(st); if (idle_us) usleep(idle_us); }
+        if (idling) { wj::core1_idle(); snap::State st{}; snprintf(st.mounts, sizeof(st.mounts), "%s", mounts.c_str()); st.draft_owner = (uint8_t)w_owner.load(); st.draft_open = st.draft_owner != 0; snap::publish(st); if (idle_us) usleep(idle_us); }
 #endif
         pollfd p{0, POLLIN, 0};
         char c;
@@ -125,6 +135,8 @@ int main() {
             else if (a[0] == "idle") { idling = a[1] == "1"; idle_us = a[2].empty() ? 0 : atoi(a[2].c_str()); }
             else if (a[0] == "reset") wj::core1_reset();
             else if (a[0] == "mounts") mounts = a[1];
+            else if (a[0] == "owner") w_owner = atoi(a[1].c_str());      // 1: Setup opened on the MZ-800, 0: left
+            else if (a[0] == "zfile") w_file = a[1] == "1";
             else if (a[0] == "touch") { FIL f; for (int i = 0; i < atoi(a[2].c_str()); i++) { char n[300]; snprintf(n, sizeof(n), a[1].c_str(), i); if (f_open(&f, n, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) { UINT w; f_write(&f, n, i % 50, &w); f_close(&f); } else r = "full"; } }
 #endif
             else r = "?";
