@@ -123,7 +123,8 @@ The card answers simple HTTP requests on port **80** of its IP address
 must be addressed by its IP address, by `mzpico.local` or by the name it gave
 your router - a request under any other name is refused. Both keep web pages
 of other sites, open in a browser on your network, from talking to the card.
-Requests that change something are `POST`; no `GET` changes anything.
+Requests that change something are `POST` (a file is sent with `PUT`); no
+`GET` changes anything.
 
 ```
 curl -H "X-MZPico: 1" http://192.168.1.50/api/status
