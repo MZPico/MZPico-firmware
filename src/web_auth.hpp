@@ -33,17 +33,21 @@ constexpr uint32_t NONCE_MS = 60 * 1000, IDLE_MS = 10 * 60 * 1000, FAIL_MS = 100
 // remembered (a copy; nothing is computed here)
 void boot(const char* enc);
 
+// `peer`: the asker's IPv4 address. Nonces and the wait after a failed login
+// are kept per peer: somebody else's hellos and wrong proofs do not take the
+// owner's nonce or make the owner wait.
 bool is_set();
-void hello(uint8_t salt[SALT], uint8_t nonce[NONCE]);       // salt: zeros when nothing is set
-enum Login : uint8_t { L_OK, L_NO, L_WAIT };                // L_WAIT: a failed try was less than a second ago
-Login login(const uint8_t proof[HASH], uint8_t token[TOKEN]);
+void hello(uint32_t peer, uint8_t salt[SALT], uint8_t nonce[NONCE]);    // salt: zeros when nothing is set
+enum Login : uint8_t { L_OK, L_NO, L_WAIT };                // L_WAIT: this peer's failed try was less than a second ago
+Login login(uint32_t peer, const uint8_t proof[HASH], uint8_t token[TOKEN]);
 bool session(const uint8_t token[TOKEN]);                   // true: it lives (and is not idle now)
 void logout(const uint8_t token[TOKEN]);
-// The record as the ini stores it (before scrambling), and back
+void open_session(uint8_t token[TOKEN]);                    // for the browser that just set the password
+// The record as the ini stores it (before scrambling)
 void record_text(const uint8_t rec[REC], char out[REC_TEXT + 1]);
-// The record is this one now (the job that wrote the ini said so): every
-// session ends, the caller gets the first new one
-void paired(const uint8_t rec[REC], uint8_t token[TOKEN]);
+// The record the card stored (the snapshot's): it is the one checked from
+// now on, and every session of the old one ends. false: not a record
+bool stored(const char* text);
 
 // SHA-256 of a || b (mbedtls on the card)
 void sha256(const uint8_t* a, size_t an, const uint8_t* b, size_t bn, uint8_t out[HASH]);

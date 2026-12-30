@@ -15,6 +15,7 @@ constexpr uint32_t PIECE = 8 * 1024;        // written per poll()
 constexpr uint32_t BEAT_MS = 15000;         // (looking for room on a big card may take seconds)
                                             // no poll() for so long: the page is not open any more
 constexpr unsigned WRONG_CODES = 10;
+constexpr unsigned WRONG_PAIR = 3;      // wrong codes for setting the web password, per session: then that is shut
 
 typedef std::atomic<uint32_t> Word;
 
@@ -35,7 +36,7 @@ static struct {
     char name[NAME_LEN + 1];
     uint32_t size;
     bool replace, check;
-    unsigned wrong;
+    unsigned wrong, wrong_pair;
 } zero;
 
 // ==================== core 1 ====================
@@ -212,7 +213,7 @@ void text(char out[29]) {
 
 void core0_poll() {
     const uint32_t s = one.session.load();
-    if (s != zero.seen.load()) { zero.wrong = 0; zero.seen.store(s); }
+    if (s != zero.seen.load()) { zero.wrong = zero.wrong_pair = 0; zero.seen.store(s); }
 }
 
 bool is_open() {
@@ -223,8 +224,23 @@ bool is_open() {
 
 bool code_ok(const char* code) {
     if (!is_open()) return false;
+    // too many wrong ones: core 1 closes the page at its next poll, and
+    // until then no code is right any more
+    if (zero.alarm.load() == zero.seen.load()) return false;
     if (!strcmp(code, one.code)) return true;
     if (++zero.wrong >= WRONG_CODES) zero.alarm.store(zero.seen.load());
+    return false;
+}
+
+// The same code as the key to the web password (rest_api.cpp, session:pair):
+// it opens the whole card, so it gets far fewer tries - three wrong ones and
+// this page sets no password any more (files are still taken). Four digits
+// and three tries: one chance in 3,333 for somebody on the network who is
+// there while the page waits.
+bool pair_ok(const char* code) {
+    if (!is_open() || zero.alarm.load() == zero.seen.load() || zero.wrong_pair >= WRONG_PAIR) return false;
+    if (!strcmp(code, one.code)) return true;
+    zero.wrong_pair++;
     return false;
 }
 

@@ -317,6 +317,8 @@ private:
     // the configuration answers errWEB; with MZ, the browser is told so.
     enum class DraftOwner : uint8_t { NONE = 0, MZ = 1, WEB = 2 };
     DraftOwner draft_owner_ = DraftOwner::NONE;
+    uint8_t web_seq_ = 0;               // the web password's record as last stored, for the snapshot
+    char web_rec_[55] = {0};
     char* draft_ = nullptr;
     uint16_t draft_pages_ = 0;         // the pages it changes (form::changed_pages); 0 exactly when draft_ is nullptr
     uint8_t place_ = 0;                // the next Save writes to this volume (cfgpage::Place); 0 = to the file in use

@@ -54,9 +54,17 @@ uint8_t UnicardDevice::webPasswordStore(const char* record_text) {
     if (!wifi_secret::encode(record_text, enc)) return WS_FAILED;
     if (ini_edit::file(fil_, fno_, picoConfigPath.c_str(), "cloud", "web_password_enc", enc) != FR_OK) return WS_FAILED;
     if (draft_) {
+        // (no memory for this: the file has the record, and a later Save of
+        // the draft takes it out again - the next start then has no password
+        // and one is set anew. Rare, and it fails closed.)
         draftBegin();
         draftEnd(draftKey("cloud", "web_password_enc", enc));
     }
+    // core 0 takes the record from the snapshot: what is checked from now on
+    // is what the file holds, whatever became of the request that brought it
+    snprintf(web_rec_, sizeof(web_rec_), "%s", record_text);
+    web_seq_++;
+    publishSnapshot();
     return WS_OK;
 #else
     (void)record_text;
