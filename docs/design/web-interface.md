@@ -18,13 +18,15 @@ Decided (Martin, 2026-12-29):
    engine ([settings-forms.md](settings-forms.md)) wherever the engine has
    the page; no second design of the forms.
 2. A password is **mandatory at first use**.
-3. All of steps 0-4 below go into the next release.
+3. All steps of the table below go into the next release (the tape deck,
+   step 5, if its hardware check is good).
 4. The page lives **in the firmware only** (no override from the SD card).
 5. (2026-12-30) **The card holds the Z80 by /WAIT only while a device is
    handling a request the Z80 made, never on its own.**
 6. (2026-12-30) What must work while a program runs is done **by core 0**:
-   status, the tape deck, reading files. Everything else waits for the
-   MZ-800 to be in the menu, the explorer or Setup.
+   status, the log, and the tape deck playing a tape that was inserted
+   before. Everything else waits for the MZ-800 to be in the menu, the
+   explorer or Setup.
 
 ## What others do
 
@@ -115,7 +117,7 @@ access, rdrtest under holds.
 
 | | Core 0 | Core 1 |
 |---|--------|--------|
-| owns | the web server, sessions, the status snapshot, the log, **the tape deck** (an audio source: audio runs on core 0), and **a read-only way to files** (new: "Core 0 reads files") | the ini and its draft, Setup's engine, the mounts, every write to storage, the firmware update |
+| owns | the web server, sessions, the status snapshot (a copy core 1 publishes), the log, **the tape deck** (an audio source: audio runs on core 0) and **the sectors of a leased file** (new: "Core 0 reads a leased file") | FatFS and everything in it, the ini and its draft, Setup's engine, the mounts, the firmware update |
 | works | always | while the Z80 is in a port access of the card |
 | so the browser can | at any time, also while a program runs | only while the MZ-800 is in the menu, the explorer or Setup (they poll the card) |
 
@@ -123,10 +125,10 @@ For the user:
 
 | Always | Only with the MZ-800 in the menu, explorer or Setup |
 |--------|------------------------------------------------------|
-| status | all Setup pages, save, discard, restart |
-| the tape deck: play, pause, rewind, pick a block | upload, delete, rename, new folder |
-| browse folders, download files (sd:/ first) | mount and eject images, the boot menu |
-| the log | the firmware update |
+| status, what is mounted | all Setup pages, save, discard |
+| the log | browse folders, download, upload, delete, rename, new folder |
+| the tape deck: play, pause, rewind, pick a block of the inserted tape | insert a tape; mount and eject images; the boot menu |
+| restart the card | the firmware update (the check for a new version: always) |
 
 The page shows which half is there: the snapshot says "the MZ-800 is in the
 menu / is running a program", and the right half's controls are greyed with
@@ -137,19 +139,26 @@ that reason instead of failing.
 A request of the right half becomes a **job** for core 1. One job at a time.
 Core 0 writes the request (an operation code and its arguments, at most a few
 hundred bytes) and publishes a request number; core 1 writes the answer into
-a shared buffer and publishes "answered" (one writer per field, numbers
-instead of locks, core 1 never waits for core 0 - as in
-[receive-files.md](receive-files.md)). Long answers and file bodies go in
-**slices**: one storage operation, at most 8 KB, and the job keeps a cursor.
+a shared buffer of 4 KB and publishes "answered" (one writer per field,
+numbers instead of locks, core 1 never waits for core 0 on this channel - as
+in [receive-files.md](receive-files.md)). Long answers and file bodies go in
+**slices**, and the job keeps a cursor.
 
-**Core 1 runs a slice inside a status read of the Unicard ports**, at a
-command boundary (no stream running, no parameter half sent, no answer
-undelivered), under that read's EXWAIT - as file commands do. Today only the
-**explorer** reads the status while it idles (the WiFi icon, about 8 times a
-second). The menu and Setup sit in the keyboard scan, so they get an **idle
-poll** (`external/manager`: one status read every so many keyboard scans,
-20-50 a second). A slice that writes to the SD card can take tens of
-milliseconds; the keyboard scan must not lose a short key tap to it.
+**Core 1 runs a slice inside a command of its own**, a new Unicard command
+"idle poll" that the manager's programs send while they wait for a key
+(`external/manager`: the menu and Setup get it, 20-50 a second; the explorer
+sends it in place of its WiFi status read, which the answer includes). The
+work is then the request itself: the Z80 asked the card "anything to do?" and
+waits for that. A slice does **not** hide in the status read of whatever
+program happens to talk to the Unicard ports - MZIX or a loader would get
+somebody else's SD write inside its read. The command also tells the card,
+without guessing, that the MZ-800 is in one of our programs, and carries the
+answer "start this file" for step 4.
+
+A slice is one storage operation and is sized by the volume: 4 KB on sd:/,
+one 512-byte sector group on flash:/, where a write is sector erases and a
+map sync (over 100 ms for 8 KB). The keyboard scan must not lose a short key
+tap to a slice: the poll is sent right after a scan found nothing new.
 
 Work riding on accesses to *other* devices (a floppy read of a game that
 asks for the next disk) fits the rule but stretches a transfer the program
@@ -175,44 +184,55 @@ What the protocol needs beyond Receive's:
 - Receive's one-way ring becomes the job module's file buffer, and Receive's
   page a user of it.
 
-### Core 0 reads files
+### Core 0 reads a leased file
 
-New, and a piece of work of its own (design, independent review and host
-tests before anything depends on it). Today the storage is **single-context
-by design**: FatFS is built without re-entrancy, the SD driver and
-`flash_fs.c` assume one caller, and that rule is what protects the data.
+What must be read while a program runs is one thing: the tape in the deck
+(about 150 bytes a second). For that, **core 0 never calls FatFS**. The
+filesystem stays single-context, as it is built (`FF_FS_REENTRANT` 0, the
+window and FAT state of a volume, the open-file table, the current
+directory), and nothing can damage a file.
 
-What is wanted: core 0 can open a file or a directory **read-only**, read it
-in small pieces, and close it - for the tape deck (about 150 bytes a second),
-for browsing and for downloads - while core 1 keeps serving the bus.
+- **The lease.** When a tape is inserted - a job, so at menu time - core 1
+  resolves the file to its list of cluster runs on the card (the fast-seek
+  table FatFS already builds, `FF_USE_FASTSEEK`), and hands core 0 that list
+  with the file's size: start sector and length per run, a bounded number of
+  runs (a file in more pieces is refused: "copy it to the card again").
+  No file handle stays open: an open handle would make FatFS refuse core 1's
+  own writes, renames and deletes of that file, and some of those paths do
+  not report the refusal (a Quick Disk save over it would be lost).
+- **The read.** Core 0 reads raw sectors of the lease through the SD driver,
+  which is serialised by its own mutex already. Core 1 finding that mutex
+  taken waits for one sector read (about a millisecond) - inside a port
+  access with the Z80 held, or, in the two places core 1 touches storage
+  outside one (the flush of a Z80 reset, a card restart), for that same
+  millisecond.
+- **Staleness.** Every write core 1 makes to the volume bumps a generation
+  number; a lease remembers the one it was made under and is dead when they
+  differ (the tape stops: "the card was written to, insert the tape again").
+  Coarse on purpose: correct without knowing which clusters moved.
+- **sd:/ only.** A tape on flash:/ is copied to RAM at insert (if it fits) or
+  refused.
+- **The reset escape hatch** flushes from an interrupt on core 0 and would
+  meet the SD mutex held by the very thread it interrupted. The reset
+  interrupt is masked while core 0 holds the mutex (one sector), and taken
+  right after.
+- **Core 0's stack**: a raw sector read needs the SD driver's depth only, not
+  FatFS's. To be measured against [core-stacks.md](core-stacks.md) (#46); if
+  it does not fit, the read runs on a static stack of its own, from the main
+  loop, never from an lwIP callback.
+- **Audio**: an SD read busy-waits (1-6 ms measured) and stalls core 0's main
+  loop, which also fills the audio buffers. See the tape deck: it must not
+  depend on the main loop being on time.
 
-The shape, to be worked out:
-
-- **One lock around the storage**, taken by core 0 for one short operation at
-  a time (a directory entry, a block of a file) and by core 1 for each of its
-  operations. When core 1 finds it taken it waits - inside a port access,
-  with the Z80 already held: the rule is kept, a file access now and then
-  takes a few milliseconds longer. Core 0 never holds it across network I/O.
-- **sd:/ first.** flash:/ is harder: core 1 erases and rewrites its sectors
-  and its map, and a flash operation stops the other core
-  ([CLAUDE.md](../../CLAUDE.md), "Flash filesystem"). Until that is designed,
-  flash:/ is browsed through jobs only.
-- **What core 0 may see changing under it**: a file core 1 is writing, a
-  folder mounted as a floppy with unsaved staging, an image being formatted.
-  Read-only handles and FatFS's own file lock give "busy", not garbage -
-  to be shown per case, not assumed.
-- **Core 0's stack** is nearly full ([core-stacks.md](core-stacks.md), #46)
-  and FatFS with the SD driver needs about 1.4 KB: the reading runs on a
-  stack of its own (a static block, entered like
-  `core_stack_call_borrowed`), from the main loop, never from an lwIP
-  callback.
-- **The reset escape hatch** flushes from an interrupt on core 0: it must
-  not run into core 0's own half-done read.
-
-If its review finds the risk too high, the fallback is: the tape deck loads a
-whole tape into RAM when it is inserted (a limit on its size), and files are
-browsed only while the MZ-800 polls. The split above then shrinks on its
-left side; nothing else changes.
+**Not planned, and what it would take**: browsing and downloading at any
+time means FatFS itself called from core 0 - a lock at FatFS level
+(`FF_FS_REENTRANT` with mutex hooks, not one at the sector layer), a timeout
+path at every call site on core 1, handles never kept between operations,
+the escape hatch changed in two places (the flush from the interrupt against
+a lock held by the thread, and core 1 parked inside a flash write that holds
+the volume lock), and waits in core 1's reset path that a failing card can
+stretch to seconds. A review of this document found that list; it is why the
+lease was chosen.
 
 ## The page
 
@@ -244,19 +264,23 @@ and `text` (for the user).
 |------|------|------|
 | `GET /` | the page | core 0 |
 | `GET status` | the snapshot | core 0 |
-| `POST session:hello`, `session:login`, `session:pair`, `session:password` | see Security | core 0 |
+| `POST session:hello`, `session:login` | see Security | core 0 |
+| `POST session:pair`, `session:password` | the pairing code is shown by Setup; the password is stored in the ini | job |
 | `GET setup/pages`, `GET setup/page?name=`, `GET setup/choices?page=&row=` | `form::pages`, `form::build` with every row's whole field, a row's values (read-only) | job |
-| `GET wifi/scan`, `POST wifi:join`, `POST clock:set`, `POST sound:test` | the special pages: what WIFISCAN, WIFISET, the clock commands and AUDIOSET do | job |
+| `GET wifi/scan` | the networks in reach | core 0 |
+| `POST wifi:join`, `POST clock:set`, `POST sound:test` | the special pages: what WIFISET, the clock commands and AUDIOSET do | job |
 | `POST setup:set`, `setup:save`, `setup:discard` | `form::plan`, SAVE, DISCARD | job |
 | `GET setup/dir?...` | the file picker's window | job |
 | `GET config/ini`, `PUT config/ini`, `POST config:check` | download, upload (to the draft, checked), the ini check | job |
-| `POST card:restart` | as Setup's restart | job |
-| `GET files?path=`, `GET file?path=` | browse and download: sd:/ at any time, flash:/ through a job | core 0 (sd:/), job (flash:/) |
-| `PUT file?path=`, `POST files:mkdir`, `:rename`, `:delete` | the rest of the file manager | job, sliced |
-| `GET tape`, `POST tape:insert`, `:play`, `:pause`, `:rewind`, `:seek` | the tape deck (Deluxe; see Tape deck) | core 0 |
-| `GET drives`, `POST drives:mount`, `:eject` | floppy 1-4 and Quick Disk, as FDDMOUNT | job |
+| `POST card:restart` | as Setup's restart (`request_card_restart`) | core 0 |
+| `GET files?path=`, `GET file?path=`, `PUT file?path=`, `POST files:mkdir`, `:rename`, `:delete` | the file manager; sd:/ and flash:/ (cloud:/ is not in it) | job, sliced |
+| `POST tape:insert` | resolves the file to a lease | job |
+| `GET tape`, `POST tape:play`, `:pause`, `:rewind`, `:seek` | the tape deck (Deluxe; see Tape deck) | core 0 |
+| `GET drives` | what is mounted (the snapshot) | core 0 |
+| `POST drives:mount`, `:eject` | floppy 1-4 and Quick Disk, as FDDMOUNT | job |
 | `GET menu`, `POST menu:...` | the boot menu, through the Menu page of Setup | job |
-| `GET update`, `POST update:check`, `:install`, `PUT update/file` | the signed update of [firmware-update.md](firmware-update.md); no second path to the flash | job, sliced |
+| `POST update:check` | is there a newer version (network) | core 0 |
+| `GET update`, `POST update:install`, `PUT update/file` | the signed update of [firmware-update.md](firmware-update.md); no second path to the flash | job, sliced |
 | `GET log?since=` | the boot and run log (see Log) | core 0 |
 | `POST run?path=`, `PUT run` | start a program on the MZ-800 (see Extras) | job + the Z80 |
 
@@ -389,17 +413,27 @@ as a setting. Setup's WiFi page shows the address to type.
   the two-way file buffer (taken while a file moves, 4-16 KB), the snapshot
   (< 512 B), two sessions (< 100 B). JSON is written by a small streaming
   writer into the answer buffer; nothing builds a document in the heap.
+- A lease: the run list (a few hundred bytes) and one sector buffer on
+  core 0; the tape's pulse queue.
 - Stack: job code runs on core 1 under the budget of a Unicard command
   (check with `scripts/stack_depth` per job); core 0's request path must not
   get deeper than `rest_parse_and_handle` is today (its `sscanf` goes: #74).
 
-## Log
+## The snapshot and the log
 
-`printf` goes nowhere in MZ-800 mode today. A 2 KB ring (core 1 and core 0
-write, core 0 reads) keeps the last lines; `GET log` gives them. Boot
-messages ("device skipped: no memory", ini errors) become visible for the
-first time. The page shows a red banner while the ini check of the last boot
-had errors.
+**The snapshot** is core 1's state as core 0 may show it: what is mounted
+where, who holds the draft and which pages are unsaved, whether the MZ-800
+is in one of our programs (the idle poll came within the last second) or
+running something else. Core 1 writes it when one of these changes, under a
+sequence number (written odd, the fields, written even: core 0 reads again
+when it saw an odd number or two different ones). Version, board, uptime,
+WiFi, heap and stack marks are core 0's own.
+
+**The log.** `printf` goes nowhere in MZ-800 mode today. Each core gets a
+1 KB ring of its last lines (one writer each); `GET log` merges them by
+time. Boot messages ("device skipped: no memory", ini errors) become visible
+for the first time. The page shows a red banner while the ini check of the
+last boot had errors.
 
 ## Tape deck (Deluxe)
 
@@ -410,18 +444,28 @@ its own (its issue has the details); what it asks of this design:
 
 - it is an audio source on core 0 and is controlled from the browser at any
   time - while the game sits in its tape loop and never touches the card;
-- it reads its file through "Core 0 reads files" (a tape is read at about
-  150 bytes a second), or, in the fallback, from RAM;
+- it reads its file through a lease ("Core 0 reads a leased file"); a tape is
+  inserted at menu time and then played at any time;
+- **it must not depend on core 0's main loop being on time.** Audio is two
+  128-frame buffers the main loop fills; when it is late (an SD read, a
+  flash operation of core 1 that parks core 0, WiFi work) the interrupt
+  plays the old buffer again - a click for a sound chip, 2.9 ms of wrong
+  pulses and a checksum error for a tape. The deck needs its pulses rendered
+  ahead (a queue seconds deep that the interrupt drains) and an underrun
+  counter shown on the page;
 - **control is manual**, as with a real recorder on that jack: the MZ-800
   cannot start or stop it (with the jack in use the sense line reads
   "running" - Martin - so the ROM never switches the motor and never waits
   for PLAY). Baseline: the tape keeps running, block after block with a
   pause between, and the page has play, pause, rewind and the block list.
 - Formats: MZF (one block) and MZT (several). The standard Sharp pulses
-  (about 240 and 460 microseconds) are rendered by the sound engine's
-  sub-sample edges; speed and polarity are settings.
-- The output is shared with the sound chips: tape on one stereo channel,
-  sound on the other, or the cable is moved.
+  (about 240 and 460 microseconds; 10.6 and 20 samples at 44.1 kHz, well
+  inside the ROM's margin) are rendered by the deck itself; speed and
+  polarity are settings.
+- The output is shared with the sound chips: tape hard-panned to one stereo
+  channel and the chips to the other, or the cable is moved. The mixer
+  divides by the number of sources today, so the tape's level would drop to
+  a third with both chips present: the tape channel is mixed apart.
 
 Not known yet, to be found on hardware before it is promised: the level and
 polarity the READ input needs; whether the ROM's read loop can be recognised
@@ -434,8 +478,7 @@ Saving to tape is not possible: the card has no audio input.
 
 - **Run on the MZ-800**: drop an MZF (or pick a file on the card) in the
   browser and the MZ-800 starts it - when it sits in the menu or the
-  explorer, which ask the card "anything to start?" in the poll they do
-  already. Needs a small change in `external/manager`. While a program runs
+  explorer, which ask the card "anything to start?" in their idle poll. Needs a small change in `external/manager`. While a program runs
   the answer is "the MZ-800 is busy" (the card cannot reset the Z80).
 - **Live text screen** (Deluxe): the memory-write snoop sees writes to the
   text VRAM in MZ-700 mode. Whether a faithful mirror can be kept is **not
@@ -450,15 +493,15 @@ Saving to tape is not possible: the card has no audio input.
 | Step | Contents | Test build proves |
 |------|----------|-------------------|
 | 0a | **done** - the spike (#87): holding the Z80 by itself works and is not used | the rule above |
-| 0b | core 0 reads files (sd:/): design, independent review, host tests under two threads, then the code | downloads and browsing while a program runs, no bus errors (rdrtest), no file damage |
-| 0c | the draft and ini access out of the command object, with the owner lock; own file objects for jobs; the job protocol; idle polls in the menu and Setup (`external/manager`) | Setup on the MZ-800 unchanged; jobs run while the menu idles |
+| 0b | the idle-poll command and the job channel (protocol, slices per volume, cancel); the snapshot core 1 publishes; idle polls in the menu and Setup (`external/manager`) | a job runs while the menu idles; rdrtest clean; keys feel as before |
+| 0c | the draft and ini access out of the command object, with the owner lock; own file objects for jobs | Setup on the MZ-800 unchanged |
 | 0d | the server: streaming sender, three connections, port 80; security (header, Host, pairing code, password, sessions); the old calls behind it | nothing answers without a session; a 30 KB page loads |
 | 0e | page pipeline, snapshot, Status section, `mzpico.local` if its cost is acceptable | status is live while a game runs |
 | 1 | the generic Setup pages (with the read-only choice list), the WiFi, Clock and Exit pages and the test tone in the browser, ini download/upload/check, restart, one editor at a time | Setup complete from the browser |
-| 2 | Files (browse and download at any time; the rest through jobs), Drives, Boot menu | file manager and mounts |
+| 2 | Files, Drives, Boot menu | file manager and mounts |
 | 3 | Update, Log, the ini-error banner | update from the browser |
 | 4 | Run on the MZ-800, live screen (investigation), API document | |
-| 5 | Tape deck (Deluxe): after its hardware check of level and polarity | a multi-part tape game loads |
+| 5 | Tape deck (Deluxe): the lease, the underrun-proof audio path, the deck; after its hardware check of level and polarity | a multi-part tape game loads |
 
 Every step: host tests in `tests/` (the forms as JSON against the same
 expectations as `tests/unicard_sim`, the session and header rules, the job
@@ -467,16 +510,17 @@ review of each pull request, and a hardware test build.
 
 ## Risks
 
-1. **Core 0 reads files**: it gives up "one core only" for the storage. A
-   locking mistake damages files. It gets its own design, review and tests,
-   and has a fallback.
+1. **The lease**: core 0 on the SD bus beside core 1. No file can be damaged
+   (it only reads, by sector), but the mutex wait in core 1's reset path,
+   the escape hatch and a stale lease have to be shown right, on the host and
+   on hardware.
 2. **RAM on Deluxe W** with the default devices: the answer buffer and the
    ring come on top of the 5.1 KB the packed images took.
 3. **Core 0 stack** (#46): more code under the lwIP callbacks. Requests are
    parsed in the callback as today and answered from the main loop.
 4. **Two editors** of one draft: the lock must survive a browser that
    disappears and a Z80 reset.
-5. **Page size**: 30 KB is tight for seven sections; the file manager and the
+5. **Page size**: 30 KB is tight for eight sections; the file manager and the
    forms are the big parts.
 6. **The refactoring of step 0c** touches the draft and the Unicard device,
    the best-tested code of the card; `tests/unicard_sim` has to hold
@@ -492,8 +536,15 @@ review of each pull request, and a hardware test build.
   core 1 on its own works, and is ruled out as a concept; riding on other
   devices' accesses is not planned. The tape deck was raised as a coming
   feature that must be controlled while a game waits for tape. Both together
-  moved the work that must be possible at any time to core 0 ("The split",
-  "Core 0 reads files").
+  moved the work that must be possible at any time to core 0 ("The split").
+  A second independent review the same day: FatFS called from both cores
+  would need a lock at FatFS level and break the reset escape hatch in two
+  ways, and an open read handle makes core 1's own writes fail, some of them
+  silently - so core 0 reads sectors of a leased file and never calls FatFS,
+  and browsing moved back to menu time. Also from it: jobs run in a command
+  of their own, not in any status read; the snapshot's source; a ring per
+  core for the log; the tape deck's need for audio that survives a late main
+  loop; several entries of the API table.
 
 ## What the reviews changed
 
