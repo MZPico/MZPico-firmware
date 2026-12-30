@@ -99,7 +99,10 @@ static inline void trace(char kind, uint8_t hi, uint8_t v) {
 // The card's one Unicard device, for the snapshot after a Z80 reset (the
 // drives have gone back to the ini's images by then)
 static UnicardDevice* g_snapshot_of = nullptr;
-UnicardDevice* UnicardDevice::theCard() { return g_snapshot_of; }
+// The device whose IDLE a job runs in: its draft, its ini (with two Unicard
+// sections it is the one the polling program talks to)
+static UnicardDevice* g_idle_dev = nullptr;
+UnicardDevice* UnicardDevice::theCard() { return g_idle_dev; }
 
 UnicardDevice::UnicardDevice() {
 #ifdef MZPICO_WEB_JOBS
@@ -417,6 +420,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         // imitates, they do that themselves)
         if (draft_open_) draftDrop(false);
         softReset();
+        publishSnapshot();          // the owner is nobody now: no IDLE need follow (another program's RESET)
         break;
     case uc::cmdASCII:   cnv_ = false; setOk(); break;
     case uc::cmdSHASCII: cnv_ = true;  setOk(); break;
@@ -521,6 +525,10 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     case uc::cmdX_INFO:       cmdInfo(); break;
     case uc::cmdX_WIFISCAN:   cmdWifiScan(); break;
     case uc::cmdX_RESTART:                     // see card_info.hpp
+        // Setup is open in a browser: a restart from the MZ-800 would throw
+        // its unsaved changes away without a word (the MZ-800's Setup, which
+        // is refused, still offers "Restart the card")
+        if (draft_owner_ == DraftOwner::WEB) { setError(uc::errWEB); break; }
         // The restart (flush, reboot) starts only once the Z80 has read the
         // whole status of this command (status read, sts_pos_ reaching 4):
         // started at once, the flush stops core 1 serving, and the Z80's
@@ -558,6 +566,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // byte (0 for now: a program to start will be said here).
     case uc::cmdX_IDLE: {
 #ifdef MZPICO_WEB_JOBS
+        g_idle_dev = this;
         wj::core1_idle();           // a job may run device code that sets this command's status:
         publishSnapshot();          // setOutput below makes it IDLE's own again
 #endif

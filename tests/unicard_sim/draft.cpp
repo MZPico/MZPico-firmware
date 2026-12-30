@@ -4,6 +4,7 @@
 // save, a discard and a Z80 reset. The Pico W code paths (WIFI_SECRET_SIM).
 // malloc is wrapped (run.sh, -Wl,--wrap=malloc): any allocation can fail.
 #include "unicard.hpp"
+#include "web_job.hpp"
 #include "clock.hpp"
 #include "config.hpp"
 #include "device.hpp"
@@ -881,7 +882,9 @@ int main() {
         s = save();
         CHECK(!s.ok() && s.b[2] == uc::errWEB, "SAVE from the MZ-800 is refused");
         s = discard(true);
-        CHECK(!s.ok() && s.b[2] == uc::errWEB && dev->webSetupOpen() == UnicardDevice::WO_OK, "DISCARD from the MZ-800 does not take the browser's draft");
+        CHECK(!s.ok() && s.b[2] == uc::errWEB && dev->draftOwner() == 2, "DISCARD from the MZ-800 does not take the browser's draft (owner %u)", dev->draftOwner());
+        cmd(uc::cmdX_RESTART); s = st4();
+        CHECK(!s.ok() && s.b[2] == uc::errWEB && dev->draftOwner() == 2, "RESTART from the MZ-800 is refused: it would throw the browser's changes away");
         cmd(uc::cmdX_INI); s = st4();
         CHECK(s.ok(), "reading the ini stays free (%02x %02x)", s.b[0], s.b[2]);
         cmd(uc::cmdX_IDLE); s = st4(); rd(); rd();
@@ -895,9 +898,47 @@ int main() {
         discard(true);
         CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "Setup left on the MZ-800: the browser may");
         dev->softReset();
+        CHECK(dev->draftOwner() == 0, "a Z80 reset ends the browser's draft");
         s = fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
-        CHECK(s.ok(), "a Z80 reset ends the browser's draft");
+        CHECK(s.ok() && dev->draftOwner() == 1, "and the MZ-800's Setup opens");
         discard(true);
+        CHECK(dev->draftOwner() == 0, "left: nobody's");
+        // another program's RESET command (0x00) ends it too
+        CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK && dev->draftOwner() == 2, "the browser again");
+        cmd(uc::cmdRESET);
+        CHECK(dev->draftOwner() == 0, "the Unicard RESET command ends the browser's draft");
+
+        // ---- the whole way: core 0 asks, the Z80's IDLE runs the job in this device ----
+        { const uint8_t* d = nullptr; size_t n = 0;
+          CHECK(wj::ask(wj::OP_SETUP_OPEN, ""), "core 0 asks for Setup");
+          CHECK(wj::take(&d, &n) == wj::T_WAIT && dev->draftOwner() == 0, "nothing happens before the MZ-800 asks");
+          cmd(uc::cmdX_IDLE); s = st4(); const uint8_t wifi = rd(), flags = rd();
+          CHECK(s.ok() && s.b[1] == uc::cmdX_IDLE && s.b[2] == 2 && flags == 0, "IDLE's own answer follows the job (%02x %02x %02x, wifi %u)", s.b[0], s.b[1], s.b[2], wifi);
+          CHECK(wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n) == "{\"ok\":true}\n" && dev->draftOwner() == 2, "the job opened Setup for the browser");
+          wj::sent();
+          CHECK(!fcmd(form::OP_PAGES, 0, "").ok(), "and the MZ-800 is refused");
+          CHECK(wj::ask(wj::OP_SETUP_PAGES, ""), "the page list");
+          cmd(uc::cmdX_IDLE); st4(); rd(); rd();
+          CHECK(wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n).find("{\"k\":0,\"n\":\"Card\"}") != std::string::npos && std::string((const char*)d, n).find("\"n\":\"Exit\"}]}") != std::string::npos, "comes as JSON: %.60s", n ? (const char*)d : "");
+          wj::sent();
+          CHECK(wj::ask(wj::OP_SETUP_CLOSE, ""), "closing");
+          cmd(uc::cmdX_IDLE); st4(); rd(); rd();
+          CHECK(wj::take(&d, &n) == wj::T_END && dev->draftOwner() == 0, "the job closed it");
+          wj::sent();
+          // a file open on the Z80 when the job runs: told so, and IDLE's answer is still its own
+          cmd(uc::cmdOPEN); wr(FA_READ); wstr("sd:/a.dsk"); st4();
+          CHECK(wj::ask(wj::OP_SETUP_OPEN, ""), "asked with a file open");
+          cmd(uc::cmdX_IDLE); s = st4(); rd(); rd();
+          CHECK(s.ok() && wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n).find("\"error\":\"file\"") != std::string::npos && dev->draftOwner() == 0, "refused: a file is open");
+          wj::sent();
+          cmd(uc::cmdCLOSE); }
+
+        // ---- a plain WiFi password is scrambled when a browser opens Setup, as when the MZ-800 does ----
+        dev->softReset();
+        writefile(INI, BASE + "wifi_password=plainpassword\r\n");
+        CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK && !has("wifi_password=plainpassword") && has("wifi_password_enc="), "the plain password went scrambled into the file");
+        dev->webSetupClose();
+        writefile(INI, before);
         // the Z80 holds a file: its FIL is what the ini is read with
         cmd(uc::cmdOPEN); wr(FA_READ); wstr("sd:/a.dsk"); s = st4();
         CHECK(s.ok() && dev->webSetupOpen() == UnicardDevice::WO_FILE, "a file open on the MZ-800: not now");
