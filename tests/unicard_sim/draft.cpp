@@ -885,8 +885,8 @@ int main() {
         CHECK(!s.ok() && s.b[2] == uc::errWEB && dev->draftOwner() == 2, "DISCARD from the MZ-800 does not take the browser's draft (owner %u)", dev->draftOwner());
         cmd(uc::cmdX_RESTART); s = st4();
         CHECK(!s.ok() && s.b[2] == uc::errWEB && dev->draftOwner() == 2, "RESTART from the MZ-800 is refused: it would throw the browser's changes away");
-        cmd(uc::cmdX_INI); s = st4();
-        CHECK(s.ok(), "reading the ini stays free (%02x %02x)", s.b[0], s.b[2]);
+        cmd(uc::cmdX_INI); wr(0); wstr(""); s = st4();     // the whole command: mode 0, the sections as a stream
+        CHECK((s.b[0] & 0x84) == 0x04, "reading the ini stays free: INI streams its records (%02x %02x)", s.b[0], s.b[2]);
         cmd(uc::cmdX_IDLE); s = st4(); rd(); rd();
         CHECK(s.ok(), "IDLE is answered");
         dev->webSetupClose();
