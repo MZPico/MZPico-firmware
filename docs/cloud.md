@@ -128,8 +128,28 @@ Requests that change something are `POST` (a file is sent with `PUT`); no
 
 ```
 curl -H "X-MZPico: 1" http://192.168.1.50/api/status
-curl -H "X-MZPico: 1" -X POST http://192.168.1.50/api/ramdisk/clear
 ```
+
+**Requests that change something need a session** (new after v0.8.0): the
+RAM disk actions, `/api/command`, and everything under `/api/v1/` (the web
+interface, in work). A session needs the card's web password:
+
+1. **Set the password once**, standing at the MZ-800: open **Setup →
+   Receive**, press **Start** - it shows a code - and run
+   `scripts/mzpico_web.py 192.168.1.50 pair <code> <password>`.
+   The same sets a new password when the old one is forgotten.
+2. **Log in**: `scripts/mzpico_web.py 192.168.1.50 login <password>` prints a
+   token, good until it was unused for ten minutes.
+3. Send it with the call:
+
+```
+curl -H "X-MZPico: 1" -H "X-MZPico-Token: <token>" -X POST http://192.168.1.50/api/ramdisk/clear
+```
+
+The password itself is never sent to the card, only a hash of it. This keeps
+other people on your network and web pages out; it does not protect against
+someone who can listen to your network's traffic.
+
 
 | Request | Answer |
 |---------|--------|

@@ -13,6 +13,12 @@ All notable changes to the MZPico firmware.
   something are `POST` only (`/api/ramdisk/clear`, `/api/command`): a web
   page of another site, open in a browser on your network, can no longer
   talk to the card. **Scripts that call the API need the header added.**
+- **A password for the web interface (#89).** Calls that change something
+  need a session now. The password is set from a PC with the code that
+  **Setup → Receive → Start** shows (`scripts/mzpico_web.py <address> pair
+  <code> <password>`), so only someone at the MZ-800 can set or replace it;
+  it is never sent to the card, only a hash. Reading the status and
+  receiving files work as before.
 - **The card works for a web request only when the MZ-800 asks it to (#99).**
   A new Unicard command, IDLE, sent by the menu, the explorer and Setup while
   they wait for a key; inside it the card runs one slice of a waiting job.

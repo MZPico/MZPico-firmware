@@ -60,6 +60,12 @@ void UnicardDevice::receiveSet(const char* key, const char* val, form::Plan& p) 
         if (more ? !rx::running() : rx::running() && val[0]) { setError(uc::errBAD_PARAM); return; }
         bool ended = false;
         if (more) {
+#ifdef MZPICO_WEB_JOBS
+            // the Z80 asks again and again while this page waits: the web's
+            // jobs get their slice here as in IDLE (a browser sets its
+            // password with this page's code - that job runs now)
+            webJobSlice();
+#endif
             rx::poll();
             ended = !rx::running();                     // by itself: text() says why
         } else if (rx::running()) {                     // ESC

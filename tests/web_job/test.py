@@ -1,5 +1,5 @@
 """See run.sh: test.py CARD NAME"""
-import json, socket, subprocess, sys, threading, time, urllib.parse
+import hashlib, json, os, socket, subprocess, sys, threading, time, urllib.parse
 
 checks = fails = 0
 def check(c, *say):
@@ -29,7 +29,7 @@ def get1(url, timeout=20, **q):
     """(status, body) of GET path; the body is read until the card closes"""
     s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
     u = url + ("?" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote) if q else "")
-    s.sendall(("GET %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n" % u).encode())
+    s.sendall(("GET %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%s\r\n" % (u, TOKEN)).encode())
     b = b""
     try:
         while (x := s.recv(65536)): b += x
@@ -39,9 +39,10 @@ def get1(url, timeout=20, **q):
     s.close()
     h, _, t = b.partition(b"\r\n\r\n")
     return int(h.split()[1]) if h.startswith(b"HTTP/") else 0, t
-def post(url):
+TOKEN = ""                                   # "X-MZPico-Token: ...\r\n" once there is a session
+def post(url, body="", token=None):
     s = socket.create_connection(("127.0.0.1", port), timeout=20)
-    s.sendall(("POST %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nContent-Length: 0\r\n\r\n" % url).encode())
+    s.sendall(("POST %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%sContent-Length: %d\r\n\r\n%s" % (url, TOKEN if token is None else token, len(body), body)).encode())
     b = b""
     try:
         while (x := s.recv(65536)): b += x
@@ -61,6 +62,91 @@ def ours():
         if status()["mz"] == "ours": return
         time.sleep(.01)
 
+# ---- who may: nothing of the web interface without a session, no session without a password,
+# ---- no password without the code the MZ-800 shows ----
+def H(*parts): return hashlib.sha256(b"".join(parts)).digest()
+def hello(): return post("/api/v1/session:hello", token="")[1]
+def login(password, salt=None, nonce=None):
+    h = hello()
+    p = H(H(bytes.fromhex(salt or h["salt"]), password.encode()), bytes.fromhex(nonce or h["nonce"]))
+    return post("/api/v1/session:login", "proof=" + p.hex(), token="")
+def pair(code, password, salt=b"saltsalt"):
+    return post("/api/v1/session:pair", "code=%s&salt=%s&hash=%s" % (code, salt.hex(), H(salt, password.encode()).hex()), token="")
+def with_token(t): return "X-MZPico-Token: %s\r\n" % t
+
+c, j = get("/api/v1/status")
+check(c == 401 and json.loads(j)["error"] == "pair", c, j)
+check(hello()["set"] is False and len(hello()["nonce"]) == 32)
+check(hello()["nonce"] != hello()["nonce"], "every hello has its own nonce")
+c, j = login("anything")
+check(c == 403, "no password is set: nothing logs in", c, j)
+time.sleep(1.1)
+c, j = pair("4567", "secret")
+check(c == 403 and j["error"] == "code", "Receive does not wait: no code is right", c, j)
+# old calls: reading is open, changing needs a session
+check(get("/api/status")[0] == 200 and get("/api/ping")[0] == 200)
+check(post("/api/ramdisk/clear", token="")[0] == 401 and post("/api/command", "cmd=x", token="")[0] == 401)
+# the MZ-800 starts Receive: its code is the key
+check(do("start", "sd:/", "-", 0) == "ok")
+time.sleep(.1)
+c, j = pair("0000", "secret")
+check(c == 403 and j["error"] == "code", c, j)
+do("wstore", 2)
+c, j = pair("4567", "secret")
+check(c == 200 and j["ok"] is False and j["error"] == "storage" and hello()["set"] is False, "the ini could not be written: no password", c, j)
+do("wstore", 0)
+c, j = pair("4567", "secret")
+check(c == 200 and j["ok"] is True and len(j["token"]) == 32, c, j)
+first = j["token"]
+check(hello()["set"] is True and hello()["salt"] == b"saltsalt".hex())
+check(len(do("wstored")) == 54, "the record went to the ini's job", do("wstored"))
+do("stop", "tidy"); time.sleep(.1)
+check(post("/api/v1/session:pair", "code=4567&salt=%s&hash=%s" % ((b"x" * 8).hex(), "00" * 32), token="")[0] == 403, "Receive was left: the code is dead")
+TOKEN = with_token(first)
+check(get("/api/v1/status")[0] == 200, "the browser that set the password is logged in")
+# logging in
+c, j = login("wrong")
+check(c == 403 and j["error"] == "password", c, j)
+c, j = login("secret")
+check(c == 429, "a second try within a second of a failed one waits", c, j)
+time.sleep(1.1)
+c, j = login("secret")
+check(c == 200 and j["ok"] and j["token"] != first, c, j)
+second = j["token"]
+h = hello()
+p = H(H(bytes.fromhex(h["salt"]), b"secret"), bytes.fromhex(h["nonce"])).hex()
+check(post("/api/v1/session:login", "proof=" + p, token="")[0] == 200)
+check(post("/api/v1/session:login", "proof=" + p, token="")[0] == 403, "a nonce is good once")
+time.sleep(1.1)
+# two sessions: the third login ended the one idle longest (the first)
+TOKEN = with_token(first); check(get("/api/v1/status")[0] == 401, "the oldest session gave way")
+TOKEN = with_token(second); check(get("/api/v1/status")[0] == 200)
+TOKEN = with_token("0" * 32); check(get("/api/v1/status")[0] == 401, "a made-up token")
+TOKEN = ""; c, j = get("/api/v1/status"); check(c == 401 and json.loads(j)["error"] == "login", c, j)
+check(post("/api/ramdisk/clear", token="")[0] == 401 and post("/api/ramdisk/clear", token=with_token(second))[0] == 200, "an old call that changes something")
+# logout, and ten minutes without a call
+check(post("/api/v1/session:logout", token=with_token(second))[0] == 200)
+TOKEN = with_token(second); check(get("/api/v1/status")[0] == 401, "logged out")
+TOKEN = ""
+c, j = login("secret"); check(c == 200, c, j); third = j["token"]
+do("skip", 9 * 60 * 1000); TOKEN = with_token(third); check(get("/api/v1/status")[0] == 200, "nine minutes idle: alive (and counted from now again)")
+do("skip", 9 * 60 * 1000); check(get("/api/v1/status")[0] == 200)
+do("skip", 11 * 60 * 1000); check(get("/api/v1/status")[0] == 401, "eleven minutes idle: over")
+TOKEN = ""
+# set anew at the MZ-800: every session ends, the new password counts
+c, j = login("secret"); check(c == 200); fourth = j["token"]
+check(do("start", "sd:/", "-", 0) == "ok"); time.sleep(.1)
+c, j = pair("4567", "another", b"SALT2222")
+check(c == 200 and j["ok"], c, j); TOKEN = with_token(fourth)
+check(get("/api/v1/status")[0] == 401, "a new password ends the sessions of the old one")
+do("stop", "tidy")
+TOKEN = ""
+c, j = login("secret"); check(c == 403, "the old password is gone")
+time.sleep(1.1)
+c, j = login("another"); check(c == 200 and j["ok"], c, j)
+TOKEN = with_token(j["token"])
+time.sleep(1.2)                              # the polls of Receive are over: "a program runs"
+
 # ---- nobody polls: the MZ-800 runs a program ----
 st = status()
 check(st["mz"] == "program" and st["job"] is False, st)
@@ -71,6 +157,7 @@ check(c == 503 and j["error"] == "busy", c, j)
 do("idle", 1)
 time.sleep(.05)
 check(status()["mz"] == "ours")
+jobs0 = status()["jobs_done"]
 c, j = listing("sd:/")
 check(c == 200 and j == {"path": "sd:/", "entries": []}, c, j)
 
@@ -82,7 +169,7 @@ names = {e["n"]: e for e in j["entries"]} if c == 200 else {}
 check(set(names) == {"games", "it's a file.txt"} and names["games"]["d"] == 1 and names["it's a file.txt"]["d"] == 0, c, j)
 c, j = listing("sd:/games")
 check(c == 200 and [e["n"] for e in j["entries"]] == ["g%03d.mzf" % i for i in range(7)] and [e["s"] for e in j["entries"]] == list(range(7)), c, j)
-check(status()["jobs_done"] == 3)
+check(status()["jobs_done"] == jobs0 + 3)
 
 # ---- wrong paths ----
 c, j = listing("cloud:/")
@@ -121,7 +208,7 @@ check(len(ok) >= 1 and len(ok) + len(again) == 4 and all(r[1] == j for r in ok) 
 
 # ---- the browser goes away in the middle: the job is given up, the next one works ----
 do("idle", 1, 20000)                         # slow polls: the answer takes a while
-s = socket.create_connection(("127.0.0.1", port)); s.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")
+s = socket.create_connection(("127.0.0.1", port)); s.sendall(("GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%s\r\n" % TOKEN).encode())
 time.sleep(.1); s.close()
 do("idle", 1)
 for _ in range(200):
@@ -179,7 +266,7 @@ check(c in (400, 414), c, k)
 # ---- more bytes on a connection whose answer is going out are thrown away ----
 do("idle", 1, 3000)
 s2 = socket.create_connection(("127.0.0.1", port), timeout=20)
-s2.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")
+s2.sendall(("GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%s\r\n" % TOKEN).encode())
 time.sleep(.05); s2.sendall(b"x" * 3000)
 b2 = b""
 try:
@@ -257,13 +344,13 @@ for t in ts: t.start()
 for t in ts: t.join()
 check(len(res) == 3 and all(c == 200 and b == ref[:200000] for c, b in res), [(c, len(b)) for c, b in res])
 # a reader that goes away in the middle leaves nothing behind
-s3 = socket.create_connection(("127.0.0.1", port)); s3.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n"); s3.recv(1000); s3.close()
+s3 = socket.create_connection(("127.0.0.1", port)); s3.sendall(("GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%s\r\n" % TOKEN).encode()); s3.recv(1000); s3.close()
 c, b = blob(30000)
 check(c == 200 and b == ref[:30000])
 # what the reader sends while a long body goes out is not another request, and its closing of its own side does not stop it
 def blob_with(extra, half_close=False):
     s5 = socket.create_connection(("127.0.0.1", port), timeout=20)
-    s5.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")
+    s5.sendall(("GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%s\r\n" % TOKEN).encode())
     time.sleep(.02)
     if extra: s5.sendall(extra)
     if half_close: s5.shutdown(socket.SHUT_WR)
@@ -279,7 +366,7 @@ check(blob_with(b"", True) == ref, "a reader that closes its sending side")
 # three at work: a fourth is refused, and served when one of them is done
 slow = []
 for _ in range(3):
-    s6 = socket.create_connection(("127.0.0.1", port)); s6.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n"); slow.append(s6)
+    s6 = socket.create_connection(("127.0.0.1", port)); s6.sendall(("GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%s\r\n" % TOKEN).encode()); slow.append(s6)
 time.sleep(.3)
 check(get1("/api/v1/blob", n=10) == (0, b""), "a fourth connection with three at work")
 for s6 in slow: s6.close()
@@ -291,7 +378,7 @@ idle2 = [socket.create_connection(("127.0.0.1", port)) for _ in range(2)]
 time.sleep(.3)
 c, b = get1("/api/v1/blob", n=9)
 check(c == 200 and b == ref[:9], "the fourth takes an idle one's place")
-half.sendall(b"coW\r\nX-MZPico: 1\r\n\r\n")
+half.sendall(("coW\r\nX-MZPico: 1\r\n%s\r\n" % TOKEN).encode())
 bh = b""
 try:
     while (x := half.recv(65536)): bh += x

@@ -209,6 +209,13 @@ void UnicardDevice::closeFile() {
 }
 
 // The MOUNTS text; returns its length (below n)
+#ifdef MZPICO_WEB_JOBS
+void UnicardDevice::webJobSlice() {
+    g_idle_dev = this;
+    wj::core1_idle();
+}
+#endif
+
 int UnicardDevice::mountsText(char* b, int size) {
     int n = 0;
     if (fdc) for (uint8_t d = 0; d < 4 && n < size; d++)
@@ -566,8 +573,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // byte (0 for now: a program to start will be said here).
     case uc::cmdX_IDLE: {
 #ifdef MZPICO_WEB_JOBS
-        g_idle_dev = this;
-        wj::core1_idle();           // a job may run device code that sets this command's status:
+        webJobSlice();              // a job may run device code that sets this command's status:
         publishSnapshot();          // setOutput below makes it IDLE's own again
 #endif
         uint8_t s[2];

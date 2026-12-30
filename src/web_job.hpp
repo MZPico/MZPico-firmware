@@ -24,6 +24,7 @@ enum Op : uint8_t {
     OP_SETUP_OPEN = 2,  // Setup's draft becomes the browser's. {"ok":true} or why not
     OP_SETUP_CLOSE = 3, // the browser's draft is dropped
     OP_SETUP_PAGES = 4, // the page list of this board
+    OP_WEB_PASSWORD = 5,    // arg: the web password's record (web_auth.hpp), written to the ini. {"ok":true} or why not
 };
 
 enum Take : uint8_t {
@@ -66,4 +67,5 @@ namespace wjdev {
 uint8_t setup_open();                       // 0 ok, 1 Setup is open on the MZ-800, 2 the MZ-800 has a file open
 void setup_close();
 size_t setup_pages(char* out, size_t size); // JSON array elements
+uint8_t web_password(const char* record_text);  // 0 stored, 1 the MZ-800 has a file open, 2 it could not be written
 }

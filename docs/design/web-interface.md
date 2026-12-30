@@ -383,29 +383,39 @@ Plain HTTP on the home network. What can be had, and is:
 - **DNS rebinding** (a foreign page that makes its own name point at the
   card is then same-origin and can send the header): the `Host` header must
   be the card's address or its `.local` name, else 403.
-- **A password, mandatory.** Until one is set, the API answers only a
-  reduced `status` and the pairing calls. Setting the first password needs
-  **a code shown on the MZ-800** (Setup; the WiFi page is Z80 code, so the
-  row goes on a generic page - Card or a new "Web" page): whoever sets it has
-  to stand at the machine. Forgotten password: cleared from Setup.
-- **The password does not travel at login.** `session:hello` gives the salt
-  and a nonce (from `pico_rand`, one use, 60 s); `session:login` sends
-  SHA-256(SHA-256(salt, password), nonce); the answer is a random session
-  token, sent on every call in `X-MZPico-Token`. Two sessions; a third login
-  ends the one idle longest. Setting a password sends it once in the clear,
-  said on the page. The browser needs its own SHA-256 in the page (about
-  1 KB): `crypto.subtle` does not exist on a plain-http page.
-- **What is stored is as good as the password** (who has the stored hash can
-  log in). It is kept scrambled like the WiFi password and **never leaves
-  the card**: `config/ini` and the file manager give `mzpico.ini` with the
-  WiFi password - also a plain `wifi_password` of a hand-edited ini - and
-  the web password's line blanked, and an uploaded ini keeps the stored ones
-  when its own are blank.
+- **A password, mandatory.** Until one is set, the web interface answers
+  only `session:hello` (which says so) and the pairing call. The password is
+  set - and set anew when it is forgotten - with **the code Setup's Receive
+  page shows while it waits** (`rx::code_ok`, with its limit on wrong
+  codes): whoever sets it stands at the MZ-800. No new row in Setup; the
+  page that already shows a code for the browser is the one.
+- **The password never travels, not even when it is set.** The browser picks
+  a salt (8 random bytes) and sends the salt and H1 = SHA-256(salt ||
+  password) with the code (`session:pair`). Logging in: `session:hello`
+  gives the salt and a nonce (16 bytes of `pico_rand`, one use, 60 s);
+  `session:login` sends SHA-256(H1 || nonce); the answer is a random token
+  that goes with every call in `X-MZPico-Token`. Two sessions; a third login
+  ends the one idle longest; ten minutes without a call end one; a failed
+  login makes the next one wait a second. The browser needs its own SHA-256
+  in the page (about 1 KB): `crypto.subtle` does not exist on a plain-http
+  page.
+- **What is stored is as good as the password** (who has H1 can log in). The
+  record (salt and H1) is kept scrambled like the WiFi password, `[cloud]
+  web_password_enc` (readable by this card only), written to the file at
+  once whoever holds a draft - it is no setting of Setup's and is not shown
+  on any page. It **never leaves the card**: `config/ini` and the file
+  manager will give `mzpico.ini` with this line and the WiFi password - also
+  a plain `wifi_password` of a hand-edited ini - blanked, and an uploaded
+  ini keeps the stored ones when its own are blank.
+- **What needs a session**: everything under `/api/v1/` but hello, login and
+  pair, and the old calls that change something (`/api/command`, the RAM
+  disk actions). The old calls that only read (status, heap, ramdisk) stay
+  open to whoever sends the header: they hold no secret and the tools that
+  watch a card use them. `/api/receive` keeps its own key, the page's code.
 - **Not protected**: someone listening on the network sees everything, can
   replay a token while the session lives, and can try passwords offline
   against a recorded login (plain SHA-256 is fast; a slow derivation is not
-  affordable on this processor). The page and the docs say so. A 1 s delay
-  after a failed login stops guessing through the card.
+  affordable on this processor). The page and the docs say so.
 
 SHA-256 on the card runs once per login, in the main loop of core 0, not in
 an lwIP callback (stack: [core-stacks.md](core-stacks.md)).
@@ -565,6 +575,9 @@ review of each pull request, and a hardware test build.
 - 2026-12-30, step 0c: the draft is not moved out of the Unicard device; a
   job runs the device's own code inside IDLE, and the draft got an owner
   ("Jobs for core 1", "One editor at a time").
+- 2026-12-30, step 0d: the password is set with the Receive page's code
+  (no row of its own in Setup), the browser sends a hash of it also when it
+  is set, and the old calls that only read stay open ("Security").
 
 ## What the reviews changed
 

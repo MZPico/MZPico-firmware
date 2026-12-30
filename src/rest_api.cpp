@@ -11,11 +11,10 @@
 #include "lwip/tcp.h"
 #include "heap_diag.h"
 #include "receive.hpp"
-#ifdef WEB_DEV
 #include "ff.h"
 #include "web_job.hpp"
 #include "web_snap.hpp"
-#endif
+#include "web_auth.hpp"
 // src/mz_devices/ramdisk.cpp
 extern "C" int ramdisk_cow_json(char *buf, size_t len);
 extern "C" void ramdisk_cow_request_clear(void);
@@ -138,13 +137,9 @@ static const char *get_header_value(const char *headers, const char *name) {
 }
 
 // The connection is over, or its request answered
-#ifdef WEB_DEV
 static void job_leave(RestConn *conn);
-#endif
 static void up_leave(RestConn *conn) {
-#ifdef WEB_DEV
     job_leave(conn);
-#endif
     if (conn->held) { pbuf_free(conn->held); conn->held = nullptr; }
     if (g_up.conn != conn) return;
     // STORE: all of it is there, it may be finished
@@ -286,16 +281,20 @@ static void up_over(RestConn *conn) {
 static void up_end(RestConn *conn, rx::Answer a) { up_respond(conn, a); up_over(conn); }
 
 // The value of a query parameter; false: not there, or too long
-static bool query_value(const char *uri, const char *name, char *out, size_t out_len) {
+// (also of a body in the same form, a=b&c=d: kv_value)
+static bool kv_value(const char *kv, const char *name, char *out, size_t out_len) {
     const size_t nl = strlen(name);
-    for (const char *p = strchr(uri, '?'); p; p = strchr(p, '&')) {
-        p++;
+    for (const char *p = kv; p && *p; p = strchr(p, '&'), p = p ? p + 1 : p) {
         if (strncmp(p, name, nl) || p[nl] != '=') continue;
         p += nl + 1;
         // one more than fits shows that it does not
         return url_decode(p, strcspn(p, "&"), out, out_len) + 1 < out_len;
     }
     return false;
+}
+static bool query_value(const char *uri, const char *name, char *out, size_t out_len) {
+    const char *q = strchr(uri, '?');
+    return q && kv_value(q + 1, name, out, out_len);
 }
 
 static void up_request(RestConn *conn, const char *uri, const char *headers, bool check) {
@@ -363,11 +362,39 @@ static bool up_feed(RestConn *conn) {
     return !conn->left && conn->buf_at == conn->len;
 }
 
-#ifdef WEB_DEV
+// -------------------- sessions (web_auth.hpp) --------------------
+
+static void to_hex(const uint8_t *b, unsigned n, char *out) {
+    static const char H[] = "0123456789abcdef";
+    for (unsigned i = 0; i < n; i++) { out[2 * i] = H[b[i] >> 4]; out[2 * i + 1] = H[b[i] & 15]; }
+    out[2 * n] = 0;
+}
+
+// exactly n bytes as 2n hex digits, nothing behind them
+static bool from_hex(const char *s, uint8_t *out, unsigned n) {
+    for (unsigned i = 0; i < 2 * n; i++) {
+        const char c = s[i];
+        const int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (v < 0) return false;
+        if (i & 1) out[i / 2] |= (uint8_t)v; else out[i / 2] = (uint8_t)(v << 4);
+    }
+    return s[2 * n] == 0 || s[2 * n] == '\r';
+}
+
+// The session's token of a request (X-MZPico-Token); false: none that reads as one
+static bool token_of(const char *headers, uint8_t token[wa::TOKEN]) {
+    const char *t = get_header_value(headers, "X-MZPico-Token");
+    return t && strcspn(t, "\r") == 2 * wa::TOKEN && from_hex(t, token, wa::TOKEN);
+}
+
+static void token_answer(RestConn *conn, const uint8_t token[wa::TOKEN]) {
+    static char ht[2 * wa::TOKEN + 1];
+    to_hex(token, wa::TOKEN, ht);
+    snprintf(g_json_buf, sizeof(g_json_buf), "{\"ok\":true,\"token\":\"%s\"}\n", ht);
+    rest_send_response(conn, "200 OK", "application/json", g_json_buf);
+}
+
 // -------------------- jobs for core 1 (web_job.hpp) --------------------
-// DEVELOPMENT BUILDS ONLY until the server has its login (#89): the calls
-// below tell anyone on the network what files are on the card.
-//
 // One request at a time waits for a job. Its answer comes in slices as the
 // MZ-800 polls the card, so it is sent without a length and ends with the
 // connection.
@@ -376,7 +403,9 @@ static struct {
     uint32_t ms;            // the last progress
     bool head;              // the 200 line went out
     bool own;               // a job of the server's own (no connection): its answer is thrown away
+    bool pair;              // the job stores the web password: on success the browser gets its session
 } g_job;
+static uint8_t g_pair_rec[wa::REC];     // the record that job stores
 
 // The browser's draft of Setup ends when nothing changed it for this long
 // (docs/design/web-interface.md, "One editor at a time"): a forgotten tab
@@ -409,6 +438,7 @@ static void job_request(RestConn *conn, wj::Op op, const char *arg) {
     g_job.conn = conn;
     g_job.ms = rx_ms();
     g_job.head = false;
+    g_job.pair = false;
 }
 
 static void job_poll(void) {
@@ -456,6 +486,20 @@ static void job_poll(void) {
         rest_close_conn(conn);
         return;
     }
+    // the password is stored: it counts from now, and the browser that set it is logged in
+    if (g_job.pair) {
+        const bool ok = len >= 10 && !memcmp(data, "{\"ok\":true", 10);
+        if (ok) {
+            uint8_t token[wa::TOKEN];
+            wa::paired(g_pair_rec, token);
+            wj::sent();
+            g_job.conn = nullptr;
+            token_answer(conn, token);
+            rest_close_conn(conn);
+            return;
+        }
+        g_job.pair = false;         // told why not, as any job's answer
+    }
     // a slice: when the connection has room for it (and the head)
     static const char HEAD[] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
     if (tcp_sndbuf(conn->pcb) < len + sizeof(HEAD)) return;
@@ -474,9 +518,11 @@ static void job_poll(void) {
     }
 }
 
+#ifdef WEB_DEV
 // what /api/v1/blob sends: the start of the firmware in the flash (the host test has its own)
 const uint8_t *rest_test_blob(void);
 static const uint8_t *blob_of(void) { return rest_test_blob(); }
+#endif
 
 static void status_v1(RestConn *conn) {
     static snap::State st;
@@ -490,13 +536,10 @@ static void status_v1(RestConn *conn) {
              (unsigned long)wj::jobs_done(), (unsigned)st.draft_open, OWNER[st.draft_owner < 3 ? st.draft_owner : 0], st.mounts);
     rest_send_response(conn, "200 OK", "application/json", g_json_buf);
 }
-#endif
 
 void rest_api_poll(void) {
     if (g_started && (!g_listen_pcb || (REST_API_PORT_OLD >= 0 && !g_listen_old)) && rx_ms() - g_listen_ms > 2000) listen_all();
-#ifdef WEB_DEV
     job_poll();
-#endif
     rx::core0_poll();
     RestConn *const conn = g_up.conn;
     if (!conn) return;
@@ -571,9 +614,7 @@ static bool host_is_ours(const char *host) {
 }
 
 static void rest_parse_and_handle(RestConn *conn) {
-#ifdef WEB_DEV
     if (g_job.conn == conn) return;     // its request is being answered: more bytes are not another one
-#endif
     conn->buffer[conn->len] = '\0';
     const char *header_end = strstr(conn->buffer, "\r\n\r\n");
     if (!header_end) return;
@@ -630,6 +671,24 @@ static void rest_parse_and_handle(RestConn *conn) {
                 refuse(conn, headers, "403 Forbidden", "header", "Reload this page (calls need the header X-MZPico: 1)");
                 return;
             }
+        }
+    }
+
+    // A session for everything of the web interface but getting one, and
+    // for the old calls that change something. (The old calls that only
+    // read - status, heap, ramdisk - stay open to whoever sends the header:
+    // they hold no secret, and the tools that watch a card use them.
+    // /api/receive has its own key, the code its page shows.)
+    {
+        const bool post = !strcasecmp(method, "POST");
+        const bool v1 = !strncmp(uri, "/api/v1/", 8);
+        const bool getting = v1 && post && (!strcmp(uri + 8, "session:hello") || !strcmp(uri + 8, "session:login") || !strcmp(uri + 8, "session:pair"));
+        const bool old_change = post && (!strncmp(uri, "/api/command", 12) || !strncmp(uri, "/api/ramdisk/", 13));
+        uint8_t token[wa::TOKEN];
+        if (((v1 && !getting) || old_change) && !(token_of(headers, token) && wa::session(token))) {
+            if (wa::is_set()) refuse(conn, headers, "401 Unauthorized", "login", "Log in first");
+            else refuse(conn, headers, "401 Unauthorized", "pair", "Set a password first: start Receive in Setup, it shows the code for it");
+            return;
         }
     }
 
@@ -754,6 +813,48 @@ static void rest_parse_and_handle(RestConn *conn) {
         rest_send_flash(conn, "application/octet-stream", false, blob_of(), n);
         return;
     }
+#endif
+    // ---- who is it (web_auth.hpp) ----
+    if (is_post && !strcmp(uri, "/api/v1/session:hello")) {
+        uint8_t salt[wa::SALT], nonce[wa::NONCE];
+        wa::hello(salt, nonce);
+        static char hs[2 * wa::SALT + 1], hn[2 * wa::NONCE + 1];
+        to_hex(salt, wa::SALT, hs);
+        to_hex(nonce, wa::NONCE, hn);
+        snprintf(g_json_buf, sizeof(g_json_buf), "{\"ok\":true,\"set\":%s,\"salt\":\"%s\",\"nonce\":\"%s\"}\n", wa::is_set() ? "true" : "false", hs, hn);
+        rest_send_response(conn, "200 OK", "application/json", g_json_buf);
+        return;
+    }
+    if (is_post && !strcmp(uri, "/api/v1/session:login")) {
+        static char v[2 * wa::HASH + 2];
+        uint8_t proof[wa::HASH], token[wa::TOKEN];
+        if (!kv_value(body, "proof", v, sizeof(v)) || !from_hex(v, proof, wa::HASH)) { job_fail(conn, "400 Bad Request", "proof", "proof= is missing"); return; }
+        const wa::Login r = wa::login(proof, token);
+        if (r == wa::L_WAIT) { job_fail(conn, "429 Too Many Requests", "wait", "Wait a second and try again"); return; }
+        if (r != wa::L_OK) { job_fail(conn, "403 Forbidden", "password", "Wrong password"); return; }
+        token_answer(conn, token);
+        return;
+    }
+    if (is_post && !strcmp(uri, "/api/v1/session:logout")) {
+        uint8_t token[wa::TOKEN];
+        if (token_of(headers, token)) wa::logout(token);
+        rest_send_response(conn, "200 OK", "application/json", "{\"ok\":true}\n");
+        return;
+    }
+    // The password is set (or set anew) with the code Setup's Receive page
+    // shows while it waits: by someone who stands at the MZ-800. What comes
+    // is the salt and SHA-256(salt || password), never the password.
+    if (is_post && !strcmp(uri, "/api/v1/session:pair")) {
+        static char code[8], hs[2 * wa::SALT + 2], hh[2 * wa::HASH + 2];
+        if (!kv_value(body, "code", code, sizeof(code)) || !kv_value(body, "salt", hs, sizeof(hs)) || !kv_value(body, "hash", hh, sizeof(hh)) ||
+            !from_hex(hs, g_pair_rec, wa::SALT) || !from_hex(hh, g_pair_rec + wa::SALT, wa::HASH)) { job_fail(conn, "400 Bad Request", "pair", "code=, salt= and hash= are needed"); return; }
+        if (!rx::code_ok(code)) { job_fail(conn, "403 Forbidden", "code", "Wrong code: start Receive in Setup on the MZ-800, it shows the code"); return; }
+        static char text[wa::REC_TEXT + 1];
+        wa::record_text(g_pair_rec, text);
+        job_request(conn, wj::OP_WEB_PASSWORD, text);
+        if (g_job.conn == conn) g_job.pair = true;
+        return;
+    }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
     if (is_post && !strcmp(uri, "/api/v1/setup:open")) { g_setup_ms = rx_ms(); job_request(conn, wj::OP_SETUP_OPEN, ""); return; }
     if (is_post && !strcmp(uri, "/api/v1/setup:close")) { job_request(conn, wj::OP_SETUP_CLOSE, ""); return; }
@@ -764,7 +865,6 @@ static void rest_parse_and_handle(RestConn *conn) {
         job_request(conn, wj::OP_LIST, path);
         return;
     }
-#endif
 
     rest_send_response(conn, "404 Not Found", "application/json", "{\"error\":\"not found\"}");
 }
@@ -794,7 +894,6 @@ static err_t rest_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t er
         return ERR_OK;
     }
 
-#ifdef WEB_DEV
     // its request is being answered by a job: what else it sends is taken
     // and thrown away (it must not fill the request buffer and end in a 413
     // inside the answer)
@@ -803,7 +902,6 @@ static err_t rest_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t er
         pbuf_free(p);
         return ERR_OK;
     }
-#endif
     conn->idle = 0;
     u16_t n = 0;                                        // what goes into the buffer
     if (!conn->body) {

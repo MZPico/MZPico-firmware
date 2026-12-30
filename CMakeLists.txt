@@ -326,8 +326,8 @@ if(USE_PICO_W)
     set_source_files_properties(${CYW43_LL_SDK} PROPERTIES HEADER_FILE_ONLY TRUE)
     target_sources(mzpico PRIVATE ${CYW43_GEN_DIR}/cyw43_ll_packed.c ${SRC_ROOT}/wifi_fw.c)
     # jobs for core 1 and the snapshot (the web interface): Pico W only
-    target_sources(mzpico PRIVATE ${SRC_ROOT}/web_job.cpp ${SRC_ROOT}/web_snap.cpp)
-    set_source_files_properties(${SRC_ROOT}/web_job.cpp ${SRC_ROOT}/web_snap.cpp PROPERTIES COMPILE_OPTIONS "-Os")
+    target_sources(mzpico PRIVATE ${SRC_ROOT}/web_job.cpp ${SRC_ROOT}/web_snap.cpp ${SRC_ROOT}/web_auth.cpp)
+    set_source_files_properties(${SRC_ROOT}/web_job.cpp ${SRC_ROOT}/web_snap.cpp ${SRC_ROOT}/web_auth.cpp PROPERTIES COMPILE_OPTIONS "-Os")
     target_include_directories(mzpico PRIVATE ${CYW43_GEN_DIR})
     # Built for size like the rest of the WiFi driver (#71): the generated
     # file takes the place of the SDK's cyw43_ll.c, which the driver glob

@@ -165,6 +165,18 @@ void core1_idle() {
         strcpy(reinterpret_cast<char*>(one.buf), "{\"ok\":true}\n");
         k_finish(T_END, E_OK, 12);
         break;
+    case OP_WEB_PASSWORD: {
+        static const char* const SAID[] = {
+            "{\"ok\":true}\n",
+            "{\"ok\":false,\"error\":\"file\",\"text\":\"The MZ-800 has a file open: try again\"}\n",
+            "{\"ok\":false,\"error\":\"storage\",\"text\":\"The card could not write its ini\"}\n",
+        };
+        const uint8_t r = wjdev::web_password(zero.arg);
+        const char* a = SAID[r < 3 ? r : 2];
+        strcpy(reinterpret_cast<char*>(one.buf), a);
+        k_finish(T_END, E_OK, strlen(a));
+        break;
+    }
     case OP_SETUP_PAGES: {
         char* const b = reinterpret_cast<char*>(one.buf);
         size_t n = static_cast<size_t>(sprintf(b, "{\"ok\":true,\"pages\":["));
