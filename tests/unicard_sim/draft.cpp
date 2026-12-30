@@ -6,6 +6,7 @@
 #include "unicard.hpp"
 #include "web_job.hpp"
 #include "web_auth.hpp"
+#include "web_snap.hpp"
 #include "clock.hpp"
 #include "config.hpp"
 #include "device.hpp"
@@ -958,14 +959,17 @@ int main() {
         CHECK(dev->webPasswordStore(REC) == UnicardDevice::WS_OK && has("web_password_enc=v1:"), "stored: %s", file().c_str());
         { char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
           CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC), "scrambled as the WiFi password is: this card reads it back");
-          wa::boot(v.c_str()); uint8_t salt[wa::SALT], nonce[wa::NONCE]; wa::hello(salt, nonce);
+          wa::boot(v.c_str()); uint8_t salt[wa::SALT], nonce[wa::NONCE]; wa::hello(1, salt, nonce);
           CHECK(wa::is_set() && !memcmp(salt, "\0\0\0\0\0\0\0\0", 8), "and the next boot has the password"); }
         // Setup open on the MZ-800 with an unsaved change: the file gets the record now, nothing new is unsaved,
         // and Save keeps it
         fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
         setconfig("psg", "volume", "44");
         const std::string unsaved = stars();
-        CHECK(dev->webPasswordStore(REC2) == UnicardDevice::WS_OK, "stored with a draft open");
+        { static snap::State before, after; snap::read(before);
+          CHECK(dev->webPasswordStore(REC2) == UnicardDevice::WS_OK, "stored with a draft open");
+          snap::read(after);
+          CHECK(after.web_seq == (uint8_t)(before.web_seq + 1) && !strcmp(after.web_rec, REC2), "core 0 gets the stored record with the snapshot (%u -> %u, %s)", before.web_seq, after.web_seq, after.web_rec); }
         { char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
           CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC2) && !has("volume=44") && !has("volume = 44"), "in the file at once, the draft's change is not"); }
         CHECK(stars() == unsaved, "nothing more is unsaved (%s / %s)", stars().c_str(), unsaved.c_str());

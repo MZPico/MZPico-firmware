@@ -46,12 +46,18 @@ int heap_diag_json(char* b, size_t n) { return snprintf(b, n, "{}"); }
 
 // the Unicard device's part in the web's jobs (mz_devices/unicard_web.cpp): a draft with an owner
 static std::atomic<int> w_owner{0}; static std::atomic<bool> w_file{false};
-static void w_publish() { snap::State st{}; st.draft_owner = (uint8_t)w_owner.load(); st.draft_open = st.draft_owner != 0; snap::publish(st); }
+static std::atomic<int> w_seq{0}; static std::string w_mounts, w_rec;        // core 1 (the main thread) only
+static void w_publish() {
+    snap::State st{}; st.draft_owner = (uint8_t)w_owner.load(); st.draft_open = st.draft_owner != 0;
+    snprintf(st.mounts, sizeof(st.mounts), "%s", w_mounts.c_str());
+    st.web_seq = (uint8_t)w_seq.load(); snprintf(st.web_rec, sizeof(st.web_rec), "%s", w_rec.c_str());
+    snap::publish(st);
+}
 namespace wjdev {
 uint8_t setup_open() { if (w_owner == 2) return 0; if (w_owner == 1) return 1; if (w_file) return 2; w_owner = 2; w_publish(); return 0; }
 void setup_close() { if (w_owner == 2) { w_owner = 0; w_publish(); } }
-static std::atomic<int> w_store{0}; static std::string w_stored;
-uint8_t web_password(const char* t) { if (w_store) return (uint8_t)w_store.load(); w_stored = t; return 0; }
+static std::atomic<int> w_store{0}, w_delay{0}; static std::string w_stored;
+uint8_t web_password(const char* t) { if (w_store) return (uint8_t)w_store.load(); if (w_delay) usleep(w_delay); w_stored = t; w_rec = t; w_seq++; w_publish(); return 0; }
 size_t setup_pages(char* out, size_t size) { return (size_t)snprintf(out, size, "{\"k\":0,\"n\":\"Card\"},{\"k\":7,\"n\":\"Exit\"}"); }
 }
 // web_auth.cpp reads a stored record at boot only: none here
@@ -106,7 +112,7 @@ int main() {
         // as the Z80 does, one SET after the other; without the page only commands
         if (asking && rx::running()) { wj::core1_idle(); rx::poll(); usleep(slow ? slow : 200); } else usleep(200);
         // the MZ-800 in the menu: one IDLE command after the other (tests/web_job)
-        if (idling) { wj::core1_idle(); snap::State st{}; snprintf(st.mounts, sizeof(st.mounts), "%s", mounts.c_str()); st.draft_owner = (uint8_t)w_owner.load(); st.draft_open = st.draft_owner != 0; snap::publish(st); if (idle_us) usleep(idle_us); }
+        if (idling) { wj::core1_idle(); w_mounts = mounts; w_publish(); if (idle_us) usleep(idle_us); }
         pollfd p{0, POLLIN, 0};
         char c;
         while (!quit && ::poll(&p, 1, 0) > 0) {
@@ -136,6 +142,7 @@ int main() {
             else if (a[0] == "idle") { idling = a[1] == "1"; idle_us = a[2].empty() ? 0 : atoi(a[2].c_str()); }
             else if (a[0] == "reset") wj::core1_reset();
             else if (a[0] == "mounts") mounts = a[1];
+            else if (a[0] == "wdelay") wjdev::w_delay = atoi(a[1].c_str());    // the store takes this long (microseconds)
             else if (a[0] == "wstore") wjdev::w_store = atoi(a[1].c_str());     // the password job answers this (1 a file is open, 2 failed)
             else if (a[0] == "wstored") r = wjdev::w_stored;
             else if (a[0] == "owner") w_owner = atoi(a[1].c_str());      // 1: Setup opened on the MZ-800, 0: left

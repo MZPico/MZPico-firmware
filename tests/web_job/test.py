@@ -40,9 +40,9 @@ def get1(url, timeout=20, **q):
     h, _, t = b.partition(b"\r\n\r\n")
     return int(h.split()[1]) if h.startswith(b"HTTP/") else 0, t
 TOKEN = ""                                   # "X-MZPico-Token: ...\r\n" once there is a session
-def post(url, body="", token=None):
+def post(url, body="", token=None, peer=1):
     s = socket.create_connection(("127.0.0.1", port), timeout=20)
-    s.sendall(("POST %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n%sContent-Length: %d\r\n\r\n%s" % (url, TOKEN if token is None else token, len(body), body)).encode())
+    s.sendall(("POST %s HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nX-Test-Peer: %d\r\n%sContent-Length: %d\r\n\r\n%s" % (url, peer, TOKEN if token is None else token, len(body), body)).encode())
     b = b""
     try:
         while (x := s.recv(65536)): b += x
@@ -65,13 +65,12 @@ def ours():
 # ---- who may: nothing of the web interface without a session, no session without a password,
 # ---- no password without the code the MZ-800 shows ----
 def H(*parts): return hashlib.sha256(b"".join(parts)).digest()
-def hello(): return post("/api/v1/session:hello", token="")[1]
-def login(password, salt=None, nonce=None):
-    h = hello()
-    p = H(H(bytes.fromhex(salt or h["salt"]), password.encode()), bytes.fromhex(nonce or h["nonce"]))
-    return post("/api/v1/session:login", "proof=" + p.hex(), token="")
-def pair(code, password, salt=b"saltsalt"):
-    return post("/api/v1/session:pair", "code=%s&salt=%s&hash=%s" % (code, salt.hex(), H(salt, password.encode()).hex()), token="")
+def hello(peer=1): return post("/api/v1/session:hello", token="", peer=peer)[1]
+def proof_of(h, password): return H(H(bytes.fromhex(h["salt"]), password.encode()), bytes.fromhex(h["nonce"])).hex()
+def login(password, peer=1):
+    return post("/api/v1/session:login", "proof=" + proof_of(hello(peer), password), token="", peer=peer)
+def pair(code, password, salt=b"saltsalt", peer=1):
+    return post("/api/v1/session:pair", "code=%s&salt=%s&hash=%s" % (code, salt.hex(), H(salt, password.encode()).hex()), token="", peer=peer)
 def with_token(t): return "X-MZPico-Token: %s\r\n" % t
 
 c, j = get("/api/v1/status")
@@ -145,6 +144,73 @@ c, j = login("secret"); check(c == 403, "the old password is gone")
 time.sleep(1.1)
 c, j = login("another"); check(c == 200 and j["ok"], c, j)
 TOKEN = with_token(j["token"])
+
+# ======== attacks (an independent review found the first one in the first version of this code) ========
+# -- somebody without the code sends pairing requests while the owner pairs: what the card checks
+# -- afterwards must be the owner's record, whatever else arrived meanwhile
+check(do("start", "sd:/", "-", 0) == "ok"); time.sleep(.1)
+do("wdelay", 400000)                         # the owner's store takes 0.4 s
+res = []
+th = threading.Thread(target=lambda: res.append(pair("4567", "owners", b"OWNERSLT")))
+th.start(); time.sleep(.15)
+evil = b"EVILSALT"
+r1 = post("/api/v1/session:pair", "code=x&salt=%s&hash=%s" % (evil.hex(), H(evil, b"evil").hex()[:63]), token="", peer=9)    # 63 digits: refused as malformed
+r2 = post("/api/v1/session:pair", "code=0000&salt=%s&hash=%s" % (evil.hex(), H(evil, b"evil").hex()), token="", peer=9)      # well formed, no code
+r3 = post("/api/v1/session:pair", "code=4567&salt=%s&hash=%s" % (evil.hex(), H(evil, b"evil").hex()), token="", peer=9)      # even the right code: the card is busy
+th.join(); do("wdelay", 0)
+check(res[0][0] == 200 and res[0][1]["ok"], "the owner paired", res)
+check(r1[0] == 400 and r2[0] in (403, 503) and r3[0] == 503, r1[0], r2[0], r3[0])
+check(hello()["salt"] == b"OWNERSLT".hex(), "the record is the owner's", hello())
+c, j = login("evil", peer=9); check(c == 403, "the attacker's password does not log in", c, j)
+c, j = login("owners"); check(c == 200 and j["ok"], "the owner's does", c, j)
+do("stop", "tidy"); time.sleep(.1)
+# -- three wrong codes and this Receive session sets no password any more, also with the right one
+check(do("start", "sd:/", "-", 0) == "ok"); time.sleep(.1)
+for k in range(3): check(pair("%04d" % k, "x", peer=9)[0] == 403)
+c, j = pair("4567", "tooLate", peer=9); check(c == 403, "after three wrong codes the right one is refused too", c, j)
+check(do("text").startswith("on "), "Receive itself still waits", do("text"))
+check(hello()["salt"] == b"OWNERSLT".hex(), "and the password is what it was")
+do("stop", "tidy"); time.sleep(.1)
+# -- the browser that pairs goes away before the answer: the card still takes what it stored
+check(do("start", "sd:/", "-", 0) == "ok"); time.sleep(.1)
+do("wdelay", 300000)
+s7 = socket.create_connection(("127.0.0.1", port))
+b7 = "code=4567&salt=%s&hash=%s" % (b"GONESALT".hex(), H(b"GONESALT", b"gone").hex())
+s7.sendall(("POST /api/v1/session:pair HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\nContent-Length: %d\r\n\r\n%s" % (len(b7), b7)).encode())
+time.sleep(.1); s7.close()
+time.sleep(1.8); do("wdelay", 0)
+check(hello()["salt"] == b"GONESALT".hex(), "stored without an answer: the card checks what the ini holds", hello())
+c, j = login("owners"); check(c == 403, "not the password before")
+time.sleep(1.1)
+c, j = login("gone"); check(c == 200 and j["ok"], c, j); keep = j["token"]
+# -- a store that fails leaves the password and the sessions as they were
+do("wstore", 2)
+c, j = pair("4567", "never", b"NEVERSLT"); check(c == 200 and j["ok"] is False, c, j)
+do("wstore", 0)
+check(hello()["salt"] == b"GONESALT".hex() and get("/api/v1/status")[0] == 401)
+TOKEN = with_token(keep); check(get("/api/v1/status")[0] == 200, "the session of the old password lives on"); TOKEN = ""
+do("stop", "tidy"); time.sleep(.1)
+# -- somebody else's wrong logins and hellos do not keep the owner out
+stop_evil = False
+def hammer():
+    while not stop_evil:
+        post("/api/v1/session:login", "proof=" + "00" * 32, token="", peer=9)
+        hello(9)
+th = threading.Thread(target=hammer); th.start(); time.sleep(.3)
+oks = 0
+for k in range(5):
+    c, j = login("gone")
+    oks += c == 200
+stop_evil = True; th.join()
+check(oks == 5, "the owner logs in at once, five times, under another address's wrong tries", oks)
+h1 = hello()
+for k in range(6): hello(9)
+check(post("/api/v1/session:login", "proof=" + proof_of(h1, "gone"), token="")[0] == 200, "another address's hellos do not take the owner's nonce")
+check(post("/api/v1/session:login", "proof=" + proof_of(hello(9), "wrong"), token="", peer=9)[0] in (403, 429))
+check(login("gone", peer=9)[0] == 429, "the address that failed waits itself")
+time.sleep(1.1)
+c, j = login("gone"); check(c == 200); TOKEN = with_token(j["token"])
+
 time.sleep(1.2)                              # the polls of Receive are over: "a program runs"
 
 # ---- nobody polls: the MZ-800 runs a program ----

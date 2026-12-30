@@ -9,6 +9,9 @@
 
 #include "pico/stdlib.h"
 #include "lwip/tcp.h"
+#ifndef REST_TEST_PEER
+#include "lwip/ip_addr.h"
+#endif
 #include "heap_diag.h"
 #include "receive.hpp"
 #include "ff.h"
@@ -387,6 +390,32 @@ static bool token_of(const char *headers, uint8_t token[wa::TOKEN]) {
     return t && strcspn(t, "\r") == 2 * wa::TOKEN && from_hex(t, token, wa::TOKEN);
 }
 
+// The asker's address: nonces and the wait after a failed login go by it
+static uint32_t peer_of(RestConn *conn, const char *headers) {
+#ifdef REST_TEST_PEER
+    // the host tests have one address for everybody: they say who they are
+    const char *p = get_header_value(headers, "X-Test-Peer");
+    (void)conn;
+    return p ? (uint32_t)strtoul(p, nullptr, 10) : 1;
+#else
+    (void)headers;
+    return ip4_addr_get_u32(ip_2_ip4(&conn->pcb->remote_ip));
+#endif
+}
+
+// The web password's record is what core 1 last stored in the ini: taken
+// from the snapshot it publishes with every store - not from the request
+// that asked for it, whose connection may be gone, and whose bytes somebody
+// else's request must never be able to swap
+static uint8_t g_web_seq;
+static void sync_record(void) {
+    static snap::State st;
+    snap::read(st);
+    if (st.web_seq == g_web_seq) return;
+    g_web_seq = st.web_seq;
+    wa::stored(st.web_rec);
+}
+
 static void token_answer(RestConn *conn, const uint8_t token[wa::TOKEN]) {
     static char ht[2 * wa::TOKEN + 1];
     to_hex(token, wa::TOKEN, ht);
@@ -405,7 +434,6 @@ static struct {
     bool own;               // a job of the server's own (no connection): its answer is thrown away
     bool pair;              // the job stores the web password: on success the browser gets its session
 } g_job;
-static uint8_t g_pair_rec[wa::REC];     // the record that job stores
 
 // The browser's draft of Setup ends when nothing changed it for this long
 // (docs/design/web-interface.md, "One editor at a time"): a forgotten tab
@@ -456,6 +484,7 @@ static void job_poll(void) {
         const uint32_t now = rx_ms();
         if (now - g_setup_look_ms < 1000) return;
         g_setup_look_ms = now;
+        sync_record();                      // a store whose request went away before its answer
         static snap::State st;
         snap::read(st);
         if (st.draft_owner == 2 && now - g_setup_ms > WEB_SETUP_IDLE_MS && wj::mz_polling() && wj::ask(wj::OP_SETUP_CLOSE, "")) {
@@ -491,7 +520,8 @@ static void job_poll(void) {
         const bool ok = len >= 10 && !memcmp(data, "{\"ok\":true", 10);
         if (ok) {
             uint8_t token[wa::TOKEN];
-            wa::paired(g_pair_rec, token);
+            sync_record();              // the record core 1 stored (it published it before the job ended)
+            wa::open_session(token);
             wj::sent();
             g_job.conn = nullptr;
             token_answer(conn, token);
@@ -817,7 +847,8 @@ static void rest_parse_and_handle(RestConn *conn) {
     // ---- who is it (web_auth.hpp) ----
     if (is_post && !strcmp(uri, "/api/v1/session:hello")) {
         uint8_t salt[wa::SALT], nonce[wa::NONCE];
-        wa::hello(salt, nonce);
+        sync_record();
+        wa::hello(peer_of(conn, headers), salt, nonce);
         static char hs[2 * wa::SALT + 1], hn[2 * wa::NONCE + 1];
         to_hex(salt, wa::SALT, hs);
         to_hex(nonce, wa::NONCE, hn);
@@ -829,7 +860,8 @@ static void rest_parse_and_handle(RestConn *conn) {
         static char v[2 * wa::HASH + 2];
         uint8_t proof[wa::HASH], token[wa::TOKEN];
         if (!kv_value(body, "proof", v, sizeof(v)) || !from_hex(v, proof, wa::HASH)) { job_fail(conn, "400 Bad Request", "proof", "proof= is missing"); return; }
-        const wa::Login r = wa::login(proof, token);
+        sync_record();
+        const wa::Login r = wa::login(peer_of(conn, headers), proof, token);
         if (r == wa::L_WAIT) { job_fail(conn, "429 Too Many Requests", "wait", "Wait a second and try again"); return; }
         if (r != wa::L_OK) { job_fail(conn, "403 Forbidden", "password", "Wrong password"); return; }
         token_answer(conn, token);
@@ -845,12 +877,18 @@ static void rest_parse_and_handle(RestConn *conn) {
     // shows while it waits: by someone who stands at the MZ-800. What comes
     // is the salt and SHA-256(salt || password), never the password.
     if (is_post && !strcmp(uri, "/api/v1/session:pair")) {
-        static char code[8], hs[2 * wa::SALT + 2], hh[2 * wa::HASH + 2];
+        // everything of this request stays in its own variables until the
+        // job has it: a request that fails must leave no trace, and none may
+        // touch what another's job is storing
+        static char code[8], hs[2 * wa::SALT + 2], hh[2 * wa::HASH + 2], text[wa::REC_TEXT + 1];
+        uint8_t rec[wa::REC];
         if (!kv_value(body, "code", code, sizeof(code)) || !kv_value(body, "salt", hs, sizeof(hs)) || !kv_value(body, "hash", hh, sizeof(hh)) ||
-            !from_hex(hs, g_pair_rec, wa::SALT) || !from_hex(hh, g_pair_rec + wa::SALT, wa::HASH)) { job_fail(conn, "400 Bad Request", "pair", "code=, salt= and hash= are needed"); return; }
-        if (!rx::code_ok(code)) { job_fail(conn, "403 Forbidden", "code", "Wrong code: start Receive in Setup on the MZ-800, it shows the code"); return; }
-        static char text[wa::REC_TEXT + 1];
-        wa::record_text(g_pair_rec, text);
+            !from_hex(hs, rec, wa::SALT) || !from_hex(hh, rec + wa::SALT, wa::HASH)) { job_fail(conn, "400 Bad Request", "pair", "code=, salt= and hash= are needed"); return; }
+        // can the card take it now? Asked BEFORE the code is looked at: "busy"
+        // after a right code would tell which code is right, for nothing
+        if (g_job.conn || g_job.own || wj::busy()) { job_fail(conn, "503 Service Unavailable", "again", "Another request is under way, try again"); return; }
+        if (!rx::pair_ok(code)) { job_fail(conn, "403 Forbidden", "code", "Wrong code, or too many tries: start Receive in Setup on the MZ-800 (again), it shows the code"); return; }
+        wa::record_text(rec, text);
         job_request(conn, wj::OP_WEB_PASSWORD, text);
         if (g_job.conn == conn) g_job.pair = true;
         return;

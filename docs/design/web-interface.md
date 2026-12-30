@@ -388,7 +388,18 @@ Plain HTTP on the home network. What can be had, and is:
   set - and set anew when it is forgotten - with **the code Setup's Receive
   page shows while it waits** (`rx::code_ok`, with its limit on wrong
   codes): whoever sets it stands at the MZ-800. No new row in Setup; the
-  page that already shows a code for the browser is the one.
+  page that already shows a code for the browser is the one. As the key to
+  the whole card the code gets **three tries per Receive session** for this
+  (`rx::pair_ok`); after them that session sets no password, with the right
+  code either. Four digits and three tries: one chance in 3,333 for somebody
+  on the network who is there while the page waits. Whether the card can
+  take the request is answered before the code is looked at.
+- **The record the card checks is the one it stored.** Core 1 publishes it
+  with the snapshot at every store; core 0 takes it from there - not from
+  the request that asked for the store. (The first version kept the
+  request's bytes in a variable any other pairing request could overwrite,
+  with or without a code: a review found that somebody on the network could
+  so make the card check *their* password.)
 - **The password never travels, not even when it is set.** The browser picks
   a salt (8 random bytes) and sends the salt and H1 = SHA-256(salt ||
   password) with the code (`session:pair`). Logging in: `session:hello`
@@ -396,7 +407,11 @@ Plain HTTP on the home network. What can be had, and is:
   `session:login` sends SHA-256(H1 || nonce); the answer is a random token
   that goes with every call in `X-MZPico-Token`. Two sessions; a third login
   ends the one idle longest; ten minutes without a call end one; a failed
-  login makes the next one wait a second. The browser needs its own SHA-256
+  login makes the next one **from that address** wait a second, and nonces
+  are kept per address too - somebody else's wrong tries and hellos do not
+  keep the owner out. Nonces and tokens are a hash of a pool that never
+  leaves the card, a counter and fresh random words (`pico_rand` on this
+  processor is no cryptographic generator, and nonces go to whoever asks). The browser needs its own SHA-256
   in the page (about 1 KB): `crypto.subtle` does not exist on a plain-http
   page.
 - **What is stored is as good as the password** (who has H1 can log in). The

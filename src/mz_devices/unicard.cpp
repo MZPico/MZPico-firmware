@@ -237,6 +237,8 @@ void UnicardDevice::publishSnapshot() {
     }
     st.draft_open = draft_open_ ? 1 : 0;
     st.draft_owner = static_cast<uint8_t>(draft_owner_);
+    st.web_seq = web_seq_;
+    memcpy(st.web_rec, web_rec_, sizeof(st.web_rec));
     snap::publish(st);
 #endif
 }
