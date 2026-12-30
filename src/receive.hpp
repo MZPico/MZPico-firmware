@@ -45,7 +45,8 @@ void text(char out[29]);                    // the code and what is going on
 void core0_poll();                          // from the main loop, not from a callback
 bool is_open();
 bool code_ok(const char* code);             // counts the wrong ones: too many close the page
-bool pair_ok(const char* code);             // the code as the key to the web password: three wrong ones shut that
+bool pair_ok(const char* code);             // the code as the key to the web password: far fewer tries, once a session
+void pair_done();                           // a password was stored: this session sets no other
 // Asks for a file; check: only whether it would be taken. false: the one before
 // is not over yet, try again
 bool ask(const char* name, uint32_t size, bool replace, bool check);

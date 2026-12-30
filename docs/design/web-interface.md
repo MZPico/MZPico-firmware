@@ -389,31 +389,49 @@ Plain HTTP on the home network. What can be had, and is:
   page shows while it waits** (`rx::code_ok`, with its limit on wrong
   codes): whoever sets it stands at the MZ-800. No new row in Setup; the
   page that already shows a code for the browser is the one. As the key to
-  the whole card the code gets **three tries per Receive session** for this
-  (`rx::pair_ok`); after them that session sets no password, with the right
-  code either. Four digits and three tries: one chance in 3,333 for somebody
-  on the network who is there while the page waits. Whether the card can
-  take the request is answered before the code is looked at.
+  the whole card the code gets far less for this than for a file
+  (`rx::pair_ok`): **three wrong codes per Receive session, counted on both
+  ways in** (a wrong code sent with a file tells as much as one sent here; a
+  review found the two counters added up to twelve guesses), and that
+  session sets no password, with the right code either. Four digits and
+  three tries: one chance in 3,333 for somebody on the network who is there
+  while the page waits. **One password per session, and none once the code
+  came with a file**: the code travels in the clear, and who heard it must
+  not be able to set the password with it - so set the password first, send
+  files after. Whether the card can take the request is answered before the
+  code is looked at.
 - **The record the card checks is the one it stored.** Core 1 publishes it
   with the snapshot at every store; core 0 takes it from there - not from
   the request that asked for the store. (The first version kept the
   request's bytes in a variable any other pairing request could overwrite,
   with or without a code: a review found that somebody on the network could
   so make the card check *their* password.)
-- **The password never travels, not even when it is set.** The browser picks
-  a salt (8 random bytes) and sends the salt and H1 = SHA-256(salt ||
-  password) with the code (`session:pair`). Logging in: `session:hello`
-  gives the salt and a nonce (16 bytes of `pico_rand`, one use, 60 s);
-  `session:login` sends SHA-256(H1 || nonce); the answer is a random token
-  that goes with every call in `X-MZPico-Token`. Two sessions; a third login
-  ends the one idle longest; ten minutes without a call end one; a failed
-  login makes the next one **from that address** wait a second, and nonces
-  are kept per address too - somebody else's wrong tries and hellos do not
-  keep the owner out. Nonces and tokens are a hash of a pool that never
-  leaves the card, a counter and fresh random words (`pico_rand` on this
-  processor is no cryptographic generator, and nonces go to whoever asks). The browser needs its own SHA-256
-  in the page (about 1 KB): `crypto.subtle` does not exist on a plain-http
-  page.
+- **The password itself never travels**; when it is set, what stands for it
+  does. The browser picks a salt (8 random bytes) and sends the salt and
+  H1 = SHA-256(salt || password) with the code (`session:pair`). Logging in:
+  `session:hello` gives the salt and a nonce; `session:login` sends the
+  nonce and SHA-256(H1 || nonce); the answer is a random token that goes
+  with every call in `X-MZPico-Token`.
+- **Nonces are not kept.** A nonce is its time, a running number and a MAC
+  of both and the asker's address under a key that never leaves the card;
+  good for 60 s, from that address, for one login (the card remembers the
+  few that were used). Nothing somebody else sends can use up or push out
+  the owner's (a table of four, as first built, could be filled from two
+  addresses).
+- **Sessions**: two; a third login ends the one idle longest; ten minutes
+  without a call end one, and twelve hours end any; a token is good from the
+  address that logged in.
+- **Wrong logins**: the address waits a second. All addresses together get
+  five at once and one every two seconds after (a wait per address alone
+  ends with the number of addresses) - about 43,000 guesses a day at most,
+  so the password should not be a word. An address that logged in since
+  power-on is not held up by the others' wrong tries; a new one is, while
+  the guessing lasts.
+- Nonces and tokens are a hash of a pool that never leaves the card, a
+  counter and fresh random words (`pico_rand` on this processor is no
+  cryptographic generator, and nonces go to whoever asks). The browser needs
+  its own SHA-256 in the page (about 1 KB): `crypto.subtle` does not exist
+  on a plain-http page.
 - **What is stored is as good as the password** (who has H1 can log in). The
   record (salt and H1) is kept scrambled like the WiFi password, `[cloud]
   web_password_enc` (readable by this card only), written to the file at
@@ -427,10 +445,23 @@ Plain HTTP on the home network. What can be had, and is:
   disk actions). The old calls that only read (status, heap, ramdisk) stay
   open to whoever sends the header: they hold no secret and the tools that
   watch a card use them. `/api/receive` keeps its own key, the page's code.
-- **Not protected**: someone listening on the network sees everything, can
-  replay a token while the session lives, and can try passwords offline
-  against a recorded login (plain SHA-256 is fast; a slow derivation is not
-  affordable on this processor). The page and the docs say so.
+- **Not protected: someone listening on the network.** Plain HTTP; they
+  see everything. In particular they can
+  - use a token from the same address (which on a home network they can
+    take) for as long as the session lives;
+  - try passwords offline against a recorded login (plain SHA-256 is fast;
+    a slow derivation is not affordable on this processor);
+  - **listening while the password is set, take H1** - which logs in like
+    the password until the password is set anew. Set it when the network is
+    yours alone; a key exchange at pairing (X25519, or a PAKE keyed by the
+    code) would close this and costs code in the card and the page - not in
+    this release.
+- **Not protected: being kept out.** Somebody on the network can use up the
+  three tries of every Receive session (no password gets set), keep the
+  wrong-login allowance empty (no new address logs in), or hold the three
+  connections. They cannot get in that way. The MZ-800's own Setup needs no
+  network.
+The page and the docs say so.
 
 SHA-256 on the card runs once per login, in the main loop of core 0, not in
 an lwIP callback (stack: [core-stacks.md](core-stacks.md)).

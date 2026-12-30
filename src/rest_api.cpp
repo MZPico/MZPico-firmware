@@ -414,6 +414,7 @@ static void sync_record(void) {
     if (st.web_seq == g_web_seq) return;
     g_web_seq = st.web_seq;
     wa::stored(st.web_rec);
+    rx::pair_done();            // the code that did it has been on the wire: it sets no second one
 }
 
 static void token_answer(RestConn *conn, const uint8_t token[wa::TOKEN]) {
@@ -432,6 +433,7 @@ static struct {
     uint32_t ms;            // the last progress
     bool head;              // the 200 line went out
     bool own;               // a job of the server's own (no connection): its answer is thrown away
+    uint32_t peer;          // who asked for the pairing
     bool pair;              // the job stores the web password: on success the browser gets its session
 } g_job;
 
@@ -521,7 +523,7 @@ static void job_poll(void) {
         if (ok) {
             uint8_t token[wa::TOKEN];
             sync_record();              // the record core 1 stored (it published it before the job ended)
-            wa::open_session(token);
+            wa::open_session(g_job.peer, token);
             wj::sent();
             g_job.conn = nullptr;
             token_answer(conn, token);
@@ -715,7 +717,8 @@ static void rest_parse_and_handle(RestConn *conn) {
         const bool getting = v1 && post && (!strcmp(uri + 8, "session:hello") || !strcmp(uri + 8, "session:login") || !strcmp(uri + 8, "session:pair"));
         const bool old_change = post && (!strncmp(uri, "/api/command", 12) || !strncmp(uri, "/api/ramdisk/", 13));
         uint8_t token[wa::TOKEN];
-        if (((v1 && !getting) || old_change) && !(token_of(headers, token) && wa::session(token))) {
+        sync_record();          // a password set anew ends the old sessions before this call, not after
+        if (((v1 && !getting) || old_change) && !(token_of(headers, token) && wa::session(peer_of(conn, headers), token))) {
             if (wa::is_set()) refuse(conn, headers, "401 Unauthorized", "login", "Log in first");
             else refuse(conn, headers, "401 Unauthorized", "pair", "Set a password first: start Receive in Setup, it shows the code for it");
             return;
@@ -857,12 +860,13 @@ static void rest_parse_and_handle(RestConn *conn) {
         return;
     }
     if (is_post && !strcmp(uri, "/api/v1/session:login")) {
-        static char v[2 * wa::HASH + 2];
-        uint8_t proof[wa::HASH], token[wa::TOKEN];
-        if (!kv_value(body, "proof", v, sizeof(v)) || !from_hex(v, proof, wa::HASH)) { job_fail(conn, "400 Bad Request", "proof", "proof= is missing"); return; }
+        static char v[2 * wa::HASH + 2], vn[2 * wa::NONCE + 2];
+        uint8_t proof[wa::HASH], nonce[wa::NONCE], token[wa::TOKEN];
+        if (!kv_value(body, "proof", v, sizeof(v)) || !from_hex(v, proof, wa::HASH) ||
+            !kv_value(body, "nonce", vn, sizeof(vn)) || !from_hex(vn, nonce, wa::NONCE)) { job_fail(conn, "400 Bad Request", "proof", "nonce= and proof= are needed"); return; }
         sync_record();
-        const wa::Login r = wa::login(peer_of(conn, headers), proof, token);
-        if (r == wa::L_WAIT) { job_fail(conn, "429 Too Many Requests", "wait", "Wait a second and try again"); return; }
+        const wa::Login r = wa::login(peer_of(conn, headers), nonce, proof, token);
+        if (r == wa::L_WAIT) { job_fail(conn, "429 Too Many Requests", "wait", "Wait a few seconds and try again"); return; }
         if (r != wa::L_OK) { job_fail(conn, "403 Forbidden", "password", "Wrong password"); return; }
         token_answer(conn, token);
         return;
@@ -890,7 +894,7 @@ static void rest_parse_and_handle(RestConn *conn) {
         if (!rx::pair_ok(code)) { job_fail(conn, "403 Forbidden", "code", "Wrong code, or too many tries: start Receive in Setup on the MZ-800 (again), it shows the code"); return; }
         wa::record_text(rec, text);
         job_request(conn, wj::OP_WEB_PASSWORD, text);
-        if (g_job.conn == conn) g_job.pair = true;
+        if (g_job.conn == conn) { g_job.pair = true; g_job.peer = peer_of(conn, headers); }
         return;
     }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }

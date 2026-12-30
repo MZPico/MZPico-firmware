@@ -40,7 +40,7 @@ def main(a):
         h = json.loads(t)
         if not h.get("set"): sys.exit("no password is set: pair first (Setup, Receive, Start shows the code)")
         proof = sha(sha(bytes.fromhex(h["salt"]), a[3].encode()), bytes.fromhex(h["nonce"]))
-        s, t = call(host, "POST", "/api/v1/session:login", body="proof=" + proof.hex())
+        s, t = call(host, "POST", "/api/v1/session:login", body="nonce=%s&proof=%s" % (h["nonce"], proof.hex()))
     elif what == "get" and len(a) in (4, 5):
         s, t = call(host, "GET", a[3], a[4] if len(a) > 4 else "")
     elif what == "post" and len(a) in (4, 5, 6):

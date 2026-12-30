@@ -17,8 +17,9 @@ All notable changes to the MZPico firmware.
   need a session now. The password is set from a PC with the code that
   **Setup → Receive → Start** shows (`scripts/mzpico_web.py <address> pair
   <code> <password>`), so only someone at the MZ-800 can set or replace it;
-  it is never sent to the card, only a hash. Reading the status and
-  receiving files work as before.
+  it is never sent to the card, only a hash. Set it before sending files in
+  that Receive session, on a network you trust: plain HTTP, see
+  `docs/cloud.md`. Reading the status and receiving files work as before.
 - **The card works for a web request only when the MZ-800 asks it to (#99).**
   A new Unicard command, IDLE, sent by the menu, the explorer and Setup while
   they wait for a key; inside it the card runs one slice of a waiting job.
