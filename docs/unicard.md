@@ -76,6 +76,7 @@ design and the exact contract MZPico follows are in
 | `0xB0` | AUDIOSET | Set a sound device's volume or pan at once (Setup → Sound) |
 | `0xB2` | FORM | The Setup pages as rows the card composes: page list, rows, one row's details, change a row, save, discard (layouts in `src/setup_form.hpp`) |
 | `0xB3` | INICHECK | Check the `mzpico.ini` the next start will load (see below) |
+| `0xB4` | IDLE | "Anything to do?" from a program waiting for a key: the card runs one slice of work for the web interface inside it. Output: the WiFi state (as the first byte of WIFISTATUS), a flags byte (0) |
 
 #### The draft
 

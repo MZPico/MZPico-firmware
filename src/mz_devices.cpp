@@ -271,6 +271,7 @@ void MZDeviceManager::softResetAll() {
         note_slowest(time_us_32() - t, devices[i], g_reset_diag.soft_max_us, g_reset_diag.soft_dev);
     }
     g_reset_diag.soft_us = time_us_32() - t0;
+    if (afterSoftReset) afterSoftReset();
 }
 
 extern "C" int mz_reset_diag_json(char* buf, size_t len) {

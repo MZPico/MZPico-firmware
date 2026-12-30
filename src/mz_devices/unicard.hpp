@@ -51,6 +51,7 @@ enum : uint8_t {
     // 0xB1 is kept for the update check (issue #23)
     cmdX_FORM = 0xB2,                  // Settings forms: setup_form.hpp
     cmdX_INICHECK = 0xB3,              // check the ini the next boot loads: ini_check.hpp
+    cmdX_IDLE = 0xB4,                  // "anything to do?" from a program waiting for a key: web_job.hpp
     // Internal: reported in status byte 1 while streaming a file
     cmdINTGETC = 0xF0, cmdINTPUTC = 0xF1
 };
@@ -110,6 +111,7 @@ private:
     void closeFile();
     void closeDir();
     bool fileOpen() const { return file_open_ || mem_ != nullptr; }
+    void publishSnapshot();            // web_snap.hpp: what core 0 may show of this card
     bool fileEof() const;
     uint32_t fileSize() const;
     uint32_t fileTell() const;
@@ -179,6 +181,7 @@ private:
     void convertWifiPassword();
     void cmdCopy();
     FRESULT writeBuffer(const char* path, const uint8_t* data, uint32_t len);
+    int mountsText(char* b, int size);
     void mountEmbedded(const std::string& path, bool& handled);
     uint8_t packedByte();
     // cloud:/ paths run on core 0 (WiFi/HTTP); status bit 6 = in progress

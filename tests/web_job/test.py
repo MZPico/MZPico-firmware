@@ -1,0 +1,169 @@
+"""See run.sh: test.py CARD NAME"""
+import json, socket, subprocess, sys, threading, time, urllib.parse
+
+checks = fails = 0
+def check(c, *say):
+    global checks, fails
+    checks += 1
+    if not c:
+        fails += 1
+        print("FAIL line %d:" % sys._getframe(1).f_lineno, *say)
+
+card = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+while not (l := card.stdout.readline()).startswith("port "): assert l, "the card did not start"
+port = int(l.split()[1])
+lock = threading.Lock()
+def do(*a):
+    with lock:
+        card.stdin.write("\t".join(map(str, a)) + "\n"); card.stdin.flush()
+        return card.stdout.readline().rstrip("\n")
+
+def get(url, timeout=20, **q):
+    """(status, body) of GET path; the body is read until the card closes"""
+    s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    u = url + ("?" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote) if q else "")
+    s.sendall(("GET %s HTTP/1.1\r\nHost: x\r\n\r\n" % u).encode())
+    b = b""
+    try:
+        while (x := s.recv(65536)): b += x
+    except (ConnectionResetError, socket.timeout): b += b"<cut>"
+    s.close()
+    h, _, t = b.partition(b"\r\n\r\n")
+    return int(h.split()[1]) if h.startswith(b"HTTP/") else 0, t
+def listing(path, **kw):
+    c, b = get("/api/v1/files", path=path, **kw)
+    try: return c, json.loads(b)
+    except ValueError: return c, b
+def status(): return json.loads(get("/api/v1/status")[1])
+
+# ---- nobody polls: the MZ-800 runs a program ----
+st = status()
+check(st["mz"] == "program" and st["job"] is False, st)
+c, j = listing("sd:/")
+check(c == 503 and j["error"] == "busy", c, j)
+
+# ---- the MZ-800 in the menu ----
+do("idle", 1)
+time.sleep(.05)
+check(status()["mz"] == "ours")
+c, j = listing("sd:/")
+check(c == 200 and j == {"path": "sd:/", "entries": []}, c, j)
+
+do("mkdir", "sd:/games")
+do("touch", "sd:/games/g%03d.mzf", 7)
+do("touch", "sd:/it's a file.txt", 1)
+c, j = listing("sd:/")
+names = {e["n"]: e for e in j["entries"]} if c == 200 else {}
+check(set(names) == {"games", "it's a file.txt"} and names["games"]["d"] == 1 and names["it's a file.txt"]["d"] == 0, c, j)
+c, j = listing("sd:/games")
+check(c == 200 and [e["n"] for e in j["entries"]] == ["g%03d.mzf" % i for i in range(7)] and [e["s"] for e in j["entries"]] == list(range(7)), c, j)
+check(status()["jobs_done"] == 3)
+
+# ---- wrong paths ----
+c, j = listing("cloud:/")
+check(c == 400 and j["error"] == "path", c, j)
+c, j = listing("sd:/nothing")
+check(c == 404 and j["error"] == "storage", c, j)
+c, j = get("/api/v1/files")
+check(c == 400, c, j)
+c, j = listing("sd:/" + "x" * 300)
+check(c == 400, c, j)
+
+# ---- many entries with long names: several slices, each waits for the one before to go out ----
+do("mkdir", "sd:/big")
+long = "a-long-name-with-many-characters-to-fill-the-slices-quickly-%04d-" + "x" * 150 + ".mzf"
+check(do("touch", "sd:/big/" + long, 400) == "ok")
+c, j = listing("sd:/big")
+check(c == 200 and len(j["entries"]) == 400 and sorted(e["n"] for e in j["entries"]) == sorted(long % i for i in range(400)), c, str(j)[:200])
+# the same with slow polls, and the answer is the same
+do("idle", 1, 3000)
+c, k = listing("sd:/big")
+check(c == 200 and k == j, c, str(k)[-80:])
+do("idle", 1)
+
+# ---- two at once: one is served, the other told to come again; nothing mixes ----
+res = []
+def one(): res.append(listing("sd:/big"))
+ts = [threading.Thread(target=one) for _ in range(4)]
+for t in ts: t.start()
+for t in ts: t.join()
+ok = [r for r in res if r[0] == 200]
+again = [r for r in res if r[0] == 503]
+check(len(ok) >= 1 and len(ok) + len(again) == 4 and all(r[1] == j for r in ok) and all(r[1]["error"] == "again" for r in again), [r[0] for r in res])
+
+# ---- the browser goes away in the middle: the job is given up, the next one works ----
+do("idle", 1, 20000)                         # slow polls: the answer takes a while
+s = socket.create_connection(("127.0.0.1", port)); s.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: x\r\n\r\n")
+time.sleep(.1); s.close()
+do("idle", 1)
+for _ in range(200):
+    c, k = listing("sd:/games")
+    if c == 200: break
+    time.sleep(.02)
+check(c == 200 and len(k["entries"]) == 7, c, k)
+
+# ---- the MZ-800 starts a program in the middle: cut after 3 s, then "busy" at once ----
+do("idle", 1, 20000)
+t0 = time.time()
+r = []
+th = threading.Thread(target=lambda: r.append(get("/api/v1/files", path="sd:/big")))
+th.start(); time.sleep(.15); do("idle", 0); th.join()
+check(2.5 < time.time() - t0 < 8 and (r[0][0] == 503 or b"]}" not in r[0][1]), time.time() - t0, r[0][0])
+c, k = listing("sd:/games")
+check(c == 503 and k["error"] == "busy", c, k)
+# back in the menu: the given-up job is cleared by the first poll
+do("idle", 1)
+for _ in range(200):
+    c, k = listing("sd:/games")
+    if c == 200: break
+    time.sleep(.02)
+check(c == 200 and len(k["entries"]) == 7, c, k)
+
+# ---- a Z80 reset in the middle ----
+do("idle", 1, 20000)
+r = []
+th = threading.Thread(target=lambda: r.append(get("/api/v1/files", path="sd:/big")))
+th.start(); time.sleep(.15); do("reset"); do("idle", 1); th.join()
+check(r[0][0] in (200, 500) and b'"entries":[' in r[0][1] + b'"entries":[' and not r[0][1].rstrip().endswith(b"]}") or r[0][0] == 500, r[0][0], r[0][1][-60:])
+c, k = listing("sd:/games")
+check(c == 200 and len(k["entries"]) == 7, c, k)
+
+# ---- the snapshot ----
+do("mounts", "1:sd:/disks/cpm.dsk\r2:\rQ:sd:/qd\r")
+time.sleep(.05)
+check(status()["mounts"] == "1:sd:/disks/cpm.dsk|2:|Q:sd:/qd|", status())
+do("idle", 0)
+time.sleep(1.2)
+st = status()
+check(st["mz"] == "program" and st["mounts"] == "1:sd:/disks/cpm.dsk|2:|Q:sd:/qd|", st)
+
+# ---- a storm: listings and status from four threads while the polls come and go ----
+do("idle", 1)
+stop = False
+bad = []
+def storm(i):
+    while not stop:
+        c, k = listing("sd:/games" if i % 2 else "sd:/big")
+        if c == 200 and len(k["entries"]) not in (7, 400): bad.append(k)
+        if c not in (200, 503): bad.append(c)
+        status()
+ts = [threading.Thread(target=storm, args=(i,)) for i in range(4)]
+for t in ts: t.start()
+for n in range(12):
+    time.sleep(.15); do("idle", n % 4 != 3, 500 * (n % 3))
+stop = True
+for t in ts: t.join()
+do("idle", 1)
+check(not bad, bad[:3])
+c, k = listing("sd:/games")
+for _ in range(200):
+    if c == 200: break
+    time.sleep(.02); c, k = listing("sd:/games")
+check(c == 200 and len(k["entries"]) == 7)
+check(do("net").split()[1] in ("0", "1"), "connections left open:", do("net"))
+
+card.stdin.close()
+rc = card.wait(timeout=30)
+check(rc == 0, "the card ended with", rc)
+print("web_job (%s): %d checks, %d failures" % (sys.argv[2], checks, fails))
+sys.exit(1 if fails else 0)

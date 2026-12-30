@@ -51,6 +51,7 @@ public:
     // the test supplies the candidate; the rest mirrors src/mz_devices.cpp
     // findRunning: running devices only, names compared case-insensitively
     static inline MZDevice* candidate = nullptr;
+    static inline void (*afterSoftReset)() = nullptr;      // src/mz_devices.cpp calls it after a Z80 reset
     static MZDevice* findRunning(const char* id) {
         MZDevice* d = candidate;
         return (d && d->isEnabled() && strcasecmp(d->getDevID().c_str(), id) == 0) ? d : nullptr;

@@ -14,6 +14,10 @@
 #include <map>
 #include <poll.h>
 #include <string>
+#ifdef WEB_DEV
+#include "web_job.hpp"
+#include "web_snap.hpp"
+#endif
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -81,9 +85,16 @@ int main() {
     if (f_mkfs("sd:", &o, work, sizeof(work)) || f_mkfs("flash:", &o, work, sizeof(work)) || f_mount(&fs, "sd:", 1) || f_mount(&fs2, "flash:", 1)) { printf("no volume\n"); return 2; }
     std::thread t(core0);
     string line; bool asking = true; int slow = 0;
+#ifdef WEB_DEV
+    bool idling = false; int idle_us = 0; string mounts;
+#endif
     while (!quit) {
         // as the Z80 does, one SET after the other; without the page only commands
         if (asking && rx::running()) { rx::poll(); usleep(slow ? slow : 200); } else usleep(200);
+#ifdef WEB_DEV
+        // the MZ-800 in the menu: one IDLE command after the other (tests/web_job)
+        if (idling) { wj::core1_idle(); snap::State st{}; snprintf(st.mounts, sizeof(st.mounts), "%s", mounts.c_str()); snap::publish(st); if (idle_us) usleep(idle_us); }
+#endif
         pollfd p{0, POLLIN, 0};
         char c;
         while (!quit && ::poll(&p, 1, 0) > 0) {
@@ -110,6 +121,12 @@ int main() {
             else if (a[0] == "hold") net_held = a[1] == "1";
             else if (a[0] == "down") net_down = true;
             else if (a[0] == "net") r = std::to_string(pbufs) + " " + std::to_string(pcbs);
+#ifdef WEB_DEV
+            else if (a[0] == "idle") { idling = a[1] == "1"; idle_us = a[2].empty() ? 0 : atoi(a[2].c_str()); }
+            else if (a[0] == "reset") wj::core1_reset();
+            else if (a[0] == "mounts") mounts = a[1];
+            else if (a[0] == "touch") { FIL f; for (int i = 0; i < atoi(a[2].c_str()); i++) { char n[300]; snprintf(n, sizeof(n), a[1].c_str(), i); if (f_open(&f, n, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) { UINT w; f_write(&f, n, i % 50, &w); f_close(&f); } else r = "full"; } }
+#endif
             else r = "?";
             printf("%s\n", r.c_str()); fflush(stdout);
             line.clear();

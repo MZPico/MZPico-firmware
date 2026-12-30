@@ -18,6 +18,7 @@ typedef err_t (*tcp_accept_fn)(void*, tcp_pcb*, err_t);
 tcp_pcb* tcp_new_ip_type(int); err_t tcp_bind(tcp_pcb*, const void*, u16_t); tcp_pcb* tcp_listen_with_backlog(tcp_pcb*, u8_t);
 void tcp_accept(tcp_pcb*, tcp_accept_fn); void tcp_arg(tcp_pcb*, void*); void tcp_recv(tcp_pcb*, tcp_recv_fn); void tcp_err(tcp_pcb*, tcp_err_fn);
 void tcp_sent(tcp_pcb*, tcp_sent_fn); void tcp_poll(tcp_pcb*, tcp_poll_fn, u8_t); err_t tcp_close(tcp_pcb*); void tcp_abort(tcp_pcb*);
+u16_t tcp_sndbuf(tcp_pcb*);
 err_t tcp_write(tcp_pcb*, const void*, u16_t, u8_t); err_t tcp_output(tcp_pcb*); void tcp_recved(tcp_pcb*, u16_t);
 u8_t pbuf_free(pbuf*); void pbuf_ref(pbuf*); void pbuf_cat(pbuf*, pbuf*); u16_t pbuf_copy_partial(const pbuf*, void*, u16_t, u16_t);
 void lwip_poll(void);

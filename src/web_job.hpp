@@ -1,0 +1,54 @@
+#pragma once
+// Jobs for core 1 (docs/design/web-interface.md, "Jobs for core 1"): what a
+// web request needs of the storage, the ini or the devices is done by core 1,
+// and core 1 works for it only inside the Unicard command IDLE - the MZ-800
+// asking "anything to do?" (menu, explorer and Setup send it while they wait
+// for a key). The card never holds the Z80 for a job on its own.
+//
+// One job at a time. Core 0 asks; core 1 answers in slices into one buffer of
+// BUF bytes; core 0 sends a slice and says so; core 1 makes the next in its
+// next IDLE. One writer per field, numbers instead of locks, and core 1 never
+// waits for core 0.
+#include <stddef.h>
+#include <stdint.h>
+
+namespace wj {
+
+constexpr size_t BUF = 4096;        // one slice of an answer
+constexpr size_t ARG = 200;         // a path
+constexpr uint32_t POLLING_MS = 1000;   // "the MZ-800 is in one of our programs": an IDLE that young
+
+enum Op : uint8_t {
+    OP_NONE = 0,
+    OP_LIST = 1,        // arg: a folder of sd:/ or flash:/. Answer: JSON, see web_job.cpp
+};
+
+enum Take : uint8_t {
+    T_WAIT = 0,         // nothing yet
+    T_DATA,             // a slice; more will come
+    T_END,              // the last slice (it may be empty)
+    T_FAIL,             // the job ended with error()
+};
+
+enum Err : uint8_t {
+    E_OK = 0,
+    E_PATH = 200,       // not a path of sd:/ or flash:/
+    E_RESET = 201,      // a Z80 reset ended it
+    // below 200: a FatFS result
+};
+
+// ---- core 0 (the main loop, never an lwIP callback's caller of take) ----
+bool mz_polling();
+bool busy();                                // a job is under way (or being given up)
+bool ask(Op op, const char* arg);           // false: busy, or the argument is too long
+Take take(const uint8_t** data, size_t* len);
+void sent();                                // the slice take() gave went out
+void drop();                                // nobody wants the answer any more
+uint8_t error();
+uint32_t jobs_done();                       // for the status and the tests
+
+// ---- core 1 ----
+void core1_idle();                          // the IDLE command: the time, and one slice
+void core1_reset();                         // a Z80 reset: the job is over
+
+}  // namespace wj

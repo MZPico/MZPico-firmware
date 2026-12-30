@@ -30,6 +30,8 @@
 #include "cow_disk.hpp"
 #endif
 #include "embedded_mzf.hpp"
+#include "web_job.hpp"
+#include "web_snap.hpp"
 #include "sharpmz_ascii.h"
 #include <cstring>
 #include <cstdint>
@@ -92,7 +94,13 @@ static inline void trace(char kind, uint8_t hi, uint8_t v) {
 #define TRACE(k, hi, v) do {} while (0)
 #endif
 
+// The card's one Unicard device, for the snapshot after a Z80 reset (the
+// drives have gone back to the ini's images by then)
+static UnicardDevice* g_snapshot_of = nullptr;
+
 UnicardDevice::UnicardDevice() {
+    g_snapshot_of = this;
+    MZDeviceManager::afterSoftReset = [] { if (g_snapshot_of) g_snapshot_of->publishSnapshot(); };
     readMappings[0].fn = UnicardDevice::readStatus;
     readMappings[1].fn = UnicardDevice::readData;
     writeMappings[0].fn = UnicardDevice::writeCmd;
@@ -142,6 +150,7 @@ void UnicardDevice::softReset() {
     // Settings' unsaved changes go first (unicard_draft.cpp: no storage work)
     draftDrop(true);
     draft_open_ = false;
+    wj::core1_reset();          // a web job ends with the session
     updateDrop();
     // An in-flight cloud transfer still owns its buffers on core 0: keep
     // it (the fresh session sees "busy" until it completes)
@@ -186,6 +195,24 @@ void UnicardDevice::closeFile() {
     releaseCloudBuf();
     mem_ = nullptr; mem_size_ = mem_pos_ = mem_packed_ = 0;
     file_mode_ = 0;
+}
+
+// The MOUNTS text; returns its length (below n)
+int UnicardDevice::mountsText(char* b, int size) {
+    int n = 0;
+    if (fdc) for (uint8_t d = 0; d < 4 && n < size; d++)
+        n += snprintf(b + n, size - n, "%d:%s\r", d + 1, fdc->currentImage(d).c_str());
+    if (qd && n < size) n += snprintf(b + n, size - n, "Q:%s\r", qd->currentImage().c_str());
+    if (n >= size) n = size - 1;
+    return n;
+}
+
+void UnicardDevice::publishSnapshot() {
+    static snap::State st;      // no local: 257 bytes on the 4 KB stack
+    memset(&st, 0, sizeof(st));
+    mountsText(st.mounts, sizeof(st.mounts));
+    st.draft_open = draft_open_ ? 1 : 0;
+    snap::publish(st);
 }
 
 void UnicardDevice::closeDir() {
@@ -300,7 +327,7 @@ void UnicardDevice::onParamsComplete() {
     case uc::cmdREADDIR:  cmdReaddir(false); break;
     case uc::cmdFILELIST: cmdReaddir(true); break;
     case uc::cmdOPEN:     cmdOpen(); break;
-    case uc::cmdFDDMOUNT: cmdFddMount(); break;
+    case uc::cmdFDDMOUNT: cmdFddMount(); publishSnapshot(); break;
     case uc::cmdSTAT:     cmdStat(); break;
     case uc::cmdSEEK:     cmdSeek(); break;
     case uc::cmdMKDIR:    ffDone(f_mkdir(reinterpret_cast<char*>(buf_))); break;
@@ -494,13 +521,24 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // Current session mounts as text: "1:<path>\r2:\r3:\r4:\rQ:<path>\r"
     // (empty path = drive empty; absent device = line omitted)
     case uc::cmdX_MOUNTS: {
-        int n = 0;
-        char* b = reinterpret_cast<char*>(buf_);
-        if (fdc) for (uint8_t d = 0; d < 4; d++)
-            n += snprintf(b + n, PARAM_BUFFER_SIZE - n, "%d:%s\r", d + 1, fdc->currentImage(d).c_str());
-        if (qd) n += snprintf(b + n, PARAM_BUFFER_SIZE - n, "Q:%s\r", qd->currentImage().c_str());
-        if (n >= PARAM_BUFFER_SIZE) n = PARAM_BUFFER_SIZE - 1;
+        const int n = mountsText(reinterpret_cast<char*>(buf_), PARAM_BUFFER_SIZE);
         setOutput(buf_, static_cast<uint16_t>(n), false);
+        break;
+    }
+    // "Anything to do?" - sent by the menu, the explorer and Setup while they
+    // wait for a key. The one place core 1 works for a web request: one slice
+    // of the job that waits (web_job.hpp), under this command's EXWAIT. The
+    // Z80 asked and waits for the answer; nothing is done behind its back,
+    // and no other client of these ports gets this work inside its commands.
+    // Output: the WiFi state (as the first byte of WIFISTATUS), then a flags
+    // byte (0 for now: a program to start will be said here).
+    case uc::cmdX_IDLE: {
+        wj::core1_idle();
+        publishSnapshot();
+        uint8_t s[2];
+        s[0] = static_cast<uint8_t>(cloud_wifi_state());
+        s[1] = 0;
+        setOutput(s, 2, false);
         break;
     }
     case uc::cmdX_SETSORT:    beginParams("B"); break;
