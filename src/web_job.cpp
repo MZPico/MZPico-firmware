@@ -160,7 +160,12 @@ void core1_tidy() {
 }
 
 void core1_reset() {
-    if (!k_job) return;
+    if (!k_job) {
+        // asked for but not begun: it belonged to the session that ended
+        const uint32_t req = zero.req.load();
+        if (req != one.finished.load()) one.finished.store(req);
+        return;
+    }
     // the slice core 0 may be sending stays as it is: only the end is new
     k_close();
     one.finished.store(k_job);

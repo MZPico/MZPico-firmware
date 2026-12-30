@@ -371,6 +371,7 @@ static void job_poll(void) {
     tcp_output(conn->pcb);
     wj::sent();
     g_job.ms = rx_ms();
+    conn->idle = 0;             // it is not idle: rest_poll's count is for connections nothing happens on
     if (t == wj::T_END) {
         g_job.conn = nullptr;
         rest_close_conn(conn);      // the end of the answer is the end of the connection; what is queued still goes out
