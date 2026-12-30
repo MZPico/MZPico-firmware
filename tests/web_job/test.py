@@ -72,7 +72,7 @@ check(c == 404 and j["error"] == "storage", c, j)
 c, j = get("/api/v1/files")
 check(c == 400, c, j)
 c, j = listing("sd:/" + "x" * 300)
-check(c == 400, c, j)
+check(c in (400, 414), c, j)
 
 # ---- many entries with long names: several slices, each waits for the one before to go out ----
 do("mkdir", "sd:/big")
@@ -139,16 +139,36 @@ c, k = listing("sd:/games")
 check(c == 200 and len(k["entries"]) == 7, c, k)
 
 # ---- a reset before core 1 began the job: it is over with the session, the next one works ----
-do("idle", 1, 200000)                        # one poll every 0.2 s: the request waits for it
-time.sleep(.25)
+do("idle", 1); ours()
+do("idle", 0)                                # no more polls: for a second the card still counts as polling
 r = []
 th = threading.Thread(target=lambda: r.append(get("/api/v1/files", path="sd:/games")))
-th.start(); time.sleep(.02); do("reset"); th.join()
-check(r[0][0] in (200, 500), r[0][0], r[0][1][-60:])
+th.start(); time.sleep(.2)                   # asked for, and nobody to begin it
+check(status()["job"] is True, "the request is not waiting")
+do("reset"); th.join()
+check(r[0][0] == 500 and json.loads(r[0][1])["error"] == "reset", r[0][0], r[0][1][-60:])
 do("idle", 1)
 ours()
 c, k = listing("sd:/games")
 check(c == 200 and len(k["entries"]) == 7, c, k)
+
+# ---- a request line too long to be read whole is refused, not cut ----
+c, k = listing("sd:/" + "%23" * 90)
+check(c in (400, 414), c, k)
+
+# ---- more bytes on a connection whose answer is going out are thrown away ----
+do("idle", 1, 3000)
+s2 = socket.create_connection(("127.0.0.1", port), timeout=20)
+s2.sendall(b"GET /api/v1/files?path=sd:/big HTTP/1.1\r\nHost: x\r\n\r\n")
+time.sleep(.05); s2.sendall(b"x" * 3000)
+b2 = b""
+try:
+    while (x := s2.recv(65536)): b2 += x
+except (ConnectionResetError, socket.timeout): b2 += b"<cut>"
+s2.close()
+h2, _, t2 = b2.partition(b"\r\n\r\n")
+check(h2.startswith(b"HTTP/1.1 200") and b"413" not in b2 and len(json.loads(t2)["entries"]) == 400, h2[:20], t2[-60:])
+do("idle", 1)
 
 # ---- the snapshot ----
 do("mounts", "1:sd:/disks/cpm.dsk\r2:\rQ:sd:/qd\r")
