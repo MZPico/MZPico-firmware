@@ -309,7 +309,17 @@ static struct {
     RestConn *conn;         // nullptr: none
     uint32_t ms;            // the last progress
     bool head;              // the 200 line went out
+    bool own;               // a job of the server's own (no connection): its answer is thrown away
 } g_job;
+
+// The browser's draft of Setup ends when nothing changed it for this long
+// (docs/design/web-interface.md, "One editor at a time"): a forgotten tab
+// must not keep Setup away from the MZ-800. Reading does not count.
+#ifndef WEB_SETUP_IDLE_MS
+#define WEB_SETUP_IDLE_MS (10 * 60 * 1000u)
+#endif
+static uint32_t g_setup_ms;         // the last changing call
+static uint32_t g_setup_look_ms;    // the snapshot is looked at once a second
 
 static const uint32_t JOB_IDLE_MS = 3000;   // no slice for that long: the MZ-800 stopped polling
 
@@ -329,7 +339,7 @@ static const char JOB_NOT_NOW[] = "The MZ-800 is running a program: this works w
 
 static void job_request(RestConn *conn, wj::Op op, const char *arg) {
     if (!wj::mz_polling()) { job_fail(conn, "503 Service Unavailable", "busy", JOB_NOT_NOW); return; }
-    if (g_job.conn || !wj::ask(op, arg)) { job_fail(conn, "503 Service Unavailable", "again", "Another request is under way, try again"); return; }
+    if (g_job.conn || g_job.own || !wj::ask(op, arg)) { job_fail(conn, "503 Service Unavailable", "again", "Another request is under way, try again"); return; }
     g_job.conn = conn;
     g_job.ms = rx_ms();
     g_job.head = false;
@@ -337,7 +347,27 @@ static void job_request(RestConn *conn, wj::Op op, const char *arg) {
 
 static void job_poll(void) {
     RestConn *const conn = g_job.conn;
-    if (!conn) { wj::busy(); return; }      // lets a dropped job be seen as over
+    if (g_job.own) {                        // the server's own job: only its end matters
+        const uint8_t *d; size_t l;
+        const wj::Take t = wj::take(&d, &l);
+        if (t != wj::T_WAIT) { wj::sent(); if (t != wj::T_DATA) g_job.own = false; }
+        else if (rx_ms() - g_job.ms > JOB_IDLE_MS) { wj::drop(); g_job.own = false; }
+        return;
+    }
+    if (!conn) {
+        if (wj::busy()) return;             // lets a dropped job be seen as over
+        // the browser's draft, left alone for too long: dropped, when the MZ-800 gives the card time
+        const uint32_t now = rx_ms();
+        if (now - g_setup_look_ms < 1000) return;
+        g_setup_look_ms = now;
+        static snap::State st;
+        snap::read(st);
+        if (st.draft_owner == 2 && now - g_setup_ms > WEB_SETUP_IDLE_MS && wj::mz_polling() && wj::ask(wj::OP_SETUP_CLOSE, "")) {
+            g_job.own = true;
+            g_job.ms = now;
+        }
+        return;
+    }
     const uint8_t *data; size_t len;
     const wj::Take t = wj::take(&data, &len);
     if (t == wj::T_WAIT) {
@@ -383,10 +413,11 @@ static void status_v1(RestConn *conn) {
     snap::read(st);
     // the mounts text has \r between the lines: | in JSON
     for (char *p = st.mounts; *p; p++) if (*p == '\r') *p = '|'; else if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '?';
+    static const char *const OWNER[] = { "none", "mz", "web" };
     snprintf(g_json_buf, sizeof(g_json_buf),
-             "{\"ok\":true,\"mz\":\"%s\",\"job\":%s,\"jobs_done\":%lu,\"draft\":%u,\"mounts\":\"%s\"}\n",
+             "{\"ok\":true,\"mz\":\"%s\",\"job\":%s,\"jobs_done\":%lu,\"draft\":%u,\"setup\":\"%s\",\"mounts\":\"%s\"}\n",
              wj::mz_polling() ? "ours" : "program", wj::busy() ? "true" : "false",
-             (unsigned long)wj::jobs_done(), (unsigned)st.draft_open, st.mounts);
+             (unsigned long)wj::jobs_done(), (unsigned)st.draft_open, OWNER[st.draft_owner < 3 ? st.draft_owner : 0], st.mounts);
     rest_send_response(conn, "200 OK", "application/json", g_json_buf);
 }
 #endif
@@ -575,6 +606,9 @@ static void rest_parse_and_handle(RestConn *conn) {
 
 #ifdef WEB_DEV
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
+    if (is_post && !strcmp(uri, "/api/v1/setup:open")) { g_setup_ms = rx_ms(); job_request(conn, wj::OP_SETUP_OPEN, ""); return; }
+    if (is_post && !strcmp(uri, "/api/v1/setup:close")) { job_request(conn, wj::OP_SETUP_CLOSE, ""); return; }
+    if (strcasecmp(method, "GET") == 0 && !strcmp(uri, "/api/v1/setup/pages")) { job_request(conn, wj::OP_SETUP_PAGES, ""); return; }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/files", 13) == 0) {
         static char path[wj::ARG];
         // the request line is read up to 255 characters: a longer one was cut,

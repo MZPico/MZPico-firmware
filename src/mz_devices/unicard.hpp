@@ -65,7 +65,8 @@ enum : uint8_t {
 enum : uint8_t {
     errNONE = 0, errNOT_IMPLEMENTED = 1, errBAD_PARAM = 2, errOVERFLOW = 3,
     errNO_FILE = 4, errBUSY = 5, errFATFS = 6, // see status byte 3
-    errCLOUD = 7 // status byte 3 = CLOUD_ERR_*
+    errCLOUD = 7, // status byte 3 = CLOUD_ERR_*
+    errWEB = 8    // Setup is open in a browser: what changes the configuration is refused
 };
 
 constexpr uint8_t FA_UNIMGR_ASCII_CNV = 0x20; // OPEN mode bit: SharpASCII file
@@ -117,6 +118,13 @@ private:
     void closeDir();
     bool fileOpen() const { return file_open_ || mem_ != nullptr; }
     void publishSnapshot();            // web_snap.hpp: what core 0 may show of this card
+public:
+    // ---- for the web's jobs (unicard_web.cpp); core 1, inside IDLE ----
+    static UnicardDevice* theCard();    // the card's Unicard device, nullptr before it exists
+    enum WebOpen : uint8_t { WO_OK = 0, WO_MZ = 1, WO_FILE = 2 };
+    uint8_t webSetupOpen();             // the draft becomes the browser's
+    void webSetupClose();               // dropped, as Setup's DISCARD on leaving
+private:
     bool fileEof() const;
     uint32_t fileSize() const;
     uint32_t fileTell() const;
@@ -299,6 +307,12 @@ private:
     // The draft: open while Settings runs; the text only while it differs
     // from the file (nullptr = the file is what counts)
     bool draft_open_ = false;
+    // Whose the open draft is (docs/design/web-interface.md, "One editor at a
+    // time"): Setup on the MZ-800 (FORM PAGES ... DISCARD 1) or a browser
+    // (webSetupOpen ... webSetupClose). With WEB, what the Z80 sends to change
+    // the configuration answers errWEB; with MZ, the browser is told so.
+    enum class DraftOwner : uint8_t { NONE = 0, MZ = 1, WEB = 2 };
+    DraftOwner draft_owner_ = DraftOwner::NONE;
     char* draft_ = nullptr;
     uint16_t draft_pages_ = 0;         // the pages it changes (form::changed_pages); 0 exactly when draft_ is nullptr
     uint8_t place_ = 0;                // the next Save writes to this volume (cfgpage::Place); 0 = to the file in use

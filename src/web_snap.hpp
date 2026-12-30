@@ -11,6 +11,7 @@ namespace snap {
 struct State {
     char mounts[256];       // as the MOUNTS command: "1:<path>\r2:\r...Q:<path>\r"
     uint8_t draft_open;     // Setup has unsaved changes open
+    uint8_t draft_owner;    // whose: 0 nobody, 1 Setup on the MZ-800, 2 a browser
 };
 
 void publish(const State& s);       // core 1; nothing happens when it is what is there

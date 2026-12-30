@@ -165,14 +165,23 @@ asks for the next disk) fits the rule but stretches a transfer the program
 times itself; it is **not planned**. A disk swap from the browser waits for
 the menu or explorer, like the rest of the right half.
 
-What a job may touch - it is not "a Unicard command from another door":
+What a job may touch. The first plan was to move the draft and the reading of
+the ini out of the Unicard command object into a module of their own. Built
+otherwise (step 0c, #88), for a reason found in the code: the draft, the FORM
+command and what a change does to the running card (drives, WiFi, sound, the
+clock) are some 500 lines woven into that object, and they are the
+best-tested code of the card. So they stay, and **a job runs the device's own
+code** (`mz_devices/unicard_web.cpp`):
 
-- the draft and the reading of the ini move **out of the command object**
-  into a module both the Unicard commands and the jobs use, with the lock of
-  "Setup in the browser" below in it;
-- jobs get their **own** file object, directory object and buffers (members
-  of the job module, not locals: the 4 KB stack), never the command's
-  `buf_`, `rec_`, stream or status bytes.
+- a job runs inside IDLE - a command of the same device. The Z80's command
+  before it is over and it waits for IDLE's answer, so the command's buffers,
+  its record and its stream are free; IDLE sets its own answer afterwards;
+- what outlives a command is not touched behind the Z80's back: a file the
+  Z80 holds open (its `FIL` is what the ini is read with: the job answers
+  "the MZ-800 has a file open, try again"), and the draft, which has an
+  **owner** (below);
+- the job module's own state (the folder listing's `DIR` and `FILINFO`) are
+  its statics: the 4 KB stack.
 
 What the protocol needs beyond Receive's:
 
@@ -341,24 +350,26 @@ those four screens, in JavaScript; "one engine" holds for the rest.
 A new generic Setup page appears in the browser without work; a new special
 one does not.
 
-**One editor at a time.** The draft is one, and today nothing guards it:
-PAGES drops any open draft, SETCONFIG, the boot-menu move and WIFISET write
-into whatever draft is open (the explorer's "add to boot menu" would land in
-the browser's), a Z80 reset and RESET drop it, and Receive and Update work
-only while Setup polls. The lock goes into the draft module:
+**One editor at a time.** The draft is one, and it has an owner
+(`UnicardDevice::draft_owner_`): nobody, Setup on the MZ-800 (from FORM
+PAGES to DISCARD on leaving), or a browser (from `setup:open` to
+`setup:close`).
 
-- the draft has an owner (nobody / the MZ-800 / web session n); every path
-  above checks it and answers "Setup is open in a browser" or "Setup is open
-  on the MZ-800";
-- the other side sees the pages **read-only**;
-- a web draft ends when its session ends: logout, or **10 minutes without a
-  changing call** (the status poll does not count - a forgotten tab must not
-  hold the draft). Dropping a draft takes back what it changed in the
-  running card (drives, WiFi) and needs core-1 time; while a program runs
-  the drop waits for the next poll and the snapshot says "ending";
-- a Z80 reset drops it as today, and the page is told;
-- Receive and the upload of an update file get a driver that does not depend
-  on a Setup page being polled (the job channel).
+- **The browser's**: everything the Z80 sends that changes the configuration
+  - FORM in all its operations, SETCONFIG (the explorer's "add to boot menu"),
+  WIFISET, AUDIOSET - answers a new error, `errWEB` (8), which the Z80
+  programs show as "Setup is open in a browser". Setup on the MZ-800 then
+  shows that line on its Card page and offers Exit. Reading (GETCONFIG, INI,
+  INICHECK) stays free.
+- **The MZ-800's**: `setup:open` answers "Setup is open on the MZ-800"; the
+  browser shows the pages read-only.
+- A web draft ends at `setup:close`, at a Z80 reset (as today), or after
+  **10 minutes without a changing call** - reading and the status poll do not
+  count, so a forgotten tab does not keep Setup away from the MZ-800. The
+  server asks for the drop itself; it is a job, so it happens when the
+  MZ-800 next polls (while a program runs it waits).
+- Receive and the upload of an update file need an open draft today (they
+  are pages of Setup): for the browser's draft they come with their steps.
 
 ## Security
 
@@ -500,7 +511,7 @@ Saving to tape is not possible: the card has no audio input.
 |------|----------|-------------------|
 | 0a | **done** - the spike (#87): holding the Z80 by itself works and is not used | the rule above |
 | 0b | the idle-poll command and the job channel (protocol, slices per volume, cancel); the snapshot core 1 publishes; idle polls in the menu and Setup (`external/manager`) | a job runs while the menu idles; rdrtest clean; keys feel as before |
-| 0c | the draft and ini access out of the command object, with the owner lock; own file objects for jobs | Setup on the MZ-800 unchanged |
+| 0c | the draft's owner (one editor at a time) and the device's entry points for jobs; `setup:open`, `setup:close`, `setup/pages` | Setup on the MZ-800 unchanged; with the browser's draft open it shows "Setup is open in a browser" |
 | 0d | the server: streaming sender, three connections, port 80; security (header, Host, pairing code, password, sessions); the old calls behind it | nothing answers without a session; a 30 KB page loads |
 | 0e | page pipeline, snapshot, Status section, `mzpico.local` if its cost is acceptable | status is live while a game runs |
 | 1 | the generic Setup pages (with the read-only choice list), the WiFi, Clock and Exit pages and the test tone in the browser, ini download/upload/check, restart, one editor at a time | Setup complete from the browser |
@@ -551,6 +562,9 @@ review of each pull request, and a hardware test build.
   of their own, not in any status read; the snapshot's source; a ring per
   core for the log; the tape deck's need for audio that survives a late main
   loop; several entries of the API table.
+- 2026-12-30, step 0c: the draft is not moved out of the Unicard device; a
+  job runs the device's own code inside IDLE, and the draft got an owner
+  ("Jobs for core 1", "One editor at a time").
 
 ## What the reviews changed
 

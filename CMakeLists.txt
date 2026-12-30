@@ -251,6 +251,7 @@ target_sources(mzpico PUBLIC
     ${SRC_ROOT}/mz_devices/unicard_net.cpp
     ${SRC_ROOT}/mz_devices/unicard_draft.cpp
     ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
+    ${SRC_ROOT}/mz_devices/unicard_web.cpp
     ${SRC_ROOT}/wifi_secret.cpp
     ${SRC_ROOT}/mz_devices/fdc.cpp
     ${SRC_ROOT}/mz_devices/sramdisk.cpp
@@ -372,6 +373,7 @@ set_source_files_properties(
     ${SRC_ROOT}/wifi_secret.cpp
     ${SRC_ROOT}/mz_devices/unicard_draft.cpp
     ${SRC_ROOT}/mz_devices/unicard_wifi.cpp
+    ${SRC_ROOT}/mz_devices/unicard_web.cpp
     PROPERTIES COMPILE_OPTIONS "-Os"
 )
 
