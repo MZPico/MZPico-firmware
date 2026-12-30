@@ -138,6 +138,16 @@ check(b" 403 " in rest(raw(b"GET /api/ping HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 
 # no GET changes anything
 for u in (b"/api/command?cmd=x", b"/api/ramdisk/clear", b"/api/ramdisk/relearn"):
     check(b" 404 " in rest(raw(b"GET " + u + b" HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")).split(b"\r\n")[0], u)
+# the header counts only where headers are: not in a body made to look like one
+check(b" 403 " in rest(raw(b"POST /api/ramdisk/clear HTTP/1.1\r\nHost: PicoW\r\nContent-Type: text/plain\r\nContent-Length: 13\r\n\r\nX-MZPico: 1\r\n")).split(b"\r\n")[0], "X-MZPico in the body")
+check(b" 403 " in rest(raw(b"GET / HTTP/1.1\r\nContent-Length: 13\r\n\r\nHost: PicoW\r\n")).split(b"\r\n")[0], "Host in the body")
+# turned away with a file still coming: the answer arrives, not a reset (a tab of the old page, left open)
+s = raw(b"PUT /api/receive?name=big.bin HTTP/1.1\r\nHost: PicoW\r\nX-Code: 4567\r\nContent-Length: 300000\r\n\r\n")
+try:
+    s.sendall(b"z" * 300000); sent_all = True
+except (BrokenPipeError, ConnectionResetError): sent_all = False
+r = rest(s)
+check(sent_all and b" 403 " in r.split(b"\r\n")[0] and b'"result":"failed"' in r and b"Reload" in r, sent_all, r[:60], r[-90:])
 check(b" 414 " in rest(raw(b"GET /" + b"a" * 400 + b" HTTP/1.1\r\nHost: PicoW\r\n\r\n")).split(b"\r\n")[0], "a target too long")
 # two at a time: the second waits for no one
 s = raw(head(b"one.bin", 100000) + rnd(1000)); until(lambda: "one.bin" in do("text"))

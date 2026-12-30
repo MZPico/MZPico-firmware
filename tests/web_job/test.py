@@ -260,6 +260,45 @@ check(all(c == 200 and b == ref[:200000] for c, b in res), [(c, len(b)) for c, b
 s3 = socket.create_connection(("127.0.0.1", port)); s3.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n"); s3.recv(1000); s3.close()
 c, b = blob(30000)
 check(c == 200 and b == ref[:30000])
+# what the reader sends while a long body goes out is not another request, and its closing of its own side does not stop it
+def blob_with(extra, half_close=False):
+    s5 = socket.create_connection(("127.0.0.1", port), timeout=20)
+    s5.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n")
+    time.sleep(.02)
+    if extra: s5.sendall(extra)
+    if half_close: s5.shutdown(socket.SHUT_WR)
+    b5 = b""
+    try:
+        while (x := s5.recv(65536)): b5 += x
+    except (ConnectionResetError, socket.timeout): b5 += b"<cut>"
+    s5.close()
+    return b5.partition(b"\r\n\r\n")[2]
+check(blob_with(b"\r\n") == ref, "two bytes during the send")
+r5 = blob_with(b"y" * 3000); check(r5 == ref, "3000 bytes during the send", len(r5), r5[-12:])
+check(blob_with(b"", True) == ref, "a reader that closes its sending side")
+# three at work: a fourth is refused, and served when one of them is done
+slow = []
+for _ in range(3):
+    s6 = socket.create_connection(("127.0.0.1", port)); s6.sendall(b"GET /api/v1/blob?n=400000 HTTP/1.1\r\nHost: PicoW\r\nX-MZPico: 1\r\n\r\n"); slow.append(s6)
+time.sleep(.3)
+check(get1("/api/v1/blob", n=10) == (0, b""), "a fourth connection with three at work")
+for s6 in slow: s6.close()
+c, b = blob(10)
+check(c == 200 and b == ref[:10], "and after they are gone")
+# a request half received is not a connection in reserve: it is not thrown out for a fourth
+half = socket.create_connection(("127.0.0.1", port)); half.sendall(b"GET /api/v1/blob?n=7 HTTP/1.1\r\nHost: Pi")
+idle2 = [socket.create_connection(("127.0.0.1", port)) for _ in range(2)]
+time.sleep(.3)
+c, b = get1("/api/v1/blob", n=9)
+check(c == 200 and b == ref[:9], "the fourth takes an idle one's place")
+half.sendall(b"coW\r\nX-MZPico: 1\r\n\r\n")
+bh = b""
+try:
+    while (x := half.recv(65536)): bh += x
+except (ConnectionResetError, socket.timeout): bh += b"<cut>"
+check(bh.partition(b"\r\n\r\n")[2] == ref[:7], "the half-received request is still answered", bh[-30:])
+half.close()
+for s4 in idle2: s4.close()
 # at most three connections: idle ones in reserve give way, the fourth is still served
 idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(3)]
 time.sleep(.3)

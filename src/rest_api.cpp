@@ -58,6 +58,7 @@ struct RestConn {
     // a body that lies in the flash and goes out as the connection takes it (out_more)
     const uint8_t *out;
     uint32_t out_left;
+    bool sink;                  // such a body is or was going out: whatever still comes in is thrown away
 };
 
 // Who is connected: at most REST_MAX_CONNS (rest_accept)
@@ -79,6 +80,8 @@ static const char PAGE_HTML[] =
 ;
 
 static struct tcp_pcb *g_listen_pcb = nullptr, *g_listen_old = nullptr;
+static uint32_t g_listen_ms;        // the last try to listen (listen_all)
+static void listen_all(void);
 static bool g_started = false;
 static char g_last_cmd[REST_MAX_CMD_SIZE] = {0};
 static RestApiCommandHandler g_cmd_handler = nullptr;
@@ -123,7 +126,7 @@ static const char *get_header_value(const char *headers, const char *name) {
     const char *line = headers;
     while (line && *line) {
         const char *line_end = strstr(line, "\r\n");
-        if (!line_end) break;
+        if (!line_end || line_end == line) break;       // the blank line: what follows is the body, not headers
         if (strncasecmp(line, name, name_len) == 0 && line[name_len] == ':') {
             const char *val = line + name_len + 1;
             while (*val == ' ') val++;
@@ -192,16 +195,21 @@ static err_t rest_send_response(RestConn *conn, const char *status, const char *
     return ERR_OK;
 }
 
-// A body of any length that lies in the flash (the page; never copied): as
-// much as the connection takes now, the rest from rest_sent as the browser
-// acknowledges. gzip: the bytes are a gzip stream and the browser is told so.
+// A body of any length that lies in the flash (the page), sent in pieces: as
+// the browser acknowledges, rest_sent brings the next. lwIP copies what it is
+// given (LWIP_NETIF_TX_SINGLE_PBUF), from the heap - so only OUT_QUEUE bytes
+// are ever waiting per connection, not the 11.7 KB the send buffer allows:
+// three long answers at once must not take the cloud's or the NET relay's
+// memory. gzip: the bytes are a gzip stream and the browser is told so.
+#define OUT_QUEUE (2 * 1460)
 static void out_more(RestConn *conn) {
     while (conn->out_left) {
-        u16_t n = tcp_sndbuf(conn->pcb);
-        if (!n) break;
-        if (n > 2 * 1460) n = 2 * 1460;             // one entry of the send queue
+        const u16_t room = tcp_sndbuf(conn->pcb);
+        const u16_t waiting = room < TCP_SND_BUF ? (u16_t)(TCP_SND_BUF - room) : 0;
+        if (waiting >= OUT_QUEUE) break;
+        u16_t n = (u16_t)(OUT_QUEUE - waiting);
         if (n > conn->out_left) n = (u16_t)conn->out_left;
-        if (tcp_write(conn->pcb, conn->out, n, 0) != ERR_OK) break;    // no memory now: rest_sent or rest_poll come again
+        if (tcp_write(conn->pcb, conn->out, n, TCP_WRITE_FLAG_COPY) != ERR_OK) break;    // no memory now: rest_sent or rest_poll come again
         conn->out += n;
         conn->out_left -= n;
         conn->idle = 0;
@@ -227,6 +235,7 @@ static void rest_send_flash(RestConn *conn, const char *content_type, bool gzip,
     if (tcp_write(conn->pcb, head, (u16_t)n, TCP_WRITE_FLAG_COPY) != ERR_OK) { conn->responded = true; return; }
     conn->out = data;
     conn->out_left = len;
+    conn->sink = true;
     tcp_sent(conn->pcb, rest_sent);
     out_more(conn);
 }
@@ -484,6 +493,7 @@ static void status_v1(RestConn *conn) {
 #endif
 
 void rest_api_poll(void) {
+    if (g_started && (!g_listen_pcb || (REST_API_PORT_OLD >= 0 && !g_listen_old)) && rx_ms() - g_listen_ms > 2000) listen_all();
 #ifdef WEB_DEV
     job_poll();
 #endif
@@ -518,6 +528,23 @@ void rest_api_poll(void) {
     if (a != rx::CLOSED) g_up.phase = g_up.STORE;
     up_end(conn, a);
     if (!conn->drain) rest_close_conn(conn);
+}
+
+// A request turned away before its body was read (it may be a file): the
+// answer, and the rest of the body is read and forgotten - closed with it
+// unread, the sender gets a reset instead of the answer. `text` is what
+// Receive's page shows.
+static void refuse(RestConn *conn, const char *headers, const char *status, const char *code, const char *text) {
+    snprintf(g_json_buf, sizeof(g_json_buf), "{\"ok\":false,\"error\":\"%s\",\"result\":\"failed\",\"text\":\"%s\"}\n", code, text);
+    rest_send_response(conn, status, "application/json", g_json_buf);
+    const char *cl = headers ? get_header_value(headers, "Content-Length") : nullptr;
+    const uint32_t all = cl ? (uint32_t)strtoul(cl, nullptr, 10) : 0;
+    const uint32_t have = (uint32_t)(conn->len - conn->header_len);
+    if (all <= have) return;
+    conn->left = all - have;
+    conn->body = true;          // what comes now is that body: not for the request buffer
+    conn->drain = true;
+    conn->drain_ms = rx_ms();
 }
 
 // The card's address and name as a browser may use them (cloud_fs.cpp; the
@@ -576,7 +603,7 @@ static void rest_parse_and_handle(RestConn *conn) {
         }
         // cut short: another target than the one asked for
         if (*b != ' ' && b < line_end) {
-            rest_send_response(conn, "414 URI Too Long", "application/json", "{\"ok\":false,\"error\":\"path\",\"text\":\"The request is too long\"}\n");
+            refuse(conn, line_end + 2, "414 URI Too Long", "path", "The request is too long");
             return;
         }
     }
@@ -588,7 +615,7 @@ static void rest_parse_and_handle(RestConn *conn) {
     {
         const char *host = get_header_value(headers, "Host");
         if (!host || !host_is_ours(host)) {
-            rest_send_response(conn, "403 Forbidden", "application/json", "{\"ok\":false,\"error\":\"host\",\"text\":\"Open the card by its address\"}\n");
+            refuse(conn, headers, "403 Forbidden", "host", "Open the card by its address");
             return;
         }
         // Every call of the API carries a header no page of another site can
@@ -600,7 +627,7 @@ static void rest_parse_and_handle(RestConn *conn) {
             const size_t hl = strcspn(host, "\r");
             const bool own = !origin || (!strncasecmp(origin, "http://", 7) && strcspn(origin + 7, "\r") == hl && !strncasecmp(origin + 7, host, hl));
             if (!mark || mark[0] != '1' || mark[1] != '\r' || !own) {
-                rest_send_response(conn, "403 Forbidden", "application/json", "{\"ok\":false,\"error\":\"header\",\"text\":\"Calls need the header X-MZPico: 1\"}\n");
+                refuse(conn, headers, "403 Forbidden", "header", "Reload this page (calls need the header X-MZPico: 1)");
                 return;
             }
         }
@@ -694,28 +721,17 @@ static void rest_parse_and_handle(RestConn *conn) {
         char cmd_decoded[REST_MAX_CMD_SIZE];
         cmd_decoded[0] = '\0';
 
-        if (strcasecmp(method, "GET") == 0) {
-            const char *q = strchr(uri, '?');
-            if (q) {
-                const char *cmd = strstr(q + 1, "cmd=");
-                if (cmd) {
-                    cmd += 4;
-                    const char *end = strchr(cmd, '&');
-                    size_t cmd_len = end ? (size_t)(end - cmd) : strlen(cmd);
-                    url_decode(cmd, cmd_len, cmd_decoded, sizeof(cmd_decoded));
-                }
-            }
-        } else {
+        {
             // POST: handle either raw body or form-encoded cmd=...
-            const char *cmd = nullptr;
-            size_t cmd_len = body_len;
-            if (body_len > 4 && strncmp(body, "cmd=", 4) == 0) {
-                cmd = body + 4;
-                cmd_len = body_len - 4;
-            } else {
-                cmd = body;
-            }
-            url_decode(cmd, cmd_len, cmd_decoded, sizeof(cmd_decoded));
+        const char *cmd = nullptr;
+        size_t cmd_len = body_len;
+        if (body_len > 4 && strncmp(body, "cmd=", 4) == 0) {
+            cmd = body + 4;
+            cmd_len = body_len - 4;
+        } else {
+            cmd = body;
+        }
+        url_decode(cmd, cmd_len, cmd_decoded, sizeof(cmd_decoded));
         }
 
         if (cmd_decoded[0] == '\0') {
@@ -744,9 +760,6 @@ static void rest_parse_and_handle(RestConn *conn) {
     if (strcasecmp(method, "GET") == 0 && !strcmp(uri, "/api/v1/setup/pages")) { job_request(conn, wj::OP_SETUP_PAGES, ""); return; }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/files", 13) == 0) {
         static char path[wj::ARG];
-        // the request line is read up to 255 characters: a longer one was cut,
-        // and a cut path is another folder
-        if (strlen(uri) >= 255) { job_fail(conn, "414 URI Too Long", "path", "The request is too long"); return; }
         if (!query_value(uri, "path", path, sizeof(path))) { job_fail(conn, "400 Bad Request", "path", "path= is missing or too long"); return; }
         job_request(conn, wj::OP_LIST, path);
         return;
@@ -763,6 +776,18 @@ static err_t rest_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t er
         if (p) pbuf_free(p);
         rest_close_conn(conn);
         return err;
+    }
+    // A body from the flash is going out, or went: what the browser still
+    // sends is no new request (the old one is still in the buffer and would
+    // be answered again, into the middle of the body). It is taken and
+    // thrown away - also after the last byte was handed to lwIP: closing
+    // while the browser still sends makes lwIP reset the connection, and
+    // what of the body is not out yet is lost. rest_poll closes it; the
+    // browser's own closing ends it once everything is handed over.
+    if (conn->sink) {
+        if (p) { tcp_recved(tpcb, p->tot_len); pbuf_free(p); }
+        else if (!conn->out_left) rest_close_conn(conn);
+        return ERR_OK;
     }
     if (!p) {
         rest_close_conn(conn);
@@ -835,14 +860,14 @@ static err_t rest_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
     (void)arg;
     if (err != ERR_OK || !newpcb) return ERR_VAL;
 
-    // A place for it. When all are taken, a connection nothing was asked on
-    // yet goes (a browser keeps some open in reserve) - the one that waited
+    // A place for it. When all are taken, a connection on which not a byte
+    // came yet goes (a browser keeps some open in reserve) - the one that waited
     // longest; when every one is at work, the new one is refused
     RestConn **slot = nullptr;
     for (auto &c : g_conns) if (!c) { slot = &c; break; }
     if (!slot) {
         for (auto &c : g_conns)
-            if (!c->header_done && !c->body && !c->responded && c != g_up.conn && (!slot || c->idle > (*slot)->idle)) slot = &c;
+            if (!c->len && !c->header_done && !c->body && !c->responded && c != g_up.conn && (!slot || c->idle > (*slot)->idle)) slot = &c;
         if (!slot) { tcp_abort(newpcb); return ERR_ABRT; }
         rest_close_conn(*slot);         // empties the slot
     }
@@ -871,13 +896,20 @@ static struct tcp_pcb *listen_on(int port) {
     return p;
 }
 
+// A port that cannot be had now (a connection of the last WiFi session still
+// holds it: lwIP keeps a closed one for two minutes) is asked for again from
+// rest_api_poll; the server counts as started either way
+static void listen_all(void) {
+    if (!g_listen_pcb) g_listen_pcb = listen_on(REST_API_PORT);
+    if (REST_API_PORT_OLD >= 0 && !g_listen_old) g_listen_old = listen_on(REST_API_PORT_OLD);
+    g_listen_ms = rx_ms();
+}
+
 int rest_api_init(void) {
     if (g_started) return 0;
-    g_listen_pcb = listen_on(REST_API_PORT);
-    if (!g_listen_pcb) return -1;
-    if (REST_API_PORT_OLD >= 0) g_listen_old = listen_on(REST_API_PORT_OLD);    // without it the card still serves
     g_started = true;
-    printf("Web server on port %d\n", REST_API_PORT);
+    listen_all();
+    printf("Web server on port %d%s\n", REST_API_PORT, g_listen_pcb ? "" : " (not yet: the port is taken)");
     return 0;
 }
 
