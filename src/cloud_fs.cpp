@@ -34,14 +34,23 @@ const char *rest_local_name(void) {
     return n ? n : "";
 }
 void rest_local_ssid(char *out, unsigned n) { cloud_wifi_ssid(out, n); }
-// The signal: asked of the radio at most every ten seconds (core 0)
+// The signal. The web server only says it wants it and gets the last value:
+// asking the radio is an ioctl that hands the frames arriving meanwhile to
+// lwIP - from inside a TCP callback that would be tcp_input within tcp_input,
+// which lwIP does not stand. The main loop asks (rssi_poll), every 15 s while
+// somebody looks, and it costs core 0 a millisecond or two.
+static int32_t g_rssi;
+static uint32_t g_rssi_wanted_ms, g_rssi_ms;
 int rest_local_rssi(void) {
-    static int32_t last;
-    static uint32_t at;
+    g_rssi_wanted_ms = to_ms_since_boot(get_absolute_time()) | 1;
+    return cloud_wifi_state() == CloudWifiState::CONNECTED ? (int)g_rssi : 0;
+}
+static void rssi_poll(void) {
     const uint32_t now = to_ms_since_boot(get_absolute_time());
-    if (cloud_wifi_state() != CloudWifiState::CONNECTED) return 0;
-    if (!at || now - at > 10000) { at = now | 1; if (cyw43_wifi_get_rssi(&cyw43_state, &last) != 0) last = 0; }
-    return (int)last;
+    if (!g_rssi_wanted_ms || now - g_rssi_wanted_ms > 10000) return;
+    if (g_rssi_ms && now - g_rssi_ms < 15000) return;
+    g_rssi_ms = now | 1;
+    if (cyw43_wifi_get_rssi(&cyw43_state, &g_rssi) != 0) g_rssi = 0;
 }
 #ifdef WEB_DEV
 const uint8_t *rest_test_blob(void) { return (const uint8_t *)0x10000000; }
@@ -71,6 +80,8 @@ bool cloud_submit_raw(const char *, CloudRawSink *, CloudCompleteFn, void *) { r
 #include "lwip/pbuf.h"
 #include "lwip/altcp.h"
 #include "lwip/apps/mdns.h"
+#include "lwip/apps/mdns_out.h"
+#include "lwip/timeouts.h"
 #include "http_utils.h"
 #include "rest_api.hpp"
 #include "ff.h"
@@ -215,7 +226,19 @@ static void name_on(void) {
     else g_name_on = mdns_resp_add_netif(n, "mzpico") == ERR_OK;
 }
 static void name_off(void) {
-    if (g_name_on) mdns_resp_remove_netif(&cyw43_state.netif[CYW43_ITF_STA]);
+    struct netif *n = &cyw43_state.netif[CYW43_ITF_STA];
+    if (g_name_on) {
+        mdns_resp_remove_netif(n);
+        // lwIP takes off its probe timer only; the others would fire after
+        // the next start of the radio, on an interface that has no responder
+        // (lwIP's timer list outlives cyw43_arch_deinit). The timer of a
+        // question that came in parts (0.5 s) cannot be reached from here.
+        sys_untimeout(mdns_multicast_timeout_reset_ipv4, n);
+        sys_untimeout(mdns_multicast_probe_timeout_reset_ipv4, n);
+        sys_untimeout(mdns_multicast_timeout_25ttl_reset_ipv4, n);
+        sys_untimeout(mdns_send_multicast_msg_delayed_ipv4, n);
+        sys_untimeout(mdns_send_unicast_msg_delayed_ipv4, n);
+    }
     g_name_on = false;
 }
 
@@ -582,6 +605,7 @@ static void core0_poll_loop(void) {
         } else if (g_state == CloudWifiState::CONNECTED) {
             if (!shutting_down) {
                 cyw43_arch_poll();
+                rssi_poll();        // for the web interface's status, when it is looked at
                 net_relay_poll();   // multiplayer relay socket (net_relay.cpp)
             }
             handle_reconnect_request();

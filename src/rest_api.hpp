@@ -6,7 +6,8 @@
 
 // Simple REST API listener (WiFi)
 // Endpoints:
-//   GET  /              the page that sends files (rest_page.inc)
+//   GET  /              the web interface's page (web/index.html, packed)
+//   GET  /send          the page that sends files (rest_page.inc)
 //   POST /api/receive?name=N&size=S[&replace=1]  would this file be taken?
 //   PUT  /api/receive?name=N[&replace=1]  a file, its bytes as the body
 //        both with the header "X-Code: 1234" that Setup's page Receive shows

@@ -572,7 +572,7 @@ static void status_v1(RestConn *conn) {
     for (char *p = st.mounts; *p; p++) if (*p == '\r') *p = '|'; else if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '?';
     static const char *const OWNER[] = { "none", "mz", "web" };
     // what core 0 knows by itself: answered while a program runs, too
-    static char ssid[33 * 2];
+    static char ssid[33];
     rest_local_ssid(ssid, 33);
     for (char *p = ssid; *p; p++) if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '?';
     uint8_t ip[4];
