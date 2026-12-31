@@ -102,6 +102,7 @@ size_t form(const char* arg, char* out, size_t size) {
     // as the card: a change takes Setup for the browser, and it is given back when nothing is unsaved
     const bool changes = op == 3 || op == 5 || op == 6;
     if (changes && w_owner == 1) return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"mz\",\"code\":0,\"ff\":0,\"text\":\"Setup is open on the MZ-800\"}\n");
+    if (changes && op != 3 && w_owner == 0) return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"closed\",\"code\":0,\"ff\":0,\"text\":\"There is nothing unsaved\"}\n");
     if (changes) w_owner = 2;
     struct Give { bool on; ~Give() { if (on) { if (!f_unsaved) w_owner = 0; w_publish(); } } } give{changes};
     if (p[2] == "nosuch") return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"card\",\"code\":5,\"ff\":0,\"text\":\"\"}\n");

@@ -157,6 +157,8 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
     const bool changes = op == form::OP_SET || op == form::OP_SAVE || op == form::OP_DISCARD;
     if (op != form::OP_ROWS && op != form::OP_FIELD && op != form::OP_DIR && !changes) return web_form_error(out, size, "param", "No such operation");
     if (n > 255) return web_form_error(out, size, "param", "No such row");
+    // no longer than the Z80's program can send them (its fields: 32, 32, 32, 64 bytes)
+    if (strlen(part[2]) > 31 || strlen(part[3]) > 31 || strlen(part[4]) > 31 || strlen(part[5]) > 63) return web_form_error(out, size, "param", "Too long");
     // the ini is read and written with the device's one FIL
     if (file_open_) return web_form_error(out, size, "file", WEB_FILE_OPEN);
     // ...and a list the Z80 is reading (a directory, the ini's rows) would
@@ -171,12 +173,22 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
     // looking at a page keeps nobody on the MZ-800 from anything and no two
     // requests can cross (a page doing this bookkeeping lost a change that
     // way). While something is unsaved the draft stays the browser's.
-    if (changes && draft_owner_ == DraftOwner::NONE && webSetupOpen() != WO_OK) return web_form_error(out, size, "file", WEB_FILE_OPEN);
-    if (changes && draft_owner_ != DraftOwner::WEB) return web_form_error(out, size, "mz", "Setup is open on the MZ-800");
     // Receive and Update work in steps the MZ-800's Setup drives (and the
     // file they are about comes from a browser anyway): not from here
     if (op == form::OP_SET && (!strcmp(part[2], rxpage::PAGE) || !strcmp(part[2], updpage::PAGE)))
         return web_form_error(out, size, "page", "This page works on the MZ-800 only");
+    if (changes && draft_owner_ == DraftOwner::MZ) return web_form_error(out, size, "mz", "Setup is open on the MZ-800");
+    // Save or Discard with Setup nobody's: there is nothing unsaved (any
+    // more - ten minutes without a change, a reset of the MZ-800). Said, not
+    // answered "saved"
+    if (changes && op != form::OP_SET && draft_owner_ == DraftOwner::NONE)
+        return web_form_error(out, size, "closed", "There is nothing unsaved");
+    if (op == form::OP_SET && draft_owner_ == DraftOwner::NONE && webSetupOpen() != WO_OK) return web_form_error(out, size, "file", WEB_FILE_OPEN);
+    // from here on every way out gives Setup back when nothing is unsaved
+    struct Give {
+        UnicardDevice* d; bool on;
+        ~Give() { if (!on) return; if (d->draft_owner_ == DraftOwner::WEB && !d->draftPages()) d->webSetupClose(); d->publishSnapshot(); }
+    } give{this, changes};
     // DISCARD 1 is "Setup is left": that is setup:close here
     if (op == form::OP_DISCARD) n = 0;
     // SAVE: the check the MZ-800's Setup runs before every save (INICHECK,
@@ -221,10 +233,7 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
         }
     }
     webFormEnd();
-    // nothing unsaved (saved, discarded, refused, a row that wrote nothing): Setup is nobody's again
-    if (changes && draft_owner_ == DraftOwner::WEB && !unsaved) webSetupClose();
-    if (changes) publishSnapshot();
-    return at;
+    return at;        // (and `give`: nothing unsaved - saved, discarded, refused, a row that wrote nothing - Setup is nobody's again)
 }
 
 // Every row's FIELD record of a page, a few rows a call. The first piece
@@ -234,7 +243,7 @@ size_t UnicardDevice::webFields(const char* page, unsigned* row, char* out, size
     size_t at = 0;
     WebFormOut o;
     *end = true;
-    if (!web_idle_ || file_open_ || stream_ != Stream::NONE) {
+    if (!web_idle_ || file_open_ || (stream_ != Stream::NONE && stream_ != Stream::CONFIG)) {
         // in the middle of the answer: the string is closed and marked cut
         if (*row) return static_cast<size_t>(snprintf(out, size, "\",\"cut\":true}\n"));
         return !web_idle_ ? web_form_error(out, size, "mz", WEB_NOT_IDLE) : web_form_error(out, size, "file", WEB_FILE_OPEN);

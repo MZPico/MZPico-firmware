@@ -503,6 +503,8 @@ async function suEnd(op, said, anyway) {
     suSay(r.j.text + more, true);
     return;
   }
+  // nothing was unsaved any more: the card had dropped it
+  if (r.s == 200 && r.j.error == "closed") { suMarks(0); suLoad(suPage, true); suSay(T.su_lost, true); return; }
   if (r.s != 200 || !r.j.ok) { suSay(suWhy(r), true); return; }
   suSay(said);
   suMarks(0);

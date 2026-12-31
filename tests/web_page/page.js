@@ -118,6 +118,13 @@ const shown = () => ["login", "pair", "app"].filter(v => !els[v].hidden).join(",
   await until(() => !els.su_save.hidden, "a change again");
   await els.su_save.onclick();
   await until(() => els.su_save.hidden && els.su_msg.textContent.startsWith("Saved"), "Save: " + els.su_msg.textContent);
+  // the card drops the unsaved changes behind the page's back (ten minutes, a reset): Save says so, not "Saved"
+  btn(rowsOf()[0], "Change").onclick();
+  await until(() => !els.su_save.hidden, "a change");
+  await fetch(base + "/api/v1/setup:close", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": store.mzpico } });
+  await els.su_save.onclick();
+  await until(() => els.su_msg.textContent.includes("unsaved changes are gone") && els.su_save.hidden, "Save after the card dropped them: " + els.su_msg.textContent);
+  check(await setup() == "none", "nothing was taken for it");
   // Save runs the card's check first: what it finds is asked about, and "all the same" saves
   const n2 = rowsOf()[1].kids.find(k => k.onkeydown);
   n2.value = "wrong";

@@ -998,10 +998,9 @@ int main() {
             CHECK(part(j, "error") == "check" && num(j, "errors") >= 1 && file() == file0, "Save is held back by the check: %s", j.c_str());
             j = wform("5|1||||");
             CHECK(j.find("\"ok\":true") != std::string::npos && file().find("read_ports") != std::string::npos && dev->draftOwner() == 0, "saved all the same: %s", j.c_str());
-            wform("3|2|=psg|psg|read_ports|"); wform("5|0||||");
-            CHECK(file().find("read_ports") == std::string::npos, "and taken out again");
-            wform("3|0|=psg|psg|volume|33");
+            wform("3|2|=psg|psg|read_ports|");
             j = wform("5|0||||");
+            CHECK(file().find("read_ports") == std::string::npos, "and taken out again");
             CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") == 0 && file() != file0 && file().find("volume") != std::string::npos && file().find("33") != std::string::npos, "SAVE from the browser: %s", j.c_str());
             wform("3|0|=psg|psg|volume|44");
             j = wform("6|1||||");
@@ -1012,6 +1011,9 @@ int main() {
             // what is refused
             CHECK(part(wform("0|0||||"), "error") == "param" && dev->draftOwner() == 0, "PAGES is the MZ-800's way in, not the browser's");
             CHECK(part(wform("3|0|Receive||start|"), "error") == "page" && part(wform("3|0|Update||file|x"), "error") == "page", "Receive and Update act on the MZ-800 only");
+            CHECK(dev->draftOwner() == 0, "a refusal takes Setup from nobody");
+            CHECK(part(wform("5|0||||"), "error") == "closed" && part(wform("6|0||||"), "error") == "closed" && dev->draftOwner() == 0, "Save and Discard with nothing unsaved say so");
+            CHECK(part(wform(std::string("3|0|=psg|psg|") + std::string(40, 'k') + "|v"), "error") == "param" && dev->draftOwner() == 0, "too long: refused, Setup nobody's (owner %u)", dev->draftOwner());
             CHECK(part(wform("3|0|nosuchpage||x|"), "error") == "card" && num(wform("3|0|nosuchpage||x|"), "code") == uc::errBAD_PARAM, "a page that is not there: the card's own error");
             CHECK(part(wform("3|0|=psg"), "error") == "param", "parameters missing");
             wform("3|0|=psg|psg|volume|55");
