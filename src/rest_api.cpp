@@ -559,6 +559,21 @@ const uint8_t *rest_test_blob(void);
 static const uint8_t *blob_of(void) { return rest_test_blob(); }
 #endif
 
+// A text for between two quotes of a JSON answer: what would end the string
+// or is no UTF-8 becomes '?' (a network's name is 32 bytes of anything)
+static void json_clean(char *s) {
+    for (unsigned char *p = (unsigned char *)s; *p;) {
+        unsigned n = *p < 0x80 ? 1 : (*p & 0xE0) == 0xC0 && *p >= 0xC2 ? 2 : (*p & 0xF0) == 0xE0 ? 3 : (*p & 0xF8) == 0xF0 && *p <= 0xF4 ? 4 : 0;
+        bool ok = n != 0;
+        for (unsigned i = 1; ok && i < n; i++) ok = (p[i] & 0xC0) == 0x80;
+        // overlong forms, the surrogates and what lies above U+10FFFF
+        if (ok && n == 3) ok = !(p[0] == 0xE0 && p[1] < 0xA0) && !(p[0] == 0xED && p[1] >= 0xA0);
+        if (ok && n == 4) ok = !(p[0] == 0xF0 && p[1] < 0x90) && !(p[0] == 0xF4 && p[1] >= 0x90);
+        if (!ok || (n == 1 && (*p == '"' || *p == '\\' || *p < 0x20))) { *p++ = '?'; continue; }
+        p += n;
+    }
+}
+
 // what the card is on the network (cloud_fs.cpp)
 void rest_local_ip(uint8_t ip[4]);
 const char *rest_local_name(void);
@@ -574,7 +589,7 @@ static void status_v1(RestConn *conn) {
     // what core 0 knows by itself: answered while a program runs, too
     static char ssid[33];
     rest_local_ssid(ssid, 33);
-    for (char *p = ssid; *p; p++) if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '?';
+    json_clean(ssid);
     uint8_t ip[4];
     rest_local_ip(ip);
     core_stack_info_t s0, s1;

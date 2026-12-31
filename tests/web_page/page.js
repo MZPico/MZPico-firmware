@@ -50,7 +50,7 @@ const shown = () => ["login", "pair", "app"].filter(v => !els[v].hidden).join(",
   check(els.ver.textContent == "v-test", "the version in the header");
   check(/Firmware \| v-test \| Board \| (Deluxe|Frugal) 2M \| Running for \| \d+ (s|min)/.test(els.s_cd.textContent), els.s_cd.textContent);
   check(els.s_cd.textContent.includes("Free memory | 120 KB") && els.s_cd.textContent.includes("1000 / 4096, 1001 / 4096"), els.s_cd.textContent);
-  check(els.s_wf.textContent.includes("home ?net?") && els.s_wf.textContent.includes("127.0.0.1") && els.s_wf.textContent.includes("mzpico.local") && els.s_wf.textContent.includes("fair (-61 dBm)"), els.s_wf.textContent);
+  check(els.s_wf.textContent.includes("home ?net? \u0161???") && els.s_wf.textContent.includes("127.0.0.1") && els.s_wf.textContent.includes("mzpico.local") && els.s_wf.textContent.includes("fair (-61 dBm)"), els.s_wf.textContent);
   check(els.s_dr.textContent.includes("Floppy 1 | sd:/a.dsk") && els.s_dr.textContent.includes("Floppy 2 | (empty)") && els.s_dr.textContent.includes("Quick Disk | sd:/q.mzq"), els.s_dr.textContent);
   check(els.s_mz.textContent.includes("Now | "), els.s_mz.textContent);
   // log out, a wrong password, the wait, the right one

@@ -231,8 +231,9 @@ static void name_off(void) {
         mdns_resp_remove_netif(n);
         // lwIP takes off its probe timer only; the others would fire after
         // the next start of the radio, on an interface that has no responder
-        // (lwIP's timer list outlives cyw43_arch_deinit). The timer of a
-        // question that came in parts (0.5 s) cannot be reached from here.
+        // (lwIP's timer list outlives cyw43_arch_deinit). There is no
+        // timer of a question that came in parts: lwipopts.h has no pool
+        // for those.
         sys_untimeout(mdns_multicast_timeout_reset_ipv4, n);
         sys_untimeout(mdns_multicast_probe_timeout_reset_ipv4, n);
         sys_untimeout(mdns_multicast_timeout_25ttl_reset_ipv4, n);
