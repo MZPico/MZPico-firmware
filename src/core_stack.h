@@ -77,6 +77,9 @@ int core_stack_json(char *buf, size_t len);
 // untouched; the memory is the heap's again when fn returns. Only if the
 // heap already reaches into those 12 KB (it cannot at boot) does fn run on
 // the caller's stack, as before, and the canary reports it.
+#define CORE_STACK_BORROW_SIZE 0x3000u
+void *core_stack_call_borrowed(void *(*fn)(void *), void *arg);
+
 // Core 0: forget everything on its stack and run fn from the stack's top.
 // For work that ends in a reboot and comes on top of whatever the core was
 // doing - the reset escape hatch's flush, 2 KB deep, in the interrupt: on
@@ -86,9 +89,6 @@ int core_stack_json(char *buf, size_t len);
 // return and must not use anything that lived on the old stack. Interrupt
 // or thread, both use the main stack pointer here (no RTOS).
 void core_stack_core0_from_top(void (*fn)(void)) __attribute__((noreturn));
-
-#define CORE_STACK_BORROW_SIZE 0x3000u
-void *core_stack_call_borrowed(void *(*fn)(void *), void *arg);
 uint32_t core_stack_borrow_denied(void);
 
 #ifdef __cplusplus
