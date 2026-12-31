@@ -986,7 +986,10 @@ static void rest_parse_and_handle(RestConn *conn) {
             at += l;
         }
         arg[at] = 0;
-        if (op == 3 || op == 5 || op == 6) g_setup_ms = rx_ms();     // a changing call: the browser's ten minutes begin again
+        if (op == 3 || op == 5 || op == 6) {
+            g_setup_ms = rx_ms();     // a changing call: the browser's ten minutes begin again
+            if (!token_of(headers, g_setup_tok)) memset(g_setup_tok, 0, sizeof(g_setup_tok));    // and whose unsaved changes they are: its logout ends them
+        }
         job_request(conn, wj::OP_FORM, arg);
         return;
     }

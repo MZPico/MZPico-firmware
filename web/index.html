@@ -295,9 +295,9 @@ async function poll() {
 }
 
 // ---- Setup: the card's forms (the records of its FORM command, src/setup_form.hpp) ----
-// The browser holds Setup (the card's one draft) only while it has unsaved
-// changes: it is taken with the first change and given back after Save or
-// Discard, so that looking at a page keeps nobody on the MZ-800 from anything.
+// The card gives Setup (its one draft) to the browser with the first change
+// and takes it back when nothing is unsaved - by itself, with each change:
+// the page only shows what the card says (owner: 0 nobody, 1 the MZ-800, 2 a browser).
 const W = { INFO: 0, TOGGLE: 1, CHOICE: 2, NUMBER: 3, PORT: 4, TEXT: 5, FILE: 6, SLIDER: 7, ACTION: 8, LINK: 9, ADD: 10 };
 const F = { DIM: 1, EMPTY: 2, SET: 4, LOCK: 8 };
 const MZ_ONLY = ["Receive", "Update"];
@@ -306,7 +306,7 @@ const cstr = (b, off, max) => { let t = ""; for (let i = off; i < off + max && b
 function mk(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
 function suSay(t, bad) { $("su_msg").textContent = t || ""; $("su_msg").className = bad ? "bad" : "dim"; }
 function suLater(f) { clearTimeout(suTimer); suTimer = setTimeout(f, 2000); }
-function gone() { token = ""; sessionStorage.removeItem("mzpico"); start(); }
+function gone() { token = ""; sessionStorage.removeItem("mzpico"); tabNow = "status"; suPage = ""; suStack = []; suOwner = 0; suDirty = false; start(); }
 // one call at a time (the card runs one job at a time); "again" is asked again
 function job(path, body, method) {
   const run = async () => {
@@ -330,29 +330,11 @@ function suWhy(r) {
   return T.net_err;
 }
 function suMarks(bits) {
-  suDirty = !!bits && suOwner == 2;
+  suDirty = !!bits;
   $("su_save").hidden = $("su_drop").hidden = !suDirty;
   if (suDirty && !$("su_msg").textContent) suSay(T.su_unsaved);
 }
-// Setup back to the card when nothing of ours is unsaved in it
-function suGive(keepalive) {
-  if (suOwner != 2 || suDirty) return;
-  suOwner = 0;
-  if (keepalive) fetch("/api/v1/setup:close", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": token }, keepalive: true }).catch(() => {});
-  else job("/api/v1/setup:close", "").catch(() => {});
-}
-// Setup for us, before a change. false: somebody else has it (said in the bar)
-async function suTake() {
-  if (suOwner == 2) return true;
-  let r;
-  try { r = await job("/api/v1/setup:open", ""); } catch (e) { suSay(T.net_err, true); return false; }
-  if (r.s == 401) { gone(); return false; }
-  if (r.s == 200 && r.j.ok === true) { suOwner = 2; return true; }
-  suSay(r.s == 200 && r.j.error == "mz" ? T.su_mz : suWhy(r), true);
-  return false;
-}
 function tab(t) {
-  if (tabNow == "setup" && t != "setup") suGive();
   tabNow = t; turn++;
   clearTimeout(timer); clearTimeout(suTimer);
   $("t_status").className = t == "status" ? "on" : "";
@@ -405,7 +387,7 @@ async function suLoad(page, keep) {
   if (r.s == 401) { gone(); return; }
   if (r.s != 200 || !r.j.ok || r.j.cut) { suSay(suWhy(r), true); if (r.s == 503 || r.j.cut) suLater(() => suLoad(page, true)); return; }
   // the card's word on who has Setup: ours may have gone (ten minutes without a change, a reset of the MZ-800)
-  if (suDirty && r.j.owner != 2) suSay(T.su_lost, true);
+  if (suDirty && !r.j.unsaved) suSay(T.su_lost, true);
   suOwner = r.j.owner;
   $("su_note").hidden = suOwner != 1;
   if (suOwner == 1) $("su_note").textContent = T.su_mz;
@@ -486,7 +468,6 @@ function suRow(page, x) {
 async function suCmd(page, act, sec, key, val) {
   // the card's texts are ASCII (the MZ-800 shows them)
   if (/[^\x20-\x7e]/.test(key + val)) { suSay(T.su_ascii, true); return null; }
-  if (!await suTake()) return null;
   let r;
   try { r = await job("/api/v1/setup:form", formBody(3, act, page, sec, key, val)); } catch (e) { suSay(T.net_err, true); return null; }
   if (r.s == 401) { gone(); return null; }
@@ -505,7 +486,7 @@ async function suSet(page, x, act, val) {
   }
   if (!res || mine != turn || tabNow != "setup") return;
   suMarks(res.unsaved);
-  if (res.code) { suGive(); return; }
+  if (res.code) return;
   // the card made a page for it (a new section, a new menu entry): there
   if (res.name && page == "types") { suStack.push(page); suLoad("=" + res.name, true); }
   else if (res.name && x.w == W.FILE) { suStack.push(page); suLoad(res.name, true); }
@@ -525,7 +506,6 @@ async function suEnd(op, said, anyway) {
   if (r.s != 200 || !r.j.ok) { suSay(suWhy(r), true); return; }
   suSay(said);
   suMarks(0);
-  suGive();
   suLoad(suPage, true);
 }
 $("su_save").onclick = () => suEnd(5, T.su_saved);
@@ -533,8 +513,6 @@ $("su_drop").onclick = () => suEnd(6, T.su_dropped);
 $("su_back").onclick = () => { if (suStack.length) suLoad(suStack.pop()); };
 $("t_status").onclick = () => tab("status");
 $("t_setup").onclick = () => tab("setup");
-// the window goes: Setup back to the card (unsaved changes stay the card's ten minutes)
-if (typeof addEventListener == "function") addEventListener("pagehide", () => suGive(true));
 
 // ---- the texts into the page ----
 $("out").textContent = T.out; $("lost").textContent = T.lost;

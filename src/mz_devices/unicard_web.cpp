@@ -157,16 +157,22 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
     const bool changes = op == form::OP_SET || op == form::OP_SAVE || op == form::OP_DISCARD;
     if (op != form::OP_ROWS && op != form::OP_FIELD && op != form::OP_DIR && !changes) return web_form_error(out, size, "param", "No such operation");
     if (n > 255) return web_form_error(out, size, "param", "No such row");
-    // changing is the draft's owner's: the browser's after setup:open
-    if (changes && draft_owner_ != DraftOwner::WEB)
-        return web_form_error(out, size, draft_owner_ == DraftOwner::MZ ? "mz" : "closed",
-                              draft_owner_ == DraftOwner::MZ ? "Setup is open on the MZ-800" : "Setup is not open here: load the page again");
     // the ini is read and written with the device's one FIL
     if (file_open_) return web_form_error(out, size, "file", WEB_FILE_OPEN);
     // ...and a list the Z80 is reading (a directory, the ini's rows) would
     // end here: the FORM command begins by closing it. No program of ours
-    // sends IDLE in the middle of one; another one's might
-    if (stream_ != Stream::NONE) return web_form_error(out, size, "file", WEB_FILE_OPEN);
+    // sends IDLE in the middle of one; another one's might. (Not the boot
+    // menu's own list of entries: the menu stops reading it at 23 and idles
+    // with it open - that one may go.)
+    if (stream_ != Stream::NONE && stream_ != Stream::CONFIG) return web_form_error(out, size, "file", WEB_FILE_OPEN);
+    // Changing is the draft's owner's. The browser needs no call for that:
+    // the first change takes Setup for it, and Setup is given back below as
+    // soon as nothing is unsaved - here, in one step with the change, so that
+    // looking at a page keeps nobody on the MZ-800 from anything and no two
+    // requests can cross (a page doing this bookkeeping lost a change that
+    // way). While something is unsaved the draft stays the browser's.
+    if (changes && draft_owner_ == DraftOwner::NONE && webSetupOpen() != WO_OK) return web_form_error(out, size, "file", WEB_FILE_OPEN);
+    if (changes && draft_owner_ != DraftOwner::WEB) return web_form_error(out, size, "mz", "Setup is open on the MZ-800");
     // Receive and Update work in steps the MZ-800's Setup drives (and the
     // file they are about comes from a browser anyway): not from here
     if (op == form::OP_SET && (!strcmp(part[2], rxpage::PAGE) || !strcmp(part[2], updpage::PAGE)))
@@ -181,7 +187,9 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
         sts_err_ = false; err_code_ = 0; ff_res_ = FR_OK;
         cmdIniCheck();
         size_t at = 0;
-        if (sts_err_) at = web_form_error(out, size, "card", "", err_code_, static_cast<unsigned>(ff_res_));
+        // the check itself could not run (no memory for it): that must not
+        // keep anybody from saving - said, and "all the same" saves
+        if (sts_err_) at = static_cast<size_t>(snprintf(out, size, "{\"ok\":false,\"error\":\"check\",\"errors\":0,\"found\":0,\"text\":\"The card could not check these settings\"}\n"));
         else if (chk_ && chk_n_) {
             // the first error, else the first warning; how many there are
             unsigned errors = 0, pick = 0;
@@ -190,8 +198,8 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
             snprintf(t1, sizeof(t1), "%s", chk_[pick].line1);
             snprintf(t2, sizeof(t2), "%s", chk_[pick].line2);
             for (char* t : { t1, t2 }) for (; *t; t++) if (*t == '"' || *t == '\\' || static_cast<unsigned char>(*t) < 0x20 || static_cast<unsigned char>(*t) > 0x7E) *t = '?';
-            at = static_cast<size_t>(snprintf(out, size, "{\"ok\":false,\"error\":\"check\",\"errors\":%u,\"found\":%u,\"text\":\"%s %s\"}\n",
-                                              errors, static_cast<unsigned>(chk_n_), t1, t2));
+            at = static_cast<size_t>(snprintf(out, size, "{\"ok\":false,\"error\":\"check\",\"errors\":%u,\"found\":%u,\"text\":\"%s%s%s\"}\n",
+                                              errors, static_cast<unsigned>(chk_n_), t1, t2[0] ? " " : "", t2));
         }
         webFormEnd();
         if (at) return at;
@@ -202,9 +210,10 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
     WebFormOut o;
     webFormRun(o);
     size_t at;
+    const unsigned unsaved = draftPages();
     if (o.kind == 1) at = web_form_error(out, size, "card", "", o.code, o.ff);
     else {
-        at = static_cast<size_t>(snprintf(out, size, "{\"ok\":true,\"rec\":%u,\"unsaved\":%u,\"data\":\"", o.rec, static_cast<unsigned>(draftPages())));
+        at = static_cast<size_t>(snprintf(out, size, "{\"ok\":true,\"rec\":%u,\"unsaved\":%u,\"data\":\"", o.rec, unsaved));
         if (at + 2 * o.len + 8 > size) at = web_form_error(out, size, "size", "The answer is too large");
         else {
             at += hex_out(out + at, o.data, o.len);
@@ -212,6 +221,8 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
         }
     }
     webFormEnd();
+    // nothing unsaved (saved, discarded, refused, a row that wrote nothing): Setup is nobody's again
+    if (changes && draft_owner_ == DraftOwner::WEB && !unsaved) webSetupClose();
     if (changes) publishSnapshot();
     return at;
 }

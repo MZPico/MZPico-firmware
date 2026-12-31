@@ -336,12 +336,19 @@ shows it (its 28 characters) with a control beside it that does what the
 key does there: Change (CR on a switch or a choice), a field and Set, Do it,
 Open, Add, Default / Empty / Delete (DEL).
 
-- **The browser holds the draft only while it has unsaved changes.** The
-  page takes it (`setup:open`) with the first change and gives it back
-  (`setup:close`) after Save or Discard, on leaving the tab with nothing
-  unsaved, and when the window goes. Looking at Setup keeps nobody on the
-  MZ-800 from anything. (As first built the tab took it on opening: for ten
-  minutes the MZ-800 could not mount a disk, open Setup or restart.)
+- **The browser holds the draft only while it has unsaved changes, and the
+  card sees to that itself.** The first changing form call takes Setup for
+  the browser; when a changing call ends with nothing unsaved (saved,
+  discarded, refused, a row that wrote nothing) the card gives it back - in
+  the same step, inside one job. The page calls neither `setup:open` nor
+  `setup:close`; it shows what the card says (`owner`). Looking at Setup
+  keeps nobody on the MZ-800 from anything, and unsaved changes of a window
+  that was closed stay for the ten minutes. (Two earlier builds: the tab
+  took the draft on opening - the MZ-800 could not mount a disk, open Setup
+  or restart for ten minutes; then the page took and gave it by itself - and
+  a close could overtake a change already on its way, which the card then
+  dropped without a word. Both found by review before any hardware saw
+  them.)
 - **Save checks first**, as the MZ-800's Setup does before every save
   (INICHECK): what the check finds is the answer (`"error":"check"`), and
   `n = 1` says "save all the same". A wrong port list saved unseen is a card
@@ -368,7 +375,11 @@ Open, Add, Default / Empty / Delete (DEL).
   about 230 bytes deeper than from the Z80 - the worst, a Drives row whose
   old folder commits, 2,824 of 4,096 (`scripts/stack_depth/core1.py`, rows
   "idle:").
-- **Not in 1a**: the read-only list of a choice row's values (a choice is a
+- If the check cannot run (no memory for it), Save says so and "all the
+  same" saves: as on the MZ-800, a card that cannot check must not keep
+  anybody from saving.
+- **Not in 1a**: removing a whole section (DEL on "All settings" on the
+  MZ-800); the read-only list of a choice row's values (a choice is a
   Change button, as CR is on the MZ-800 - a deliberate act, not an
   enumeration), the file picker (a path is typed), the sliders of Sound, and
   the special pages WiFi, Clock, Exit's check and restart; `config/ini`.

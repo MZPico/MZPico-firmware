@@ -946,7 +946,17 @@ int main() {
             CHECK(pages.size() >= 9, "the pages of this board (%u)", (unsigned)pages.size());
             // nobody's Setup: reading works, changing does not
             CHECK(part(wfields("Drives"), "fields") == want_fields[std::find(pages.begin(), pages.end(), "Drives") - pages.begin()], "read with Setup closed");
-            CHECK(part(wform("3|0|=psg|psg|volume|33"), "error") == "closed", "nothing changes before setup:open: %s", wform("3|0|=psg|psg|volume|33").c_str());
+            // a change needs no opening: it takes Setup for the browser, and Setup is given back when nothing is unsaved
+            { std::string j0 = wform("3|0|=psg|psg|volume|33");
+              CHECK(j0.find("\"ok\":true") != std::string::npos && num(j0, "unsaved") != 0 && dev->draftOwner() == 2, "the first change takes Setup for the browser: %s", j0.c_str());
+              CHECK(!fcmd(form::OP_PAGES, 0, "").ok(), "the MZ-800's Setup is told while that is unsaved");
+              j0 = wform("6|0||||");
+              CHECK(num(j0, "unsaved") == 0 && dev->draftOwner() == 0, "discarded: Setup is nobody's again");
+              j0 = wform("3|3|=psg|psg|nosuchkey|");
+              CHECK(j0.find("\"ok\":true") != std::string::npos && dev->draftOwner() == 0, "a question that writes nothing keeps Setup from nobody: %s", j0.c_str());
+              s = fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+              CHECK(s.ok(), "and the MZ-800's Setup opens");
+              discard(true); }
             // the browser's
             const std::string file0 = file();
             CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "the browser opens Setup");
@@ -986,22 +996,30 @@ int main() {
             wform("3|0|=psg|psg|read_ports|0x10,0x11,0x12");
             j = wform("5|0||||");
             CHECK(part(j, "error") == "check" && num(j, "errors") >= 1 && file() == file0, "Save is held back by the check: %s", j.c_str());
-            wform("3|2|=psg|psg|read_ports|");
+            j = wform("5|1||||");
+            CHECK(j.find("\"ok\":true") != std::string::npos && file().find("read_ports") != std::string::npos && dev->draftOwner() == 0, "saved all the same: %s", j.c_str());
+            wform("3|2|=psg|psg|read_ports|"); wform("5|0||||");
+            CHECK(file().find("read_ports") == std::string::npos, "and taken out again");
+            wform("3|0|=psg|psg|volume|33");
             j = wform("5|0||||");
             CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") == 0 && file() != file0 && file().find("volume") != std::string::npos && file().find("33") != std::string::npos, "SAVE from the browser: %s", j.c_str());
             wform("3|0|=psg|psg|volume|44");
             j = wform("6|1||||");
-            CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") == 0 && dev->draftOwner() == 2 && file().find("44") == std::string::npos, "DISCARD drops the change and keeps Setup the browser's: %s", j.c_str());
+            CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") == 0 && dev->draftOwner() == 0 && file().find("44") == std::string::npos, "DISCARD drops the change and gives Setup back: %s", j.c_str());
             wform("3|2|=psg|psg|volume|"); wform("5|0||||");
             { const auto count = [](const std::string& t) { size_t n = 0; for (size_t i = t.find("33"); i != std::string::npos; i = t.find("33", i + 1)) n++; return n; };
               CHECK(count(file()) == count(file0), "back to the default and saved: the value is out of the file"); }
             // what is refused
-            CHECK(part(wform("0|0||||"), "error") == "param" && dev->draftOwner() == 2, "PAGES is the MZ-800's way in, not the browser's");
+            CHECK(part(wform("0|0||||"), "error") == "param" && dev->draftOwner() == 0, "PAGES is the MZ-800's way in, not the browser's");
             CHECK(part(wform("3|0|Receive||start|"), "error") == "page" && part(wform("3|0|Update||file|x"), "error") == "page", "Receive and Update act on the MZ-800 only");
             CHECK(part(wform("3|0|nosuchpage||x|"), "error") == "card" && num(wform("3|0|nosuchpage||x|"), "code") == uc::errBAD_PARAM, "a page that is not there: the card's own error");
             CHECK(part(wform("3|0|=psg"), "error") == "param", "parameters missing");
+            wform("3|0|=psg|psg|volume|55");
             cmd(uc::cmdFDDMOUNT); wr(0); wstr("sd:/x.dsk"); s = st4();
-            CHECK(!s.ok() && s.b[2] == uc::errWEB, "a mount from the explorer is refused while the browser has Setup (%02x %02x)", s.b[0], s.b[2]);
+            CHECK(!s.ok() && s.b[2] == uc::errWEB, "a mount from the explorer is refused while the browser has unsaved changes (%02x %02x)", s.b[0], s.b[2]);
+            wform("6|0||||");
+            cmd(uc::cmdFDDMOUNT); wr(0); wstr("sd:/x.dsk"); s = st4();
+            CHECK(s.ok() || s.b[2] != uc::errWEB, "and not after they are discarded (%02x %02x)", s.b[0], s.b[2]);
             dev->webSetupClose();
             s = fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
             CHECK(part(wform("3|0|=psg|psg|volume|33"), "error") == "mz" && part(wfields("card"), "fields").size() > 0, "Setup on the MZ-800: the browser reads and is told who edits");
