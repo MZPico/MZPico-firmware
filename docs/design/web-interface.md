@@ -361,7 +361,9 @@ Open, Add, Default / Empty / Delete (DEL).
 - Form jobs run **only inside IDLE**. Receive's poll runs the web's jobs too
   (for pairing), and that is the FORM command at work: a second one inside
   it would take its parameters and answer from under it. Refused there.
-- Changing needs the browser's draft (`setup:open`); reading works with
+- Changing needs the draft to be the browser's or nobody's (a SET takes it,
+  see above; Save and Discard with nothing unsaved answer `closed`; there is
+  no call to open it); reading works with
   Setup closed or open on the MZ-800 (read-only view). The pages Receive and
   Update act on the MZ-800 only.
 - **FDDMOUNT from the explorer is refused while a browser holds the draft**

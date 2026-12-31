@@ -171,8 +171,6 @@ PATHS = [
 PATHS = [(l, c, {k: v for k, v in kw.items() if k != 'opt'}) for (l, c, kw) in PATHS
          if not kw.get('opt') or any(f.startswith(c.split('>')[-1]) for f in FUNCS)]
 import os
-if os.environ.get('STACK_NOERR'):   # without the SD driver's error report (a 288-byte frame + vsnprintf)
-    PATHS = [(l, c, {**k, 'ignore': k.get('ignore', []) + NOERR}) for (l, c, k) in PATHS]
 
 # The web's jobs: core 1 does them inside the IDLE command (web_job.hpp), and
 # Setup's forms for the browser run the FORM command's own code from there
@@ -194,3 +192,6 @@ PATHS += [
     P('idle: Setup form, every row of a page', ID + '>wjdev::fields>UnicardDevice::webFields', ignore=[r'^UnicardDevice::(receiveSet|updateSet|draftConfig|applyConfig|formMove)', r'^drives::applied']),
     P('idle: the web password stored', ID + '>wjdev::web_password'),
 ]
+
+if os.environ.get('STACK_NOERR'):   # without the SD driver's error report (a 288-byte frame + vsnprintf)
+    PATHS = [(l, c, {**k, 'ignore': k.get('ignore', []) + NOERR}) for (l, c, k) in PATHS]

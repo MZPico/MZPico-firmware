@@ -265,6 +265,8 @@ c, j = post("/api/v1/setup:form", "op=3&n=0&page=Menu&key=name&val=a%20%26%20b%3
 check(c == 200 and do("lastform") == "3|0|Menu||name|a & b=1+1", "a value with every kind of character; a value left out is empty", do("lastform"))
 c, j = post("/api/v1/setup:form", "op=1&page=x&val=" + "v" * 80)
 check(c == 400 and j["error"] == "param", "a value too long is refused, not cut", c, j)
+c, j = post("/api/v1/setup:form", "op=3&n=0&page=Menu&key=name&val=abc%00def")
+check(c == 400 and j["error"] == "param" and do("lastform") == "3|0|Menu||name|a & b=1+1", "a NUL in a value is refused, not taken for the end", c, j, do("lastform"))
 c, j = post("/api/v1/setup:form", "op=3&page=x&key=a%0Ab")
 check(c == 400 and j["error"] == "param", "a line feed in a value", c, j)
 c, j = post("/api/v1/setup:form", "op=3&page=" + "p" * 60 + "&sec=" + "s" * 60 + "&key=" + "k" * 60 + "&val=" + "v" * 60)

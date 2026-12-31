@@ -953,9 +953,11 @@ static void rest_parse_and_handle(RestConn *conn) {
     }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
     if (is_post && !strcmp(uri, "/api/v1/setup:open")) {
-        g_setup_ms = rx_ms();
-        if (!token_of(headers, g_setup_tok)) memset(g_setup_tok, 0, sizeof(g_setup_tok));    // whose it is: its logout ends it
         job_request(conn, wj::OP_SETUP_OPEN, "");
+        if (g_job.conn == conn) {
+            g_setup_ms = rx_ms();
+            if (!token_of(headers, g_setup_tok)) memset(g_setup_tok, 0, sizeof(g_setup_tok));    // whose it is: its logout ends it
+        }
         return;
     }
     if (is_post && !strcmp(uri, "/api/v1/setup:close")) { job_request(conn, wj::OP_SETUP_CLOSE, ""); return; }
@@ -966,6 +968,8 @@ static void rest_parse_and_handle(RestConn *conn) {
     if (is_post && !strcmp(uri, "/api/v1/setup:form")) {
         static char arg[wj::ARG + 8], v[72];
         static const char *const NAME[] = { "op", "n", "page", "sec", "key", "val" };
+        // a NUL would end a value early (and pass for a shorter one)
+        if (strstr(body, "%00")) { job_fail(conn, "400 Bad Request", "param", "A value has a character that cannot be sent"); return; }
         size_t at = 0;
         unsigned op = 0;
         for (unsigned i = 0; i < 6; i++) {
@@ -986,11 +990,13 @@ static void rest_parse_and_handle(RestConn *conn) {
             at += l;
         }
         arg[at] = 0;
-        if (op == 3 || op == 5 || op == 6) {
-            g_setup_ms = rx_ms();     // a changing call: the browser's ten minutes begin again
-            if (!token_of(headers, g_setup_tok)) memset(g_setup_tok, 0, sizeof(g_setup_tok));    // and whose unsaved changes they are: its logout ends them
-        }
         job_request(conn, wj::OP_FORM, arg);
+        // a changing call the card took: the browser's ten minutes begin again,
+        // and the unsaved changes are this session's (its logout ends them)
+        if ((op == 3 || op == 5 || op == 6) && g_job.conn == conn) {
+            g_setup_ms = rx_ms();
+            if (!token_of(headers, g_setup_tok)) memset(g_setup_tok, 0, sizeof(g_setup_tok));
+        }
         return;
     }
     if (is_post && !strcmp(uri, "/api/v1/setup:fields")) {

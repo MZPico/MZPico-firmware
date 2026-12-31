@@ -306,16 +306,21 @@ const cstr = (b, off, max) => { let t = ""; for (let i = off; i < off + max && b
 function mk(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
 function suSay(t, bad) { $("su_msg").textContent = t || ""; $("su_msg").className = bad ? "bad" : "dim"; }
 function suLater(f) { clearTimeout(suTimer); suTimer = setTimeout(f, 2000); }
-function gone() { token = ""; sessionStorage.removeItem("mzpico"); tabNow = "status"; suPage = ""; suStack = []; suOwner = 0; suDirty = false; start(); }
+// the session is over (a 401): to the login - unless that answer belongs to a session before this one
+function gone(tk) { if (tk !== undefined && tk !== token) return; token = ""; sessionStorage.removeItem("mzpico"); tabNow = "status"; suPage = ""; suStack = []; suOwner = 0; suDirty = false; start(); }
 // one call at a time (the card runs one job at a time); "again" is asked again
 function job(path, body, method) {
+  // of the session it was asked in: after a logout what still waits here is not sent with the next one's token
+  const tk = token;
   const run = async () => {
     for (let i = 0; i < 40; i++) {
+      if (tk !== token) return { s: 0, j: {}, tk };
       const r = await call(method || "POST", path, body);
       if (r.s == 503 && r.j.error == "again") { await new Promise(ok => setTimeout(ok, 150)); continue; }
+      r.tk = tk;
       return r;
     }
-    return { s: 503, j: { error: "again" } };
+    return { s: 503, j: { error: "again" }, tk };
   };
   const p = suQueue.then(run, run);
   suQueue = p.catch(() => {});
@@ -330,7 +335,8 @@ function suWhy(r) {
   return T.net_err;
 }
 function suMarks(bits) {
-  suDirty = !!bits;
+  // unsaved changes of the MZ-800's Setup are not ours to save or discard
+  suDirty = !!bits && suOwner != 1;
   $("su_save").hidden = $("su_drop").hidden = !suDirty;
   if (suDirty && !$("su_msg").textContent) suSay(T.su_unsaved);
 }
@@ -349,7 +355,7 @@ async function suOpen() {
   let r;
   try { r = await job("/api/v1/setup/pages", undefined, "GET"); } catch (e) { r = { s: 0, j: {} }; }
   if (mine != turn || tabNow != "setup") return;
-  if (r.s == 401) { gone(); return; }
+  if (r.s == 401) { gone(r.tk); return; }
   if (r.s != 200 || !r.j.pages) {
     // a program runs: wait and ask again
     note.hidden = false;
@@ -384,7 +390,7 @@ async function suLoad(page, keep) {
   let r;
   try { r = await job("/api/v1/setup:fields", "page=" + encodeURIComponent(page)); } catch (e) { suSay(T.net_err, true); return; }
   if (mine != turn || tabNow != "setup" || suPage != page) return;
-  if (r.s == 401) { gone(); return; }
+  if (r.s == 401) { gone(r.tk); return; }
   if (r.s != 200 || !r.j.ok || r.j.cut) { suSay(suWhy(r), true); if (r.s == 503 || r.j.cut) suLater(() => suLoad(page, true)); return; }
   // the card's word on who has Setup: ours may have gone (ten minutes without a change, a reset of the MZ-800)
   if (suDirty && !r.j.unsaved) suSay(T.su_lost, true);
@@ -450,10 +456,12 @@ function suRow(page, x) {
     b.type = "button";
     b.disabled = lock;
     b.onclick = async () => {
-      if (!k.value || k.value.includes("=") || !v.value) return;
+      // what was typed when Add was pressed: the fields can be typed in while the card is asked
+      const key = k.value, val = v.value;
+      if (!key || key.includes("=") || !val) return;
       // may this key be added? (nothing is written), then the value
-      const r = await suCmd(page, 3, x.sec, k.value, "");
-      if (r && r.code == 0) suSet(page, { sec: x.sec, key: k.value, w: W.TEXT }, 0, v.value);
+      const r = await suCmd(page, 3, x.sec, key, "");
+      if (r && r.code == 0) suSet(page, { sec: x.sec, key, w: W.TEXT }, 0, val);
     };
     d.append(b);
   }
@@ -470,7 +478,7 @@ async function suCmd(page, act, sec, key, val) {
   if (/[^\x20-\x7e]/.test(key + val)) { suSay(T.su_ascii, true); return null; }
   let r;
   try { r = await job("/api/v1/setup:form", formBody(3, act, page, sec, key, val)); } catch (e) { suSay(T.net_err, true); return null; }
-  if (r.s == 401) { gone(); return null; }
+  if (r.s == 401) { gone(r.tk); return null; }
   if (r.s != 200 || !r.j.ok) { suSay(suWhy(r), true); return null; }
   const b = unhex(r.j.data), res = { code: b[0], row: b[1], msg: cstr(b, 2, 29), name: cstr(b, 31, 32), unsaved: r.j.unsaved };
   suSay(res.msg, res.code == 1);
@@ -495,7 +503,7 @@ async function suSet(page, x, act, val) {
 async function suEnd(op, said, anyway) {
   let r;
   try { r = await job("/api/v1/setup:form", formBody(op, anyway ? 1 : 0, "")); } catch (e) { suSay(T.net_err, true); return; }
-  if (r.s == 401) { gone(); return; }
+  if (r.s == 401) { gone(r.tk); return; }
   // Save: what the card's check of the settings found, as the MZ-800's Setup shows it before it saves
   if (r.s == 200 && r.j.error == "check") {
     const more = r.j.found > 1 ? " (+" + (r.j.found - 1) + ")" : "";
