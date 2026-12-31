@@ -1665,7 +1665,16 @@ void UnicardDevice::startCloudDir(const char* path) {
 #ifdef USE_PICO_W
     closeFile();
     closeDir();
+    // A listing takes two blocks: these 10 KB, and 16 KB for the server's
+    // answer, which core 0 takes a moment later. Free memory in two pieces
+    // (seen on a card: 21.8 KB and 16.4 KB, 40 KB in all) holds both only if
+    // the 10 KB do not go into the piece the 16 KB need: "Out of memory"
+    // on the first listing after power-on. So the 16 KB are set aside first,
+    // the 10 KB go where there is room beside them, and the 16 KB are let go
+    // for core 0 to take.
+    void* answer = malloc(CLOUD_LIST_HEAP);
     sorted_ = static_cast<SortRec*>(malloc(sizeof(SortRec) * SORT_MAX));
+    free(answer);
     if (!sorted_) { ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
     sorted_n_ = sorted_i_ = 0;
     dir_sink_.ctx = this;
