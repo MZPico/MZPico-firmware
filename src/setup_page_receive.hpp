@@ -22,8 +22,7 @@ struct State {
 extern State now;
 
 bool build(form::Header& h, form::Sink sink, void* user);
-// connected: the address, the name, Into, Start; else: the notice, Into, Start
-inline uint8_t row_into() { return now.ip[0] ? 2 : 1; }
-inline uint8_t row_start() { return row_into() + 1; }
+// the address (or that there is none), the name (or where to connect), Into, Start
+constexpr uint8_t ROW_INTO = 2, ROW_START = 3;
 
 }  // namespace rxpage

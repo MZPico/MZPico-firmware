@@ -45,7 +45,7 @@ static bool shown_as_disk(const char* path) {
 void UnicardDevice::receiveSet(const char* key, const char* val, form::Plan& p) {
     if (!draft_open_) { setError(uc::errBAD_PARAM); return; }
     if (!strcmp(key, "into")) {
-        p.row = rxpage::row_into();
+        p.row = rxpage::ROW_INTO;
         char to[pick::PATH_LEN + 1];
         snprintf(to, sizeof(to), "%s", val);
         size_t n = strlen(to), t = strlen(pick::THIS_DIR);
@@ -55,7 +55,7 @@ void UnicardDevice::receiveSet(const char* key, const char* val, form::Plan& p) 
         else if (n && to[n - 1] != '/' && (f_stat(to, &fno_) != FR_OK || !(fno_.fattrib & AM_DIR))) { p.code = form::RES_NO; strcpy(p.msg, "There is no such folder"); }
         else strcpy(folder, to);                        // DEL: the default
     } else if (!strcmp(key, "start")) {
-        p.row = rxpage::row_start();
+        p.row = rxpage::ROW_START;
         const bool more = !strcmp(val, "+");
         if (more ? !rx::running() : rx::running() && val[0]) { setError(uc::errBAD_PARAM); return; }
         bool ended = false;
