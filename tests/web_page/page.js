@@ -5,7 +5,8 @@ const html = fs.readFileSync(process.argv[2], "utf8"), base = "http://127.0.0.1:
 const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
 const els = {};
 function el(id) {
-  const e = { id, hidden: false, value: "", className: "", style: {}, kids: [], _t: "",
+  const e = { id, hidden: false, value: "", className: "", style: {}, kids: [], _t: "", dataset: {}, disabled: false,
+    get children() { return this.kids; },
     append(...k) { this.kids.push(...k); },
     get textContent() { return this._t + this.kids.map(k => k.textContent).join(" | "); },
     set textContent(v) { this._t = v; this.kids = []; } };
@@ -13,13 +14,14 @@ function el(id) {
 }
 // every id the markup has, with its `hidden`
 for (const m of html.matchAll(/<(\w+)[^>]*\sid=(\w+)([^>]*)>/g)) { els[m[2]] = el(m[2]); els[m[2]].hidden = / hidden/.test(m[0]); }
-const store = {};
+const store = {}, asked = [];
 const env = {
   document: { getElementById: id => { if (!els[id]) throw new Error("no element " + id); return els[id]; }, createElement: () => el("") },
   sessionStorage: { getItem: k => k in store ? store[k] : null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
   crypto: require("crypto").webcrypto,
   fetch: (path, o) => fetch(base + path, o),
-  TextEncoder, setTimeout, clearTimeout, console, AbortController
+  TextEncoder, setTimeout, clearTimeout, console, AbortController,
+  confirm: q => { asked.push(q); return true; }
 };
 new Function(...Object.keys(env), script)(...Object.values(env));
 
@@ -65,6 +67,42 @@ const shown = () => ["login", "pair", "app"].filter(v => !els[v].hidden).join(",
   await submit("login");
   await until(() => shown() == "app", "the status after logging in: " + els.l_m.textContent);
   check(els.l_p.value == "", "the password is out of the form");
+  // ---- Setup: the card's rows, and what their buttons send ----
+  const rowsOf = () => els.su_rows.kids, btn = (row, text) => row.kids.find(k => k._t == text && k.onclick), pre = row => row.kids[0]._t;
+  els.t_setup.onclick();
+  await until(() => rowsOf().length == 4, "the Setup page's rows: " + els.su_note.textContent + " / " + els.su_msg.textContent);
+  check(els.v_status.hidden && !els.v_setup.hidden && els.su_note.hidden, "the Setup tab");
+  check(els.su_title.textContent == "A test page" && els.su_pages.kids.length == 2 && els.su_pages.kids[0]._t == "Card" && els.su_pages.kids[1].disabled, "title and page list: " + els.su_pages.textContent);
+  check(pre(rowsOf()[0]).endsWith("off") && btn(rowsOf()[0], "Change") && rowsOf()[0].textContent.includes("The sound chip - Applies after a restart"), "a switch row with its help: " + rowsOf()[0].textContent);
+  check(els.su_save.hidden && els.su_drop.hidden, "nothing to save yet");
+  btn(rowsOf()[0], "Change").onclick();
+  await until(() => rowsOf().length == 4 && pre(rowsOf()[0]).endsWith(" on"), "the switch is on after Change");
+  check(!els.su_save.hidden && !els.su_drop.hidden, "unsaved: Save and Discard are there");
+  // a typed value, then its Default
+  const name = rowsOf()[1], input = name.kids.find(k => k.onkeydown);
+  check(input.value == "x" && btn(name, "Default"), "a text row holds the value and can go back to its default");
+  input.value = "a & b = 100%";
+  btn(name, "Set").onclick();
+  await until(() => rowsOf().length == 4 && pre(rowsOf()[1]) == "Name   a & b = 100%", "the typed value came back from the card: " + pre(rowsOf()[1]));
+  // an action with a question; one the card refuses; one that takes several rounds
+  btn(rowsOf()[2], "Do it").onclick();
+  await until(() => els.su_msg.textContent == "No, not that", "the card's refusal is shown: " + els.su_msg.textContent);
+  check(asked.length == 1 && asked[0] == "Really check? Y/N" && els.su_msg.className == "bad", "the row's question was asked first");
+  btn(rowsOf()[3], "Do it").onclick();
+  await until(() => els.su_msg.textContent == "It is done", "not finished: asked again with + until it is: " + els.su_msg.textContent);
+  // Discard, Save
+  await els.su_drop.onclick();
+  await until(() => rowsOf().length == 4 && pre(rowsOf()[0]).endsWith("off") && pre(rowsOf()[1]) == "Name   x", "Discard put the rows back");
+  check(els.su_save.hidden, "nothing unsaved after Discard");
+  btn(rowsOf()[0], "Change").onclick();
+  await until(() => !els.su_save.hidden, "a change again");
+  await els.su_save.onclick();
+  await until(() => els.su_save.hidden && els.su_msg.textContent.startsWith("Saved"), "Save: " + els.su_msg.textContent);
+  // back to the status: it polls again
+  els.t_status.onclick();
+  check(!els.v_status.hidden && els.v_setup.hidden, "the Status tab");
+  await els.out.onclick();
+  await until(() => shown() == "login", "logged out from Setup's side");
   els.l_new.onclick();
   check(shown() == "pair", "forgot the password: the pairing screen");
   els.p_back.onclick();

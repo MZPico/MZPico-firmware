@@ -124,14 +124,23 @@ public:
     enum WebOpen : uint8_t { WO_OK = 0, WO_MZ = 1, WO_FILE = 2 };
     uint8_t webSetupOpen();             // the draft becomes the browser's
     void webSetupClose();               // dropped, as Setup's DISCARD on leaving
-    void webJobSlice();                 // one slice of the waiting job, in this device
+    // one slice of the waiting job, in this device. idle: from the IDLE
+    // command, where the device's command state is free (Setup's forms run
+    // the FORM command's code and need that)
+    void webJobSlice(bool idle);
     enum WebStore : uint8_t { WS_OK = 0, WS_FILE = 1, WS_FAILED = 2 };
     uint8_t webPasswordStore(const char* record_text);   // [cloud] web_password_enc, in the file at once
     uint8_t draftOwner() const { return static_cast<uint8_t>(draft_owner_); }   // 0 nobody, 1 the MZ-800, 2 a browser
     // Setup's forms for the browser: the FORM command's own code, its answer as hex in JSON
     size_t webForm(const char* arg, char* out, size_t size);
     size_t webFields(const char* page, unsigned* row, char* out, size_t size, bool* end);
+#ifdef UNICARD_HOST_SIM
+    // the host tests call them as IDLE's job does
+    size_t webFormIdle(const char* arg, char* out, size_t size) { web_idle_ = true; const size_t n = webForm(arg, out, size); web_idle_ = false; return n; }
+    size_t webFieldsIdle(const char* page, unsigned* row, char* out, size_t size, bool* end) { web_idle_ = true; const size_t n = webFields(page, row, out, size, end); web_idle_ = false; return n; }
+#endif
 private:
+    bool web_idle_ = false;
     struct WebFormOut;
     bool webFormParams(uint8_t op, uint8_t n, const char* page, const char* sec, const char* key, const char* val);
     void webFormRun(WebFormOut& o);

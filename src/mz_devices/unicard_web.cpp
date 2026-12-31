@@ -130,6 +130,7 @@ static size_t web_form_error(char* out, size_t size, const char* error, const ch
     return static_cast<size_t>(snprintf(out, size, "{\"ok\":false,\"error\":\"%s\",\"code\":%u,\"ff\":%u,\"text\":\"%s\"}\n", error, code, ff, text));
 }
 static const char WEB_FILE_OPEN[] = "The MZ-800 has a file open: try again";
+static const char WEB_NOT_IDLE[] = "Setup on the MZ-800 is receiving files: try when it has ended";
 
 size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
     // "op\x1Fn\x1Fpage\x1Fsection\x1Fkey\x1Fvalue"
@@ -144,6 +145,10 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
         *e = 0;
         p = e + 1;
     }
+    // Only inside IDLE. Receive's poll runs the web's jobs too, and that is
+    // the FORM command at work: a second one inside it would take its
+    // parameters and its answer from under it
+    if (!web_idle_) return web_form_error(out, size, "mz", WEB_NOT_IDLE);
     if (parts != 6) return web_form_error(out, size, "param", "A parameter is missing");
     const unsigned op = static_cast<unsigned>(atoi(part[0]));
     unsigned n = static_cast<unsigned>(atoi(part[1]));
@@ -188,6 +193,7 @@ size_t UnicardDevice::webFields(const char* page, unsigned* row, char* out, size
     size_t at = 0;
     WebFormOut o;
     *end = true;
+    if (!web_idle_) return web_form_error(out, size, "mz", WEB_NOT_IDLE);
     if (file_open_) return web_form_error(out, size, "file", WEB_FILE_OPEN);
     if (*row == 0) {
         if (!webFormParams(form::OP_ROWS, 0, page, "", "", "")) return web_form_error(out, size, "param", "Too long");

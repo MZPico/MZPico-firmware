@@ -257,6 +257,29 @@ c, j = pair("4567", "heard", b"HEARDSLT", peer=9); check(c == 403, "who heard th
 do("stop", "tidy"); time.sleep(.2)
 check(hello()["salt"] == b"GONESALT".hex(), "the password is what it was")
 
+# ======== Setup's forms (1a): one FORM command per call, in a job ========
+do("idle", 1)
+c, j = post("/api/v1/setup:form", "op=3&n=1&page=%3Dpsg&sec=psg&key=enabled&val=")
+check(c == 200 and j["ok"] and do("lastform") == "3|1|=psg|psg|enabled|", "the six values reach the card in their order", c, j, do("lastform"))
+c, j = post("/api/v1/setup:form", "op=3&n=0&page=Menu&key=name&val=a%20%26%20b%3D1%2B1")
+check(c == 200 and do("lastform") == "3|0|Menu||name|a & b=1+1", "a value with every kind of character; a value left out is empty", do("lastform"))
+c, j = post("/api/v1/setup:form", "op=1&page=x&val=" + "v" * 80)
+check(c == 400 and j["error"] == "param", "a value too long is refused, not cut", c, j)
+c, j = post("/api/v1/setup:form", "op=3&page=x&key=a%0Ab")
+check(c == 400 and j["error"] == "param", "a line feed in a value", c, j)
+c, j = post("/api/v1/setup:form", "op=3&page=" + "p" * 60 + "&sec=" + "s" * 60 + "&key=" + "k" * 60 + "&val=" + "v" * 60)
+check(c == 400 and j["error"] == "param", "values too long together", c, j)
+c, j = post("/api/v1/setup:form", "op=1&page=nosuch")
+check(c == 200 and j["ok"] is False and j["error"] == "card" and j["code"] == 5, "the card's own refusal comes through", c, j)
+c, j = post("/api/v1/setup:fields", "page=Drives")
+check(c == 200 and j["ok"] and j["rows"] == 4 and len(j["fields"]) == 4 * 2 * 194 and len(j["head"]) == 66, "every row's record, from several slices, as one answer", c, str(j)[:80])
+check(post("/api/v1/setup:fields", "")[0] == 400 and post("/api/v1/setup:fields", "page=nosuch")[1]["error"] == "card")
+keep_t = TOKEN; TOKEN = ""
+check(post("/api/v1/setup:form", "op=1&page=x")[0] == 401 and post("/api/v1/setup:fields", "page=x")[0] == 401, "both need the session"); TOKEN = keep_t
+do("idle", 0); time.sleep(1.2)
+c, j = post("/api/v1/setup:form", "op=1&page=x")
+check(c == 503 and j["error"] == "busy", "a program runs: not now", c, j)
+
 # ======== the page and what it shows (0e) ========
 sk = socket.create_connection(("127.0.0.1", port), timeout=20)
 sk.sendall(b"GET / HTTP/1.1\r\nHost: PicoW\r\n\r\n")

@@ -922,8 +922,8 @@ int main() {
             const auto hex = [](const uint8_t* p, size_t n) { std::string h; char b[3]; for (size_t i = 0; i < n; i++) { snprintf(b, 3, "%02x", p[i]); h += b; } return h; };
             const auto part = [](const std::string& j, const char* name) { const std::string k = std::string("\"") + name + "\":\""; const size_t a = j.find(k); if (a == std::string::npos) return std::string("(none)"); const size_t e = j.find('"', a + k.size()); return j.substr(a + k.size(), e - a - k.size()); };
             const auto num = [](const std::string& j, const char* name) { const std::string k = std::string("\"") + name + "\":"; const size_t a = j.find(k); return a == std::string::npos ? -1 : atoi(j.c_str() + a + k.size()); };
-            const auto wform = [&](const std::string& arg) { std::string a = arg; for (auto& c : a) if (c == '|') c = 0x1F; const size_t n = dev->webForm(a.c_str(), out, sizeof(out)); return std::string(out, n); };
-            const auto wfields = [&](const char* page) { std::string j; unsigned row = 0; bool end = false; int pieces = 0; while (!end && pieces++ < 20) { const size_t n = dev->webFields(page, &row, out, sizeof(out), &end); CHECK(n < sizeof(out), "a piece fits its buffer (%u)", (unsigned)n); j.append(out, n); } return j; };
+            const auto wform = [&](const std::string& arg) { std::string a = arg; for (auto& c : a) if (c == '|') c = 0x1F; const size_t n = dev->webFormIdle(a.c_str(), out, sizeof(out)); return std::string(out, n); };
+            const auto wfields = [&](const char* page) { std::string j; unsigned row = 0; bool end = false; int pieces = 0; while (!end && pieces++ < 20) { const size_t n = dev->webFieldsIdle(page, &row, out, sizeof(out), &end); CHECK(n < sizeof(out), "a piece fits its buffer (%u)", (unsigned)n); j.append(out, n); } return j; };
             // what the MZ-800 gets, page by page: the header and every row's FIELD
             s = fcmd(form::OP_PAGES, 0, "");
             std::vector<std::string> pages;
@@ -1080,6 +1080,16 @@ int main() {
           wj::sent();
           char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
           CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC2), "and the record is in the file");
+          // Setup's forms are not run from Receive's poll: that is the FORM command at work
+          CHECK(wj::ask(wj::OP_FORM, "1\x1F" "0\x1F" "Drives\x1F\x1F\x1F"), "core 0 asks for a page while Receive waits");
+          const std::string said = sets("start", "+");
+          CHECK(wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n).find("\"error\":\"mz\"") != std::string::npos, "refused: %.80s", d ? std::string((const char*)d, n).c_str() : "");
+          wj::sent();
+          CHECK(said.find("Code ") != std::string::npos && rx::running(), "and Receive's own answer is whole: '%s'", said.c_str());
+          CHECK(wj::ask(wj::OP_FIELDS, "Drives"), "the rows of a page likewise");
+          sets("start", "+");
+          CHECK(wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n).find("\"error\":\"mz\"") != std::string::npos, "refused");
+          wj::sent();
           sets("start", ""); rx::core0_poll(); memset(g_sim_ip, 0, 4);
           discard(true); }
         writefile(INI, BASE);
