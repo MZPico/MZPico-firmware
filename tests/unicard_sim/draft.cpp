@@ -21,6 +21,7 @@
 #include "cloud_fs.hpp"
 #include "default_ini.h"   // mzpico_default_ini[] (src/fatfs_disk.c)
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -915,6 +916,118 @@ int main() {
         cmd(uc::cmdRESET);
         CHECK(dev->draftOwner() == 0, "the Unicard RESET command ends the browser's draft");
 
+        // ---- Setup's forms for the browser (unicard_web.cpp): the FORM command's own records ----
+        {
+            static char out[wj::BUF];
+            const auto hex = [](const uint8_t* p, size_t n) { std::string h; char b[3]; for (size_t i = 0; i < n; i++) { snprintf(b, 3, "%02x", p[i]); h += b; } return h; };
+            const auto part = [](const std::string& j, const char* name) { const std::string k = std::string("\"") + name + "\":\""; const size_t a = j.find(k); if (a == std::string::npos) return std::string("(none)"); const size_t e = j.find('"', a + k.size()); return j.substr(a + k.size(), e - a - k.size()); };
+            const auto num = [](const std::string& j, const char* name) { const std::string k = std::string("\"") + name + "\":"; const size_t a = j.find(k); return a == std::string::npos ? -1 : atoi(j.c_str() + a + k.size()); };
+            const auto wform = [&](const std::string& arg) { std::string a = arg; for (auto& c : a) if (c == '|') c = 0x1F; const size_t n = dev->webFormIdle(a.c_str(), out, sizeof(out)); return std::string(out, n); };
+            const auto wfields = [&](const char* page) { std::string j; unsigned row = 0; bool end = false; int pieces = 0; while (!end && pieces++ < 20) { const size_t n = dev->webFieldsIdle(page, &row, out, sizeof(out), &end); CHECK(n < sizeof(out), "a piece fits its buffer (%u)", (unsigned)n); j.append(out, n); } return j; };
+            // what the MZ-800 gets, page by page: the header and every row's FIELD
+            s = fcmd(form::OP_PAGES, 0, "");
+            std::vector<std::string> pages;
+            for (auto& r : stream(form::PAGE_SIZE)) { if (r[0] == form::K_FORM) pages.push_back(str(r, 1)); else if (r[0] == form::K_CARD) pages.push_back("card"); else if (r[0] == form::K_SOUND) pages.push_back("sound"); }
+            pages.push_back("=psg"); pages.push_back("dev=fdc"); pages.push_back("ini"); pages.push_back("types");
+            std::vector<std::string> want_head, want_fields, want_rows;
+            for (auto& pg : pages) {
+                auto r = rows(pg.c_str());
+                want_head.push_back(r.empty() ? "" : hex(r[0].data(), r[0].size()));
+                { std::string all; for (auto& x : r) all += hex(x.data(), x.size()); want_rows.push_back(all); }
+                std::string f;
+                for (size_t i = 1; i < r.size(); i++) {
+                    CHECK(fcmd(form::OP_FIELD, (uint8_t)(i - 1), pg.c_str()).ok(), "FIELD %u of %s", (unsigned)i - 1, pg.c_str());
+                    uint8_t b[form::FIELD_SIZE]; for (auto& x : b) x = rd();
+                    f += hex(b, sizeof(b));
+                }
+                want_fields.push_back(f);
+            }
+            discard(true);
+            CHECK(pages.size() >= 9, "the pages of this board (%u)", (unsigned)pages.size());
+            // nobody's Setup: reading works, changing does not
+            CHECK(part(wfields("Drives"), "fields") == want_fields[std::find(pages.begin(), pages.end(), "Drives") - pages.begin()], "read with Setup closed");
+            // a change needs no opening: it takes Setup for the browser, and Setup is given back when nothing is unsaved
+            { std::string j0 = wform("3|0|=psg|psg|volume|33");
+              CHECK(j0.find("\"ok\":true") != std::string::npos && num(j0, "unsaved") != 0 && dev->draftOwner() == 2, "the first change takes Setup for the browser: %s", j0.c_str());
+              CHECK(!fcmd(form::OP_PAGES, 0, "").ok(), "the MZ-800's Setup is told while that is unsaved");
+              j0 = wform("6|0||||");
+              CHECK(num(j0, "unsaved") == 0 && dev->draftOwner() == 0, "discarded: Setup is nobody's again");
+              j0 = wform("3|3|=psg|psg|nosuchkey|");
+              CHECK(j0.find("\"ok\":true") != std::string::npos && dev->draftOwner() == 0, "a question that writes nothing keeps Setup from nobody: %s", j0.c_str());
+              s = fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+              CHECK(s.ok(), "and the MZ-800's Setup opens");
+              discard(true); }
+            // the browser's
+            const std::string file0 = file();
+            CHECK(dev->webSetupOpen() == UnicardDevice::WO_OK, "the browser opens Setup");
+            for (size_t i = 0; i < pages.size(); i++) {
+                const std::string j = wfields(pages[i].c_str());
+                CHECK(j.find("\"ok\":true") != std::string::npos && j.back() == '\n' && j[j.size() - 2] == '}', "%s: whole JSON (%.50s)", pages[i].c_str(), j.c_str());
+                CHECK(part(j, "head") == want_rows[i] && want_rows[i].substr(0, 2 * form::ROW_SIZE) == want_head[i], "%s: the head is the ROWS command's whole answer", pages[i].c_str());
+                CHECK(part(j, "fields") == want_fields[i], "%s: every FIELD is the FIELD command's (%u of %u hex digits)", pages[i].c_str(), (unsigned)part(j, "fields").size(), (unsigned)want_fields[i].size());
+                CHECK(num(j, "rows") * 2 * (int)form::FIELD_SIZE == (int)want_fields[i].size() && num(j, "unsaved") == 0 && num(j, "owner") == 2, "%s: rows, unsaved, owner", pages[i].c_str());
+                // one row, and the rows, as single commands
+                const std::string one = wform("2|0|" + pages[i] + "|||");
+                if (!want_fields[i].empty()) CHECK(part(one, "data") == want_fields[i].substr(0, 2 * form::FIELD_SIZE), "%s: FIELD 0 alone", pages[i].c_str());
+                CHECK(part(wform("1|0|" + pages[i] + "|||"), "data").substr(0, 2 * form::ROW_SIZE) == want_head[i] && num(wform("1|0|" + pages[i] + "|||"), "rec") == (int)form::ROW_SIZE, "%s: ROWS alone", pages[i].c_str());
+            }
+            CHECK(file() == file0 && dev->draftOwner() == 2, "opening every page changed nothing in the file");
+            CHECK(num(wform("1|0|Devices|||"), "unsaved") == 0, "and nothing in the draft");
+            cmd(uc::cmdX_IDLE); s = st4(); rd(); rd();
+            CHECK(s.ok() && s.b[1] == uc::cmdX_IDLE, "the device's command state is the Z80's again after the jobs");
+            // a change: in the draft, then in the file
+            std::string j = wform("3|0|=psg|psg|volume|33");
+            CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") != 0 && part(j, "data").size() == 2 * form::RESULT_SIZE && part(j, "data").substr(0, 2) == "00", "SET from the browser: %s", j.c_str());
+            CHECK(file() == file0, "unsaved: the file is as it was");
+            CHECK(part(wfields("=psg"), "fields") != want_fields[std::find(pages.begin(), pages.end(), "=psg") - pages.begin()], "the page shows the new value");
+            // the same through the whole way: core 0 asks, the Z80's IDLE carries it
+            { const uint8_t* d = nullptr; size_t n = 0;
+              CHECK(wj::ask(wj::OP_FIELDS, "ini"), "core 0 asks for a page's rows");
+              std::string got; int idles = 0;
+              for (;;) { cmd(uc::cmdX_IDLE); s = st4(); rd(); rd(); idles++; CHECK(s.ok() && s.b[1] == uc::cmdX_IDLE && s.b[2] == 2, "IDLE's own answer around a slice");
+                         const wj::Take t = wj::take(&d, &n); if (t == wj::T_WAIT) break; got.append((const char*)d, n); wj::sent(); if (t != wj::T_DATA || idles > 20) break; }
+              CHECK(part(got, "fields") == want_fields[std::find(pages.begin(), pages.end(), "ini") - pages.begin()] && got.back() == '\n', "the rows of a page, carried by IDLE in %d slices", idles); }
+            // a list the Z80 is reading is not ended by a job
+            cmd(uc::cmdREADDIR); wstr("sd:/"); s = st4();
+            CHECK(part(wform("1|0|Drives|||"), "error") == "file" && part(wfields("Drives"), "error") == "file", "no form job while the Z80 reads a list");
+            cmd(uc::cmdSTSR); CHECK(st() & 0x04, "and the list goes on");
+            cmd(uc::cmdCLOSE); st4();
+            // Save checks first, as the MZ-800's Setup does: a port list of the wrong length is a card that halts
+            wform("3|0|=psg|psg|read_ports|0x10,0x11,0x12");
+            j = wform("5|0||||");
+            CHECK(part(j, "error") == "check" && num(j, "errors") >= 1 && file() == file0, "Save is held back by the check: %s", j.c_str());
+            j = wform("5|1||||");
+            CHECK(j.find("\"ok\":true") != std::string::npos && file().find("read_ports") != std::string::npos && dev->draftOwner() == 0, "saved all the same: %s", j.c_str());
+            wform("3|2|=psg|psg|read_ports|");
+            j = wform("5|0||||");
+            CHECK(file().find("read_ports") == std::string::npos, "and taken out again");
+            CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") == 0 && file() != file0 && file().find("volume") != std::string::npos && file().find("33") != std::string::npos, "SAVE from the browser: %s", j.c_str());
+            wform("3|0|=psg|psg|volume|44");
+            j = wform("6|1||||");
+            CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") == 0 && dev->draftOwner() == 0 && file().find("44") == std::string::npos, "DISCARD drops the change and gives Setup back: %s", j.c_str());
+            wform("3|2|=psg|psg|volume|"); wform("5|0||||");
+            { const auto count = [](const std::string& t) { size_t n = 0; for (size_t i = t.find("33"); i != std::string::npos; i = t.find("33", i + 1)) n++; return n; };
+              CHECK(count(file()) == count(file0), "back to the default and saved: the value is out of the file"); }
+            // what is refused
+            CHECK(part(wform("0|0||||"), "error") == "param" && dev->draftOwner() == 0, "PAGES is the MZ-800's way in, not the browser's");
+            CHECK(part(wform("3|0|Receive||start|"), "error") == "page" && part(wform("3|0|Update||file|x"), "error") == "page", "Receive and Update act on the MZ-800 only");
+            CHECK(dev->draftOwner() == 0, "a refusal takes Setup from nobody");
+            CHECK(part(wform("5|0||||"), "error") == "closed" && part(wform("6|0||||"), "error") == "closed" && dev->draftOwner() == 0, "Save and Discard with nothing unsaved say so");
+            CHECK(part(wform(std::string("3|0|=psg|psg|") + std::string(40, 'k') + "|v"), "error") == "param" && dev->draftOwner() == 0, "too long: refused, Setup nobody's (owner %u)", dev->draftOwner());
+            CHECK(part(wform("3|0|nosuchpage||x|"), "error") == "card" && num(wform("3|0|nosuchpage||x|"), "code") == uc::errBAD_PARAM, "a page that is not there: the card's own error");
+            CHECK(part(wform("3|0|=psg"), "error") == "param", "parameters missing");
+            wform("3|0|=psg|psg|volume|55");
+            cmd(uc::cmdFDDMOUNT); wr(0); wstr("sd:/x.dsk"); s = st4();
+            CHECK(!s.ok() && s.b[2] == uc::errWEB, "a mount from the explorer is refused while the browser has unsaved changes (%02x %02x)", s.b[0], s.b[2]);
+            wform("6|0||||");
+            cmd(uc::cmdFDDMOUNT); wr(0); wstr("sd:/x.dsk"); s = st4();
+            CHECK(s.ok() || s.b[2] != uc::errWEB, "and not after they are discarded (%02x %02x)", s.b[0], s.b[2]);
+            dev->webSetupClose();
+            s = fcmd(form::OP_PAGES, 0, ""); stream(form::PAGE_SIZE);
+            CHECK(part(wform("3|0|=psg|psg|volume|33"), "error") == "mz" && part(wfields("card"), "fields").size() > 0, "Setup on the MZ-800: the browser reads and is told who edits");
+            discard(true);
+        }
+
         // ---- the whole way: core 0 asks, the Z80's IDLE runs the job in this device ----
         { const uint8_t* d = nullptr; size_t n = 0;
           CHECK(wj::ask(wj::OP_SETUP_OPEN, ""), "core 0 asks for Setup");
@@ -1005,6 +1118,16 @@ int main() {
           wj::sent();
           char text[64]; std::string v = file(); v = v.substr(v.find("web_password_enc=") + 17); v = v.substr(0, v.find('\r'));
           CHECK(wifi_secret::decode(v.c_str(), text) == 0 && !strcmp(text, REC2), "and the record is in the file");
+          // Setup's forms are not run from Receive's poll: that is the FORM command at work
+          CHECK(wj::ask(wj::OP_FORM, "1\x1F" "0\x1F" "Drives\x1F\x1F\x1F"), "core 0 asks for a page while Receive waits");
+          const std::string said = sets("start", "+");
+          CHECK(wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n).find("\"error\":\"mz\"") != std::string::npos, "refused: %.80s", d ? std::string((const char*)d, n).c_str() : "");
+          wj::sent();
+          CHECK(said.find("Code ") != std::string::npos && rx::running(), "and Receive's own answer is whole: '%s'", said.c_str());
+          CHECK(wj::ask(wj::OP_FIELDS, "Drives"), "the rows of a page likewise");
+          sets("start", "+");
+          CHECK(wj::take(&d, &n) == wj::T_END && std::string((const char*)d, n).find("\"error\":\"mz\"") != std::string::npos, "refused");
+          wj::sent();
           sets("start", ""); rx::core0_poll(); memset(g_sim_ip, 0, 4);
           discard(true); }
         writefile(INI, BASE);

@@ -171,5 +171,27 @@ PATHS = [
 PATHS = [(l, c, {k: v for k, v in kw.items() if k != 'opt'}) for (l, c, kw) in PATHS
          if not kw.get('opt') or any(f.startswith(c.split('>')[-1]) for f in FUNCS)]
 import os
+
+# The web's jobs: core 1 does them inside the IDLE command (web_job.hpp), and
+# Setup's forms for the browser run the FORM command's own code from there
+# (unicard_web.cpp webForm) - the same work as the Z80's FORM, entered some
+# 230 bytes deeper. (The rows 'uc: command byte' and 'deepest of everything'
+# above also follow FORM -> Receive's poll -> a job -> a form job, a chain
+# the code refuses at run time: these rows are the ones to read.)
+ID = UC + '>UnicardDevice::webJobSlice>wj::core1_idle'
+WF = ID + '>wjdev::form>UnicardDevice::webForm>UnicardDevice::webFormRun'
+WFM = WF + '>UnicardDevice::cmdForm'
+PATHS += [
+    P('idle: Setup form, a Drives row mounts (old folder commits: worst)', WFM + '>drives::applied'),
+    P('idle: Setup form, a Drives row mounts (mount only)', WFM + '>drives::applied', ignore=[r'^FDCDirSource::commit\(']),
+    P('idle: Setup form, a key written', WFM + '>UnicardDevice::applyConfig'),
+    P('idle: Setup form, DISCARD (drives put back)', WF + '>UnicardDevice::cmdDraft>UnicardDevice::draftDrop'),
+    P('idle: Setup form, SAVE', WF + '>UnicardDevice::cmdDraft>UnicardDevice::draftSave'),
+    P('idle: Setup form, the check before SAVE', ID + '>wjdev::form>UnicardDevice::webForm>UnicardDevice::cmdIniCheck'),
+    # (rows are read: the page Receive's SET, with its poll, is not on this path)
+    P('idle: Setup form, every row of a page', ID + '>wjdev::fields>UnicardDevice::webFields', ignore=[r'^UnicardDevice::(receiveSet|updateSet|draftConfig|applyConfig|formMove)', r'^drives::applied']),
+    P('idle: the web password stored', ID + '>wjdev::web_password'),
+]
+
 if os.environ.get('STACK_NOERR'):   # without the SD driver's error report (a 288-byte frame + vsnprintf)
     PATHS = [(l, c, {**k, 'ignore': k.get('ignore', []) + NOERR}) for (l, c, k) in PATHS]

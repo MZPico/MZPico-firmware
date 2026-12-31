@@ -212,9 +212,11 @@ void UnicardDevice::closeFile() {
 
 // The MOUNTS text; returns its length (below n)
 #ifdef MZPICO_WEB_JOBS
-void UnicardDevice::webJobSlice() {
+void UnicardDevice::webJobSlice(bool idle) {
     g_idle_dev = this;
+    web_idle_ = idle;
     wj::core1_idle();
+    web_idle_ = false;
 }
 #endif
 
@@ -354,9 +356,13 @@ void UnicardDevice::onParamsComplete() {
     phase_ = Phase::DONE;
     // Setup is open in a browser: the configuration is its to change. The
     // Z80's Setup, the explorer's "add to boot menu" and the sound levels get
-    // told so; reading (GETCONFIG, INI, INICHECK) is free.
+    // told so; reading (GETCONFIG, INI, INICHECK) is free. A mount from the
+    // explorer (FDDMOUNT) is refused too: the browser's Drives page mounts
+    // what its draft says, and dropping that draft puts the drives back to
+    // the file's - under a disk the explorer had just put in.
     if (draft_owner_ == DraftOwner::WEB &&
-        (cmd_ == uc::cmdX_SETCONFIG || cmd_ == uc::cmdX_WIFISET || cmd_ == uc::cmdX_AUDIOSET || cmd_ == uc::cmdX_FORM)) {
+        (cmd_ == uc::cmdX_SETCONFIG || cmd_ == uc::cmdX_WIFISET || cmd_ == uc::cmdX_AUDIOSET || cmd_ == uc::cmdX_FORM ||
+         cmd_ == uc::cmdFDDMOUNT)) {
         setError(uc::errWEB);
         return;
     }
@@ -578,7 +584,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // byte (0 for now: a program to start will be said here).
     case uc::cmdX_IDLE: {
 #ifdef MZPICO_WEB_JOBS
-        webJobSlice();              // a job may run device code that sets this command's status:
+        webJobSlice(true);          // a job may run device code that sets this command's status:
         publishSnapshot();          // setOutput below makes it IDLE's own again
 #endif
         uint8_t s[2];

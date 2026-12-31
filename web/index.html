@@ -24,6 +24,22 @@ button.link,a{background:none;border:0;color:#9cf;padding:0;text-decoration:unde
 #msg{min-height:1.4em;margin:.8em 0}
 #lost{display:none;background:#622;padding:.4em 1em}
 ol{padding-left:1.3em}li{margin:.3em 0}
+nav{display:flex;gap:.3em;margin:0 0 1em}
+nav button{background:#1a1a44;border-color:#335}
+nav button.on{background:#246;border-color:#68c}
+#su{display:grid;grid-template-columns:11em 1fr;gap:1em}
+#su_pages button{display:block;width:100%;text-align:left;margin:0 0 .3em;background:#1a1a44;border-color:#335}
+#su_pages button.on{background:#246;border-color:#68c}
+#su_pages button:disabled{color:#778;cursor:default}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.35em 0;border-bottom:1px solid #2a2a55}
+.row pre{font:15px ui-monospace,monospace;margin:0;min-width:29ch;white-space:pre}
+.row input{width:16em}
+.row .help{flex-basis:100%;color:#99b;font-size:.85em}
+.row button{padding:.2em .8em}
+.dimrow pre{color:#99b}
+#su_bar{display:flex;align-items:center;gap:.8em;margin:0 0 .8em;min-height:2em}
+#su_msg{flex:1}
+@media(max-width:40em){#su{grid-template-columns:1fr}}
 [hidden]{display:none!important}
 </style>
 <header><b>MZPico</b><span id=ver></span><a id=h_send href=/send hidden></a><button id=out class=link hidden></button></header>
@@ -55,7 +71,18 @@ ol{padding-left:1.3em}li{margin:.3em 0}
 <p><a id=p_send href=/send></a></p>
 </form>
 <section id=app hidden>
-<div class=grid>
+<nav><button id=t_status class=on></button><button id=t_setup></button></nav>
+<div id=v_setup hidden>
+<div id=su_note class=box hidden></div>
+<div id=su>
+<div id=su_pages></div>
+<div class=box>
+<div id=su_bar><b id=su_title></b><span id=su_msg></span><button id=su_back hidden></button><button id=su_save hidden></button><button id=su_drop hidden></button></div>
+<div id=su_rows></div>
+</div>
+</div>
+</div>
+<div id=v_status class=grid>
 <div class=box><h2 id=s_mz_h></h2><dl id=s_mz></dl></div>
 <div class=box><h2 id=s_dr_h></h2><dl id=s_dr></dl></div>
 <div class=box><h2 id=s_wf_h></h2><dl id=s_wf></dl></div>
@@ -86,7 +113,21 @@ const T = {
   sig: ["very weak", "weak", "fair", "good", "excellent"],
   cd_ver: "Firmware", cd_board: "Board", cd_up: "Running for", cd_heap: "Free memory", cd_stack: "Stack use",
   cd_dev: "(development build)", over: "OVERFLOW",
-  d: " d ", h: " h ", m: " min", s: " s", kb: " KB", low: "lowest "
+  d: " d ", h: " h ", m: " min", s: " s", kb: " KB", low: "lowest ",
+  t_status: "Status", t_setup: "Setup",
+  su_busy: "The MZ-800 is running a program. Setup works while it is in the menu, the explorer or Setup. Trying again...",
+  su_mz: "Setup is open on the MZ-800: you can look, not change. Leave Setup there to edit here.",
+  su_lost: "Your unsaved changes are gone: ten minutes passed without a change, or the MZ-800 was reset.",
+  su_ascii: "Letters, digits and signs of plain ASCII only: the MZ-800 has to show it.",
+  chk_err: "The card's check of these settings found a mistake:", chk_warn: "The card's check of these settings has a remark:", chk_ask: "Save all the same?",
+  su_unsaved: "Unsaved changes", su_save: "Save", su_drop: "Discard", su_back: "Back",
+  su_saved: "Saved. Most settings apply after a restart of the card.", su_dropped: "Changes discarded.",
+  su_soon: " (on the MZ-800 for now)",
+  b_next: "Change", b_set: "Set", b_def: "Default", b_empty: "Empty", b_open: "Open", b_do: "Do it", b_del: "Delete", b_add: "Add",
+  add_key: "Key name", add_val: "Value",
+  only_mz: "This works on the MZ-800 only, for now.",
+  card_err: "The card refused it (error ", net_err: "No answer from the card.",
+  kinds: { 0: "Card", 1: "WiFi", 2: "Sound", 5: "Clock", 7: "Exit" }
 };
 const $ = id => document.getElementById(id);
 const enc = s => new TextEncoder().encode(s);
@@ -146,7 +187,7 @@ function show(v) {
   for (const id of ["login", "pair", "app"]) $(id).hidden = id != v;
   $("out").hidden = $("h_send").hidden = v != "app";
   clearTimeout(timer);
-  if (v == "app") poll();
+  if (v == "app") tab(tabNow);
 }
 function logged(t) { token = t; sessionStorage.setItem("mzpico", t); show("app"); }
 function lost(on) { $("lost").style.display = on ? "block" : "none"; }
@@ -203,7 +244,8 @@ $("out").onclick = async () => {
   const t = token;
   if (!t) return;
   token = ""; sessionStorage.removeItem("mzpico");
-  // told to the card, not waited for: the page goes on at once
+  tabNow = "status"; suPage = ""; suStack = []; suOwner = 0; suDirty = false;
+  // told to the card, not waited for: the page goes on at once (the card drops a browser's Setup with its session)
   fetch("/api/v1/session:logout", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": t }, cache: "no-store" }).catch(() => {});
   start();
 };
@@ -242,7 +284,7 @@ function draw(j) {
 async function poll() {
   // `turn`: an answer that comes after the view was left (and maybe entered again) starts no second loop
   const mine = turn;
-  if (view != "app") return;
+  if (view != "app" || tabNow != "status") return;
   let r = null;
   try { r = await call("GET", "/api/v1/status"); } catch (e) {}
   if (mine != turn) return;
@@ -252,11 +294,242 @@ async function poll() {
   timer = setTimeout(poll, 2000);
 }
 
+// ---- Setup: the card's forms (the records of its FORM command, src/setup_form.hpp) ----
+// The card gives Setup (its one draft) to the browser with the first change
+// and takes it back when nothing is unsaved - by itself, with each change:
+// the page only shows what the card says (owner: 0 nobody, 1 the MZ-800, 2 a browser).
+const W = { INFO: 0, TOGGLE: 1, CHOICE: 2, NUMBER: 3, PORT: 4, TEXT: 5, FILE: 6, SLIDER: 7, ACTION: 8, LINK: 9, ADD: 10 };
+const F = { DIM: 1, EMPTY: 2, SET: 4, LOCK: 8 };
+const MZ_ONLY = ["Receive", "Update"];
+let tabNow = "status", suPage = "", suStack = [], suOwner = 0, suDirty = false, suTimer = 0, suQueue = Promise.resolve();
+const cstr = (b, off, max) => { let t = ""; for (let i = off; i < off + max && b[i]; i++) t += String.fromCharCode(b[i]); return t; };
+function mk(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function suSay(t, bad) { $("su_msg").textContent = t || ""; $("su_msg").className = bad ? "bad" : "dim"; }
+function suLater(f) { clearTimeout(suTimer); suTimer = setTimeout(f, 2000); }
+// the session is over (a 401): to the login - unless that answer belongs to a session before this one
+function gone(tk) { if (tk !== undefined && tk !== token) return; token = ""; sessionStorage.removeItem("mzpico"); tabNow = "status"; suPage = ""; suStack = []; suOwner = 0; suDirty = false; start(); }
+// one call at a time (the card runs one job at a time); "again" is asked again
+function job(path, body, method) {
+  // of the session it was asked in: after a logout what still waits here is not sent with the next one's token
+  const tk = token;
+  const run = async () => {
+    for (let i = 0; i < 40; i++) {
+      if (tk !== token) return { s: 0, j: {}, tk };
+      const r = await call(method || "POST", path, body);
+      if (r.s == 503 && r.j.error == "again") { await new Promise(ok => setTimeout(ok, 150)); continue; }
+      r.tk = tk;
+      return r;
+    }
+    return { s: 503, j: { error: "again" }, tk };
+  };
+  const p = suQueue.then(run, run);
+  suQueue = p.catch(() => {});
+  return p;
+}
+const formBody = (op, n, page, sec, key, val) => "op=" + op + "&n=" + n + "&page=" + encodeURIComponent(page) + "&sec=" + encodeURIComponent(sec || "") + "&key=" + encodeURIComponent(key || "") + "&val=" + encodeURIComponent(val || "");
+function suWhy(r) {
+  const j = r.j || {};
+  if (r.s == 503) return T.su_busy;
+  if (j.text) return j.text;
+  if (j.error == "card") return T.card_err + j.code + (j.ff ? "/" + j.ff : "") + ")";
+  return T.net_err;
+}
+function suMarks(bits) {
+  // unsaved changes of the MZ-800's Setup are not ours to save or discard
+  suDirty = !!bits && suOwner != 1;
+  $("su_save").hidden = $("su_drop").hidden = !suDirty;
+  if (suDirty && !$("su_msg").textContent) suSay(T.su_unsaved);
+}
+function tab(t) {
+  tabNow = t; turn++;
+  clearTimeout(timer); clearTimeout(suTimer);
+  $("t_status").className = t == "status" ? "on" : "";
+  $("t_setup").className = t == "setup" ? "on" : "";
+  $("v_status").hidden = t != "status";
+  $("v_setup").hidden = t != "setup";
+  if (view != "app") return;
+  if (t == "status") poll(); else suOpen();
+}
+async function suOpen() {
+  const mine = turn, note = $("su_note");
+  let r;
+  try { r = await job("/api/v1/setup/pages", undefined, "GET"); } catch (e) { r = { s: 0, j: {} }; }
+  if (mine != turn || tabNow != "setup") return;
+  if (r.s == 401) { gone(r.tk); return; }
+  if (r.s != 200 || !r.j.pages) {
+    // a program runs: wait and ask again
+    note.hidden = false;
+    note.textContent = suWhy(r);
+    suLater(suOpen);
+    return;
+  }
+  note.hidden = true;
+  const list = $("su_pages");
+  list.textContent = "";
+  let first = "";
+  for (const p of r.j.pages) {
+    // the pages the card describes as forms; the MZ-800 program's own four come later
+    const name = p.k == 6 ? p.n : p.k == 0 ? "card" : p.k == 2 ? "sound" : "";
+    const b = mk("button", (p.k == 6 ? p.n : T.kinds[p.k] || p.n) + (name ? "" : T.su_soon));
+    b.type = "button";
+    b.disabled = !name;
+    b.dataset.page = name;
+    if (name) b.onclick = () => { suStack = []; suLoad(name); };
+    list.append(b);
+    if (name && !first) first = name;
+  }
+  suLoad(suPage || first);
+}
+async function suLoad(page, keep) {
+  const mine = turn;
+  clearTimeout(suTimer);
+  suPage = page;
+  if (!keep) suSay("");
+  for (const b of $("su_pages").children) b.className = b.dataset.page == (suStack[0] || page) ? "on" : "";
+  $("su_back").hidden = !suStack.length;
+  let r;
+  try { r = await job("/api/v1/setup:fields", "page=" + encodeURIComponent(page)); } catch (e) { suSay(T.net_err, true); return; }
+  if (mine != turn || tabNow != "setup" || suPage != page) return;
+  if (r.s == 401) { gone(r.tk); return; }
+  if (r.s != 200 || !r.j.ok || r.j.cut) { suSay(suWhy(r), true); if (r.s == 503 || r.j.cut) suLater(() => suLoad(page, true)); return; }
+  // the card's word on who has Setup: ours may have gone (ten minutes without a change, a reset of the MZ-800)
+  if (suDirty && !r.j.unsaved) suSay(T.su_lost, true);
+  suOwner = r.j.owner;
+  $("su_note").hidden = suOwner != 1;
+  if (suOwner == 1) $("su_note").textContent = T.su_mz;
+  const rb = unhex(r.j.head), fb = unhex(r.j.fields), n = Math.min(r.j.rows, Math.floor(rb.length / 33) - 1);
+  $("su_title").textContent = cstr(rb, 4, 29) || page;
+  suMarks(r.j.unsaved);
+  const box = $("su_rows");
+  box.textContent = "";
+  for (let i = 0; i < n; i++) {
+    const row = rb.subarray(33 * (i + 1)), f = fb.subarray(194 * i, 194 * (i + 1));
+    box.append(suRow(page, { w: f[0], fl: f[1], num: f[2], text: cstr(row, 4, 29), sec: cstr(f, 8, 32), key: cstr(f, 40, 32), edit: cstr(f, 72, 64), l1: cstr(f, 136, 29), l2: cstr(f, 165, 29) }));
+  }
+}
+function suRow(page, x) {
+  const d = mk("div", null, "row" + (x.fl & F.DIM ? " dimrow" : ""));
+  // not editable: the row says why (edit[]); Setup is open on the MZ-800; a page whose steps the MZ-800's program drives
+  const lock = !!(x.fl & F.LOCK) || suOwner == 1 || MZ_ONLY.includes(page);
+  d.append(mk("pre", x.text));
+  const btn = (text, act, val, ask) => {
+    const b = mk("button", text);
+    b.type = "button";
+    b.disabled = lock;
+    b.onclick = () => {
+      const v = typeof val == "function" ? val() : val;
+      if (v === null) return;
+      if (!ask || confirm(ask)) suSet(page, x, act, v);
+    };
+    d.append(b);
+    return b;
+  };
+  const go = (text, to) => {
+    const b = mk("button", text);
+    b.type = "button";
+    b.disabled = !!(x.fl & F.LOCK);
+    b.onclick = () => { suStack.push(page); suLoad(to); };
+    d.append(b);
+  };
+  if (x.w == W.TOGGLE || x.w == W.CHOICE) btn(T.b_next, 1, "");
+  else if (x.w >= W.NUMBER && x.w <= W.FILE) {
+    const inp = mk("input");
+    inp.value = x.edit;
+    inp.disabled = lock;
+    inp.maxLength = 63;
+    d.append(inp);
+    // unchanged is nothing to send (a key that is not in the file stays out of it)
+    const b = btn(T.b_set, 0, () => inp.value == x.edit ? null : inp.value);
+    inp.onkeydown = ev => { if (ev.key == "Enter") { ev.preventDefault(); b.onclick(); } };
+  } else if (x.w == W.ACTION) {
+    // "check" and "install" are steps the MZ-800's program drives itself
+    const b = btn(T.b_do, 0, "", x.edit && !(x.fl & F.LOCK) ? x.edit : "");
+    if (x.key == "check" || x.key == "install") { b.disabled = true; b.title = T.only_mz; }
+  } else if (x.w == W.LINK) go(T.b_open, page == "ini" ? "=" + x.key : x.key);       // "ini": its rows are whole sections
+  else if (x.w == W.ADD && page == "ini") go(T.b_add, "types");                       // a section is added by its type
+  else if (x.w == W.ADD) {
+    const k = mk("input"), v = mk("input");
+    k.placeholder = T.add_key; v.placeholder = T.add_val; k.disabled = v.disabled = lock;
+    k.maxLength = 31; v.maxLength = 63;
+    d.append(k, v);
+    const b = mk("button", T.b_add);
+    b.type = "button";
+    b.disabled = lock;
+    b.onclick = async () => {
+      // what was typed when Add was pressed: the fields can be typed in while the card is asked
+      const key = k.value, val = v.value;
+      if (!key || key.includes("=") || !val) return;
+      // may this key be added? (nothing is written), then the value
+      const r = await suCmd(page, 3, x.sec, key, "");
+      if (r && r.code == 0) suSet(page, { sec: x.sec, key, w: W.TEXT }, 0, val);
+    };
+    d.append(b);
+  }
+  // DEL on the MZ-800: the key goes out of the file (a link row in the file is a thing of its own: its question first)
+  if (x.w != W.ADD && x.w != W.INFO && x.w != W.SLIDER && (x.fl & F.SET) && page != "ini")
+    btn(x.w == W.LINK ? T.b_del : x.w == W.FILE && (x.fl & F.EMPTY) ? T.b_empty : T.b_def, 2, "", x.w == W.LINK ? x.edit : "");
+  const help = [(x.fl & F.LOCK) ? x.edit : "", x.l1, x.l2].filter(t => t).join(" - ");
+  if (help) d.append(mk("div", help, "help"));
+  return d;
+}
+// one SET: the result record (code, row, msg, name), or null with the reason shown
+async function suCmd(page, act, sec, key, val) {
+  // the card's texts are ASCII (the MZ-800 shows them)
+  if (/[^\x20-\x7e]/.test(key + val)) { suSay(T.su_ascii, true); return null; }
+  let r;
+  try { r = await job("/api/v1/setup:form", formBody(3, act, page, sec, key, val)); } catch (e) { suSay(T.net_err, true); return null; }
+  if (r.s == 401) { gone(r.tk); return null; }
+  if (r.s != 200 || !r.j.ok) { suSay(suWhy(r), true); return null; }
+  const b = unhex(r.j.data), res = { code: b[0], row: b[1], msg: cstr(b, 2, 29), name: cstr(b, 31, 32), unsaved: r.j.unsaved };
+  suSay(res.msg, res.code == 1);
+  return res;
+}
+async function suSet(page, x, act, val) {
+  const mine = turn;
+  let res = await suCmd(page, act, x.sec, x.key, val);
+  // not finished: the same again with "+", as the MZ-800's program does
+  for (let i = 0; res && res.code == 2 && i < 600 && mine == turn && tabNow == "setup"; i++) {
+    await new Promise(ok => setTimeout(ok, 200));
+    res = await suCmd(page, act, x.sec, x.key, "+");
+  }
+  if (!res || mine != turn || tabNow != "setup") return;
+  suMarks(res.unsaved);
+  if (res.code) return;
+  // the card made a page for it (a new section, a new menu entry): there
+  if (res.name && page == "types") { suStack.push(page); suLoad("=" + res.name, true); }
+  else if (res.name && x.w == W.FILE) { suStack.push(page); suLoad(res.name, true); }
+  else suLoad(suPage, true);
+}
+async function suEnd(op, said, anyway) {
+  let r;
+  try { r = await job("/api/v1/setup:form", formBody(op, anyway ? 1 : 0, "")); } catch (e) { suSay(T.net_err, true); return; }
+  if (r.s == 401) { gone(r.tk); return; }
+  // Save: what the card's check of the settings found, as the MZ-800's Setup shows it before it saves
+  if (r.s == 200 && r.j.error == "check") {
+    const more = r.j.found > 1 ? " (+" + (r.j.found - 1) + ")" : "";
+    if (confirm((r.j.errors ? T.chk_err : T.chk_warn) + "\n\n" + r.j.text + more + "\n\n" + T.chk_ask)) return suEnd(op, said, true);
+    suSay(r.j.text + more, true);
+    return;
+  }
+  // nothing was unsaved any more: the card had dropped it
+  if (r.s == 200 && r.j.error == "closed") { suMarks(0); suLoad(suPage, true); suSay(T.su_lost, true); return; }
+  if (r.s != 200 || !r.j.ok) { suSay(suWhy(r), true); return; }
+  suSay(said);
+  suMarks(0);
+  suLoad(suPage, true);
+}
+$("su_save").onclick = () => suEnd(5, T.su_saved);
+$("su_drop").onclick = () => suEnd(6, T.su_dropped);
+$("su_back").onclick = () => { if (suStack.length) suLoad(suStack.pop()); };
+$("t_status").onclick = () => tab("status");
+$("t_setup").onclick = () => tab("setup");
+
 // ---- the texts into the page ----
 $("out").textContent = T.out; $("lost").textContent = T.lost;
 for (const k of ["l_h", "l_pl", "l_b", "l_new", "p_h", "p_cl", "p_1l", "p_2l", "p_b", "p_note", "p_back"]) $(k).textContent = T[k];
 $("l_send").textContent = $("p_send").textContent = T.send; $("h_send").textContent = T.h_send;
 for (const t of T.p_how) { const li = document.createElement("li"); li.textContent = t; $("p_how").append(li); }
+for (const k of ["t_status", "t_setup", "su_save", "su_drop", "su_back"]) $(k).textContent = T[k];
 $("s_mz_h").textContent = T.mz_h; $("s_dr_h").textContent = T.dr_h; $("s_wf_h").textContent = T.wf_h; $("s_cd_h").textContent = T.cd_h;
 start();
 </script>

@@ -42,6 +42,8 @@ bool c_active = false;      // from ask() until the end was sent, or the drop wa
 uint32_t k_job = 0;
 uint8_t k_op = OP_NONE;
 bool k_open = false, k_first = false, k_pending = false;
+bool k_more = false;         // OP_FIELDS: a slice went out and more follow
+unsigned k_row = 0;
 DIR k_dir;
 FILINFO k_fno;
 
@@ -61,6 +63,7 @@ size_t json_text(char* out, const char* s) {
 void k_close() {
     if (k_open) { f_closedir(&k_dir); k_open = false; }
     k_pending = false;
+    k_more = false;
 }
 
 // The job is over for core 1; kind/err/len are what core 0 finds last
@@ -175,6 +178,21 @@ void core1_idle() {
         const char* a = SAID[r < 3 ? r : 2];
         strcpy(reinterpret_cast<char*>(one.buf), a);
         k_finish(T_END, E_OK, strlen(a));
+        break;
+    }
+    case OP_FORM:
+        k_finish(T_END, E_OK, wjdev::form(zero.arg, reinterpret_cast<char*>(one.buf), BUF));
+        break;
+    case OP_FIELDS: {
+        // k_more: not the first slice (k_row says where the next begins)
+        if (!k_more) k_row = 0;
+        bool end = false;
+        const size_t n = wjdev::fields(zero.arg, &k_row, reinterpret_cast<char*>(one.buf), BUF, &end);
+        k_more = !end;
+        if (end) { k_finish(T_END, E_OK, n); break; }
+        one.len = static_cast<uint16_t>(n);
+        one.kind = T_DATA;
+        bump(one.ready);
         break;
     }
     case OP_SETUP_PAGES: {

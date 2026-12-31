@@ -321,7 +321,75 @@ update files as what they are: the ini goes through `config/ini` only.
 
 ### Setup in the browser
 
-**The generic pages** come from the engine. One job, `setup/page`, runs
+**As built (step 1a): the browser gets the Z80's records, not JSON fields.**
+The jobs do not build a second view of a page: they lay out the parameters
+of the Unicard FORM command as the Z80 sends them, run the device's own
+`cmdForm()` / `cmdDraft()`, and return what the command left as its answer -
+the ROWS, FIELD, SET-result and picker records of `setup_form.hpp` - as hex
+in a small JSON frame (`POST /api/v1/setup:form`, one command a call;
+`POST /api/v1/setup:fields`, every row's FIELD record of a page, in slices).
+The page decodes the records as the Z80 program does. So a page, a check or
+a message that changes for the MZ-800 changes for the browser, and the test
+is exact: every page's records from the jobs against the FORM command's,
+byte for byte (`tests/unicard_sim`, draft). A row is drawn as the MZ-800
+shows it (its 28 characters) with a control beside it that does what the
+key does there: Change (CR on a switch or a choice), a field and Set, Do it,
+Open, Add, Default / Empty / Delete (DEL).
+
+- **The browser holds the draft only while it has unsaved changes, and the
+  card sees to that itself.** The first changing form call takes Setup for
+  the browser; when a changing call ends with nothing unsaved (saved,
+  discarded, refused, a row that wrote nothing) the card gives it back - in
+  the same step, inside one job. The page calls neither `setup:open` nor
+  `setup:close`; it shows what the card says (`owner`). Looking at Setup
+  keeps nobody on the MZ-800 from anything, and unsaved changes of a window
+  that was closed stay for the ten minutes. (Two earlier builds: the tab
+  took the draft on opening - the MZ-800 could not mount a disk, open Setup
+  or restart for ten minutes; then the page took and gave it by itself - and
+  a close could overtake a change already on its way, which the card then
+  dropped without a word. Both found by review before any hardware saw
+  them.)
+- **Save checks first**, as the MZ-800's Setup does before every save
+  (INICHECK): what the check finds is the answer (`"error":"check"`), and
+  `n = 1` says "save all the same". A wrong port list saved unseen is a card
+  that halts at its next start.
+- `setup:fields` carries the whole ROWS answer as its head: one job a page.
+- A form job is refused while the Z80 reads a list (the FORM command closes
+  it) as while it has a file open.
+- Values are plain ASCII (the MZ-800 has to show them): the page says so
+  instead of sending UTF-8 into the ini.
+- Form jobs run **only inside IDLE**. Receive's poll runs the web's jobs too
+  (for pairing), and that is the FORM command at work: a second one inside
+  it would take its parameters and answer from under it. Refused there.
+- Changing needs the draft to be the browser's or nobody's (a SET takes it,
+  see above; Save and Discard with nothing unsaved answer `closed`; there is
+  no call to open it); reading works with
+  Setup closed or open on the MZ-800 (read-only view). The pages Receive and
+  Update act on the MZ-800 only.
+- **FDDMOUNT from the explorer is refused while a browser holds the draft**
+  (`errWEB`): the browser's Drives page mounts what its draft says, and
+  dropping the draft puts the drives back to the file's - under a disk the
+  explorer had just put in. (The other answer, making the drop leave session
+  mounts alone, needs the drives to know two kinds of "current".)
+- A browser's Setup ends with its session (logout), not only after ten
+  minutes.
+- Stack (core 1, by the call graph): the form command entered from IDLE is
+  about 230 bytes deeper than from the Z80 - the worst, a Drives row whose
+  old folder commits, 2,824 of 4,096 (`scripts/stack_depth/core1.py`, rows
+  "idle:").
+- If the check cannot run (no memory for it), Save says so and "all the
+  same" saves: as on the MZ-800, a card that cannot check must not keep
+  anybody from saving.
+- **Not in 1a**: removing a whole section (DEL on "All settings" on the
+  MZ-800); the read-only list of a choice row's values (a choice is a
+  Change button, as CR is on the MZ-800 - a deliberate act, not an
+  enumeration), the file picker (a path is typed), the sliders of Sound, and
+  the special pages WiFi, Clock, Exit's check and restart; `config/ini`.
+  Left as they were, from the 0c review: INICHECK from the MZ-800 judges the
+  browser's unsaved text; file commands on `mzpico.ini` from the explorer
+  are not locked while a browser holds the draft.
+
+The original plan, for the record: **the generic pages** come from the engine. One job, `setup/page`, runs
 `form::build` once with a sink that writes each row's whole `Field` as JSON
 (widget, flags, the full value - the 28-character row text of the Z80 is a
 packing of it, not its source -, section, key, the editor's text, the help

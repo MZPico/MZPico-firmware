@@ -64,7 +64,7 @@ void UnicardDevice::receiveSet(const char* key, const char* val, form::Plan& p) 
             // the Z80 asks again and again while this page waits: the web's
             // jobs get their slice here as in IDLE (a browser sets its
             // password with this page's code - that job runs now)
-            webJobSlice();
+            webJobSlice(false);         // not Setup's forms: this is one of them, at work (unicard_web.cpp)
 #endif
             rx::poll();
             ended = !rx::running();                     // by itself: text() says why

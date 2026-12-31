@@ -58,10 +58,86 @@ static void w_publish() {
 }
 namespace wjdev {
 uint8_t setup_open() { if (w_owner == 2) return 0; if (w_owner == 1) return 1; if (w_file) return 2; w_owner = 2; w_publish(); return 0; }
-void setup_close() { if (w_owner == 2) { w_owner = 0; w_publish(); } }
+static void f_drop();
+void setup_close() { if (w_owner == 2) { w_owner = 0; f_drop(); w_publish(); } }
 static std::atomic<int> w_store{0}, w_delay{0}; static std::string w_stored;
 uint8_t web_password(const char* t) { if (w_store) return (uint8_t)w_store.load(); if (w_delay) usleep(w_delay); w_stored = t; w_rec = t; w_seq++; w_publish(); return 0; }
-size_t setup_pages(char* out, size_t size) { return (size_t)snprintf(out, size, "{\"k\":0,\"n\":\"Card\"},{\"k\":7,\"n\":\"Exit\"}"); }
+// Setup's forms as the browser's jobs see them: a page of four rows that a
+// test can change - records in the card's layout (setup_form.hpp), as hex
+std::string w_last_fields;                  // the page the last fields job asked for
+std::string w_last_form;                    // the last form job's argument, | for the separator
+static bool f_on = false; static unsigned f_unsaved = 0, f_more = 0; static std::string f_name = "x";
+static std::string f_hex(const std::vector<uint8_t>& v) { std::string h; char b[3]; for (uint8_t x : v) { snprintf(b, 3, "%02x", x); h += b; } return h; }
+static void f_put(std::vector<uint8_t>& v, size_t at, const std::string& t) { memcpy(v.data() + at, t.c_str(), t.size() + 1); }
+static void f_drop() { f_on = false; f_unsaved = 0; f_name = "x"; }      // the draft goes: what was unsaved with it
+static std::string f_page = "A test page";
+static std::string f_rows() {
+    std::vector<uint8_t> v(33 * 6, 0);
+    v[0] = 1; v[1] = 1; v[2] = 5; v[3] = (uint8_t)f_unsaved; f_put(v, 4, f_page);
+    const char* text[5] = { f_on ? "Sound                     on" : "Sound                    off", nullptr, "Check the settings", "Receive a thing", "More settings              >" };
+    const std::string name = "Name   " + f_name;
+    text[1] = name.c_str();
+    const uint8_t widget[5] = { 1, 5, 8, 8, 9 };
+    for (int i = 0; i < 5; i++) { v[33 * (i + 1)] = widget[i]; f_put(v, 33 * (i + 1) + 4, text[i]); }
+    return f_hex(v);
+}
+static std::string f_field(unsigned i) {
+    std::vector<uint8_t> v(194, 0);
+    const uint8_t widget[5] = { 1, 5, 8, 8, 9 };
+    const char* key[5] = { "enabled", "name", "bad", "more", "sub" };
+    v[0] = widget[i]; v[1] = i == 1 ? 4 : 0;
+    f_put(v, 8, "psg"); f_put(v, 40, key[i]);
+    if (i == 1) f_put(v, 72, f_name);
+    if (i == 2) f_put(v, 72, "Really check? Y/N");
+    f_put(v, 136, i == 0 ? "The sound chip" : ""); f_put(v, 165, i == 0 ? "Applies after a restart" : "");
+    return f_hex(v);
+}
+size_t form(const char* arg, char* out, size_t size) {
+    std::string a = arg; for (auto& c : a) if (c == 0x1F) c = '|';
+    w_last_form = a;
+    std::vector<std::string> p; { size_t at = 0; for (;;) { const size_t e = a.find('|', at); p.push_back(a.substr(at, e == std::string::npos ? e : e - at)); if (e == std::string::npos) break; at = e + 1; } }
+    p.resize(6);
+    const int op = atoi(p[0].c_str()), n = atoi(p[1].c_str());
+    std::string data; unsigned rec = 0;
+    // as the card: a change takes Setup for the browser, and it is given back when nothing is unsaved
+    const bool changes = op == 3 || op == 5 || op == 6;
+    if (changes && w_owner == 1) return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"mz\",\"code\":0,\"ff\":0,\"text\":\"Setup is open on the MZ-800\"}\n");
+    if (changes && op != 3 && w_owner == 0) return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"closed\",\"code\":0,\"ff\":0,\"text\":\"There is nothing unsaved\"}\n");
+    if (changes) w_owner = 2;
+    struct Give { bool on; ~Give() { if (on) { if (!f_unsaved) w_owner = 0; w_publish(); } } } give{changes};
+    if (p[2] == "nosuch") return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"card\",\"code\":5,\"ff\":0,\"text\":\"\"}\n");
+    if (op == 1) { data = f_rows(); rec = 33; }
+    else if (op == 2) data = f_field((unsigned)n % 5);
+    else if (op == 3) {
+        std::vector<uint8_t> v(63, 0); v[1] = 0xFF;
+        if (p[4] == "bad") { v[0] = 1; f_put(v, 2, "No, not that"); }
+        else if (p[4] == "more") { if (p[5] != "+") f_more = 0; if (++f_more < 3) { v[0] = 2; f_put(v, 2, "Working on it"); } else f_put(v, 2, "It is done"); }
+        else if (p[4] == "enabled") { if (n == 1) f_on = !f_on; else if (n == 2) f_on = false; f_unsaved = 1; v[1] = 0; }
+        else if (p[4] == "name") { f_name = n == 2 ? "x" : p[5]; f_unsaved = 1; v[1] = 1; }
+        else { f_name = p[4] + "=" + p[5]; f_unsaved = 1; }
+        data = f_hex(v);
+    } else if (op == 5) {
+        // the check before a save: a name "wrong" is found, unless n says "all the same"
+        if (f_name == "wrong" && n != 1) return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"check\",\"errors\":1,\"found\":2,\"text\":\"The name is wrong here\"}\n");
+        f_unsaved = 0;
+    }
+    else if (op == 6) { f_unsaved = 0; f_on = false; f_name = "x"; }
+    return (size_t)snprintf(out, size, "{\"ok\":true,\"rec\":%u,\"unsaved\":%u,\"data\":\"%s\"}\n", rec, f_unsaved, data.c_str());
+}
+// a row a piece: the head with the first, the end with the last
+size_t fields(const char* page, unsigned* row, char* out, size_t size, bool* end) {
+    size_t n = 0;
+    f_page = strcmp(page, "card") ? std::string("Page ") + page : "A test page";
+    *end = true;
+    if (!strcmp(page, "nosuch")) return (size_t)snprintf(out, size, "{\"ok\":false,\"error\":\"card\",\"code\":5,\"ff\":0,\"text\":\"\"}\n");
+    if (*row == 0) n = (size_t)snprintf(out, size, "{\"ok\":true,\"rows\":5,\"unsaved\":%u,\"owner\":%d,\"head\":\"%s\",\"fields\":\"", f_unsaved, (int)w_owner.load(), f_rows().c_str());
+    w_last_fields = page;
+    n += (size_t)snprintf(out + n, size - n, "%s", f_field(*row).c_str());
+    *end = ++*row == 5;
+    if (*end) n += (size_t)snprintf(out + n, size - n, "\"}\n");
+    return n;
+}
+size_t setup_pages(char* out, size_t size) { return (size_t)snprintf(out, size, "{\"k\":0,\"n\":\"Card\"},{\"k\":6,\"n\":\"ini\"},{\"k\":7,\"n\":\"Exit\"}"); }
 }
 // web_auth.cpp reads a stored record at boot only: none here
 namespace wifi_secret { int decode(const char*, char*) { return -1; } }
@@ -150,6 +226,8 @@ int main() {
             else if (a[0] == "wdelay") wjdev::w_delay = atoi(a[1].c_str());    // the store takes this long (microseconds)
             else if (a[0] == "wstore") wjdev::w_store = atoi(a[1].c_str());     // the password job answers this (1 a file is open, 2 failed)
             else if (a[0] == "wstored") r = wjdev::w_stored;
+            else if (a[0] == "lastform") r = wjdev::w_last_form;
+            else if (a[0] == "lastfields") r = wjdev::w_last_fields;
             else if (a[0] == "owner") w_owner = atoi(a[1].c_str());      // 1: Setup opened on the MZ-800, 0: left
             else if (a[0] == "zfile") w_file = a[1] == "1";
             else if (a[0] == "touch") { FIL f; for (int i = 0; i < atoi(a[2].c_str()); i++) { char n[300]; snprintf(n, sizeof(n), a[1].c_str(), i); if (f_open(&f, n, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) { UINT w; f_write(&f, n, i % 50, &w); f_close(&f); } else r = "full"; } }
