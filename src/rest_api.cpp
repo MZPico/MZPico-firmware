@@ -13,6 +13,8 @@
 #include "lwip/ip_addr.h"
 #endif
 #include "heap_diag.h"
+#include "core_stack.h"
+#include "web_page.hpp"         // generated: web/index.html, packed (scripts/gen_web_page.py)
 #include "receive.hpp"
 #include "ff.h"
 #include "web_job.hpp"
@@ -557,16 +559,43 @@ const uint8_t *rest_test_blob(void);
 static const uint8_t *blob_of(void) { return rest_test_blob(); }
 #endif
 
+// what the card is on the network (cloud_fs.cpp)
+void rest_local_ip(uint8_t ip[4]);
+const char *rest_local_name(void);
+void rest_local_ssid(char *out, unsigned n);
+int rest_local_rssi(void);              // dBm; 0 = not known
+
 static void status_v1(RestConn *conn) {
     static snap::State st;
     snap::read(st);
     // the mounts text has \r between the lines: | in JSON
     for (char *p = st.mounts; *p; p++) if (*p == '\r') *p = '|'; else if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '?';
     static const char *const OWNER[] = { "none", "mz", "web" };
+    // what core 0 knows by itself: answered while a program runs, too
+    static char ssid[33 * 2];
+    rest_local_ssid(ssid, 33);
+    for (char *p = ssid; *p; p++) if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '?';
+    uint8_t ip[4];
+    rest_local_ip(ip);
+    core_stack_info_t s0, s1;
+    core_stack_info(0, &s0);
+    core_stack_info(1, &s1);
     snprintf(g_json_buf, sizeof(g_json_buf),
-             "{\"ok\":true,\"mz\":\"%s\",\"job\":%s,\"jobs_done\":%lu,\"draft\":%u,\"setup\":\"%s\",\"mounts\":\"%s\"}\n",
+             "{\"ok\":true,\"mz\":\"%s\",\"job\":%s,\"jobs_done\":%lu,\"draft\":%u,\"setup\":\"%s\",\"mounts\":\"%s\","
+             "\"version\":\"%s\",\"board\":\"%s\",\"flash\":\"%uM\",\"uptime\":%lu,"
+             "\"wifi\":{\"ssid\":\"%s\",\"ip\":\"%u.%u.%u.%u\",\"name\":\"mzpico.local\",\"rssi\":%d},"
+             "\"heap\":%lu,\"stack0\":{\"used\":%u,\"size\":%u,\"overflow\":%s},\"stack1\":{\"used\":%u,\"size\":%u,\"overflow\":%s}}\n",
              wj::mz_polling() ? "ours" : "program", wj::busy() ? "true" : "false",
-             (unsigned long)wj::jobs_done(), (unsigned)st.draft_open, OWNER[st.draft_owner < 3 ? st.draft_owner : 0], st.mounts);
+             (unsigned long)wj::jobs_done(), (unsigned)st.draft_open, OWNER[st.draft_owner < 3 ? st.draft_owner : 0], st.mounts,
+             MZPICO_VERSION,
+#ifdef BOARD_DELUXE
+             "Deluxe",
+#else
+             "Frugal",
+#endif
+             (unsigned)(PICO_FLASH_SIZE_BYTES >> 20), (unsigned long)(rx_ms() / 1000),
+             ssid, ip[0], ip[1], ip[2], ip[3], rest_local_rssi(),
+             (unsigned long)heap_diag_free(), s0.used, s0.size, s0.overflow ? "true" : "false", s1.used, s1.size, s1.overflow ? "true" : "false");
     rest_send_response(conn, "200 OK", "application/json", g_json_buf);
 }
 
@@ -625,8 +654,6 @@ static void refuse(RestConn *conn, const char *headers, const char *status, cons
 
 // The card's address and name as a browser may use them (cloud_fs.cpp; the
 // host tests have stand-ins)
-void rest_local_ip(uint8_t ip[4]);
-const char *rest_local_name(void);
 
 // `host`: the value of a Host header (up to its \r): the card's IP address,
 // mzpico.local, or the name it gave the router - bare or with .local / .lan -
@@ -743,7 +770,13 @@ static void rest_parse_and_handle(RestConn *conn) {
         else up_request(conn, uri, headers, is_post);
         return;
     }
+    // The web interface's page (gzipped in the flash, sent from there), and
+    // the page that only sends files: it needs no password, only the code
     if (strcasecmp(method, "GET") == 0 && (!strcmp(uri, "/") || !strncmp(uri, "/?", 2))) {
+        rest_send_flash(conn, "text/html; charset=utf-8", true, web_page_gz, web_page_gz_size);
+        return;
+    }
+    if (strcasecmp(method, "GET") == 0 && (!strcmp(uri, "/send") || !strncmp(uri, "/send?", 6))) {
         // not copied: it lies in the flash
         rest_send_response(conn, "200 OK", "text/html; charset=utf-8", PAGE_HTML, 0);
         return;

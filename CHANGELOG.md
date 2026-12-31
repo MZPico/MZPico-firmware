@@ -6,6 +6,15 @@ All notable changes to the MZPico firmware.
 
 ### Web interface (in work, Pico W)
 
+- **A first page in the browser (#90).** `http://<address>` now opens the web
+  interface: setting the password (with the code of Setup → Receive), logging
+  in, and a **Status** section that shows what the MZ-800 is doing, what is
+  in the drives, the WiFi signal and the card's version, free memory and
+  stack use - live, also while a program runs. The page that sends files is
+  at `/send` and linked from there; it still needs only the code.
+- **`http://mzpico.local`** finds the card by name (mDNS) on systems that
+  support it; Setup's Receive page shows it under the address. Two cards on
+  one network share the name for now.
 - **The card's web server moved to port 80 and checks who asks (#89).**
   Open `http://<address>` - no `:8080` any more (8080 still answers in this
   release). Calls of the REST API now need the header `X-MZPico: 1`, must

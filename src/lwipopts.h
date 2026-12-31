@@ -55,7 +55,21 @@ extern "C"
 #endif
 void clock_ntp_result(uint32_t sec, uint32_t us);
 #define SNTP_SET_SYSTEM_TIME_US(sec, us) clock_ntp_result((sec), (us))
-// one more lwIP timer for SNTP (not counted by LWIP_NUM_SYS_TIMEOUT_INTERNAL)
-#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1)
+// mzpico.local (apps/mdns, cloud_fs.cpp name_on): the responder only, one
+// name and no service. It needs IGMP (the WiFi chip gets the multicast
+// address as a filter), one UDP control block more than the default four
+// (DHCP, DNS and SNTP have theirs) and one entry of client data on the netif.
+// Timers: one for probing and announcing, five per interface for held-back
+// answers, and one per stored packet of a question that came in parts.
+#define LWIP_IGMP                   1
+#define LWIP_MDNS_RESPONDER         1
+#define LWIP_MDNS_SEARCH            0
+#define MDNS_MAX_SERVICES           1
+#define MDNS_MAX_STORED_PKTS        2
+#define LWIP_NUM_NETIF_CLIENT_DATA  1
+#define MEMP_NUM_UDP_PCB            5
+// lwIP's timers: its own, one for SNTP, eight for mDNS (none of these two
+// is counted by LWIP_NUM_SYS_TIMEOUT_INTERNAL)
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1 + 8)
 
 #endif // LWIPOPTS_H

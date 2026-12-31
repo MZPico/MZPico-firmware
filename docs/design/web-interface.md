@@ -476,8 +476,18 @@ an lwIP callback (stack: [core-stacks.md](core-stacks.md)).
 `mzpico.local` through lwIP's mDNS responder. It needs `LWIP_IGMP`, one more
 UDP control block (4 by default; DHCP, DNS and SNTP use them) and timers
 (`MEMP_NUM_SYS_TIMEOUT` is set by hand to the internal count + 1): the pools
-have to be sized for it, and its cost measured, before it is promised. A second card on the network: `mzpico-<last 4 of the Pico ID>`
-as a setting. Setup's WiFi page shows the address to type.
+have to be sized for it, and its cost measured, before it is promised.
+
+**Measured (step 0e, Deluxe W, GCC 13): 11.4 KB of flash, 0.5 KB of static
+RAM**, the responder only (no search, no service, two stored packets), one
+UDP control block and eight timers more; the deepest path found on core 0's
+stack grows by about 300 bytes (its answers are built with 256-byte name
+buffers on the stack; the mark on the card - the Status section shows it -
+is the figure to trust). It is in. The name is told again at every connect
+and taken off the interface before the radio is shut down. Setup's Receive
+page shows it under the address. **Not done yet**: a second card on the
+network (`mzpico-<last 4 of the Pico ID>` as a setting) - two cards answer
+to the same name now, and lwIP's conflict handling picks who keeps it.
 
 ## Memory
 
