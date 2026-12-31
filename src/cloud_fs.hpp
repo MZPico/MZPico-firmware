@@ -110,6 +110,11 @@ int cloud_wifi_last_error(void);
 void cloud_wifi_request_reconnect(void);
 
 // Initialize WiFi and start poll loop on core1 (idempotent)
+// What a cloud listing takes from the heap for the server's answer (core 0,
+// cloud_fs.cpp), a little after the device took its block for sorting. The
+// device sets this much aside first (unicard.cpp startCloudDir).
+constexpr unsigned CLOUD_LIST_HEAP = 16384 + 64;
+
 int cloud_init(void);
 
 bool cloud_submit_dir(const char *path, CloudDirSink *sink, CloudCompleteFn done, void *done_ctx);

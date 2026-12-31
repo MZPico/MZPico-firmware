@@ -642,6 +642,7 @@ typedef struct {
     uint16_t offset;
     bool overflow;
 } HTTP_RESPONSE_CTX;
+static_assert(sizeof(HTTP_RESPONSE_CTX) <= CLOUD_LIST_HEAP, "cloud_fs.hpp CLOUD_LIST_HEAP: the listing's answer buffer grew");
 
 // Context for a file download, streamed directly into the sink buffer
 // buffer (no intermediate copy)
