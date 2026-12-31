@@ -37,6 +37,10 @@ uint32_t heap_diag_untouched(void);
 // probe now. Returns the snprintf length.
 int heap_diag_json(char *buf, size_t len);
 
+// A large allocation failed: which one (a constant text). The report shows
+// the last, as "oom", and how many there were.
+void heap_diag_note_oom(const char *site);
+
 #ifdef __cplusplus
 }
 #endif

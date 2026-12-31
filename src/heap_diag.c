@@ -140,6 +140,10 @@ static uint32_t count_blocks_locked(size_t size) {
     return n;
 }
 
+static const char *volatile g_oom_site = "";
+static volatile uint32_t g_oom_n;
+void heap_diag_note_oom(const char *site) { g_oom_site = site; g_oom_n++; }
+
 int heap_diag_json(char *buf, size_t len) {
     heap_now_t h;
     uint32_t largest = 0, n16 = 0, n4 = 0;
@@ -168,7 +172,7 @@ int heap_diag_json(char *buf, size_t len) {
         "{\"free\":%lu,\"largest\":%lu,\"blocks_16k\":%lu,\"blocks_4k\":%lu,"
         "\"min_free\":%lu,\"free_devices_up\":%lu,\"free_wifi_up\":%lu,"
         "\"arena\":%lu,\"arena_free\":%lu,\"arena_used\":%lu,\"tail\":%lu,"
-        "\"span\":%lu,\"samples\":%lu,\"probe_us\":%lu,\"ramdisk\":",
+        "\"span\":%lu,\"samples\":%lu,\"probe_us\":%lu,\"fw\":\"" MZPICO_VERSION "\",\"oom\":\"%s\",\"ooms\":%lu,\"ramdisk\":",
         (unsigned long)h.total_free, (unsigned long)largest,
         (unsigned long)n16, (unsigned long)n4,
         (unsigned long)(g_min_free == UINT32_MAX ? 0 : g_min_free),
@@ -176,7 +180,7 @@ int heap_diag_json(char *buf, size_t len) {
         (unsigned long)h.arena, (unsigned long)h.fordblks,
         (unsigned long)h.uordblks, (unsigned long)h.tail,
         (unsigned long)(&__StackLimit - &end),
-        (unsigned long)g_samples, (unsigned long)probe_us);
+        (unsigned long)g_samples, (unsigned long)probe_us, g_oom_site, (unsigned long)g_oom_n);
     // The COW RAM disk's pool state rides along (src/mz_devices/ramdisk.cpp)
     if (n > 0 && (size_t)n < len) n += ramdisk_cow_json(buf + n, len - (size_t)n);
     // Core stack high-water marks and overflow canaries (core_stack.h)

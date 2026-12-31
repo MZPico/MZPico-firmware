@@ -19,6 +19,7 @@
 #include "setup_page_update.hpp"
 #include "setup_page_receive.hpp"
 #include "receive.hpp"
+#include "heap_diag.h"
 #include "fw_fetch.hpp"
 #include "fw_update.hpp"
 #include "ini_check.hpp"
@@ -1665,23 +1666,28 @@ void UnicardDevice::startCloudDir(const char* path) {
 #ifdef USE_PICO_W
     closeFile();
     closeDir();
-    // A listing takes two blocks: these 10 KB, and 16 KB for the server's
-    // answer, which core 0 takes a moment later. Free memory in two pieces
-    // (seen on a card: 21.8 KB and 16.4 KB, 40 KB in all) holds both only if
-    // the 10 KB do not go into the piece the 16 KB need: "Out of memory"
-    // on the first listing after power-on. So the 16 KB are set aside first,
-    // the 10 KB go where there is room beside them, and the 16 KB are let go
-    // for core 0 to take.
-    void* answer = malloc(CLOUD_LIST_HEAP);
-    sorted_ = static_cast<SortRec*>(malloc(sizeof(SortRec) * SORT_MAX));
-    free(answer);
-    if (!sorted_) { ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
+    // A listing takes two blocks: 16 KB for the server's answer and 10 KB
+    // to sort in. Both are taken HERE, the large one first, and the answer's
+    // is handed to core 0 with the request. Before, core 0 took the 16 KB a
+    // moment after these 10 KB: with the free memory in two pieces (seen on
+    // a card after power-on: a block of 21.8 KB and 16.4 KB never used
+    // above the arena, 40 KB in all) the 10 KB went into the block and the
+    // 16 KB fit nowhere - the allocator asks for a whole new piece when the
+    // top is too small, and 16,388 bytes are more than 16,384.
+    void* answer = malloc(CLOUD_LIST_ANSWER);
+    if (!answer) heap_diag_note_oom("list answer");
+    sorted_ = answer ? static_cast<SortRec*>(malloc(sizeof(SortRec) * SORT_MAX)) : nullptr;
+    if (answer && !sorted_) heap_diag_note_oom("list sort");
+    if (!sorted_) { free(answer); ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
     sorted_n_ = sorted_i_ = 0;
     dir_sink_.ctx = this;
     dir_sink_.add = cloudSinkAdd;
+    dir_sink_.answer = answer;          // the listing's from here, also to free
     async_done_ = false;
     async_kind_ = AsyncKind::DIR;
     if (!cloud_submit_dir(path, &dir_sink_, cloudDone, this)) {
+        free(answer);
+        dir_sink_.answer = nullptr;
         freeSorted();
         ff_res_ = static_cast<FRESULT>(CLOUD_ERR_BUSY); setError(uc::errCLOUD);
         return;
@@ -1773,7 +1779,7 @@ FRESULT UnicardDevice::writeCloudBuf(const char* path, uint32_t len) {
 void UnicardDevice::startCloudFile(const char* path) {
 #ifdef USE_PICO_W
     if (file_mode_ & FA_WRITE) { ffDone(FR_WRITE_PROTECTED); return; }
-    if (!allocCloudTarget()) { ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
+    if (!allocCloudTarget()) { heap_diag_note_oom("file"); ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
     async_done_ = false;
     async_kind_ = AsyncKind::FILE;
     if (!cloud_submit_file(path, &file_sink_, cloudDone, this)) {

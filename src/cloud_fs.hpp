@@ -48,9 +48,15 @@ enum {
     CLOUD_ERR_TOO_LARGE = 4, CLOUD_ERR_BUSY = 5, CLOUD_ERR_NO_MEMORY = 6,
     CLOUD_ERR_INVALID = 7
 };
+// The buffer for the server's answer to a listing: CLOUD_LIST_ANSWER bytes
+// from malloc, taken by whoever asks (core 1, before its own blocks: see
+// unicard.cpp startCloudDir) and handed over in the sink. The listing frees
+// it, however it ends; nullptr: the listing takes it itself.
+constexpr unsigned CLOUD_LIST_ANSWER = 16384 + 4;
 struct CloudDirSink {
     void *ctx;
     void (*add)(void *ctx, const char *name, size_t name_len, bool is_dir, uint32_t size);
+    void *answer;
 };
 // The download target: one buffer, or (segs != nullptr) a list of
 // CLOUD_SEG_SIZE pieces (lent RAM-disk pool slots); capacity in bytes
@@ -110,11 +116,6 @@ int cloud_wifi_last_error(void);
 void cloud_wifi_request_reconnect(void);
 
 // Initialize WiFi and start poll loop on core1 (idempotent)
-// What a cloud listing takes from the heap for the server's answer (core 0,
-// cloud_fs.cpp), a little after the device took its block for sorting. The
-// device sets this much aside first (unicard.cpp startCloudDir).
-constexpr unsigned CLOUD_LIST_HEAP = 16384 + 64;
-
 int cloud_init(void);
 
 bool cloud_submit_dir(const char *path, CloudDirSink *sink, CloudCompleteFn done, void *done_ctx);
