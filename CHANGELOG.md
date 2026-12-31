@@ -12,6 +12,10 @@ All notable changes to the MZPico firmware.
   a web or cloud request the two did not fit into 4 KB and the flush wrote
   into the other core's stack. It now starts from the top of the stack - it
   ends in a reboot and nothing it interrupted runs again.
+- **"Out of memory" on a cloud listing after receiving files** (Pico W).
+  Setup's Receive kept its 16 KB buffer after it was ended, until the next
+  Receive or reset; with a COW RAM disk the cloud listing then found no room.
+  The buffer goes back as soon as Receive is over.
 
 ### Web interface (in work, Pico W)
 
