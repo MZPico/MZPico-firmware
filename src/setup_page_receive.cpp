@@ -24,14 +24,19 @@ bool build(form::Header& h, form::Sink sink, void* user) {
     sink(*f, user);
 
     // the name, where the PC knows such names (mDNS): a row of its own, seen
-    // without the cursor on it
+    // without the cursor on it. The row is there with WiFi down too: the
+    // page's rows keep their numbers when WiFi comes or goes between two
+    // commands of Setup (the list, then one row's details)
+    f = &form::blank(form::W_INFO);
     if (up) {
-        f = &form::blank(form::W_INFO);
         strcpy(f->text, "or http://mzpico.local");
         strcpy(f->line1, "The same, where the PC finds");
         strcpy(f->line2, "names ending in .local");
-        sink(*f, user);
+    } else {
+        strcpy(f->text, "Connect on the WiFi page");
+        f->flags = form::F_DIM;
     }
+    sink(*f, user);
 
     f = &form::blank(form::W_FILE);
     form::two_col(f->text, "Into", 6, now.folder);

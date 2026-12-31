@@ -823,7 +823,7 @@ int main() {
         system(("mkdir -p " + root + "/games " + root + "/dir").c_str());
         open_with(BASE);
         CHECK(names(0xFFFF).find("Receive") != std::string::npos, "in the list");
-        CHECK(lines() == "Files from a PC, over WiFi|WiFi is not connected|Into  sd:/|Start|" || lines().find("WiFi is not connected|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());
+        CHECK(lines() == "Files from a PC, over WiFi|WiFi is not connected|Connect on the WiFi page|Into  sd:/|Start|" || lines().find("WiFi is not connected|Connect on the WiFi page|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());
         CHECK(sets("start").find("WiFi is not connected") != std::string::npos && !rx::running(), "%s", sets("start").c_str());
         const uint8_t ip[4] = { 192, 168, 100, 123 }; memcpy(g_sim_ip, ip, 4);
         CHECK(lines().find("http://192.168.100.123|or http://mzpico.local|Into  sd:/|Start|") != std::string::npos, "%s", lines().c_str());

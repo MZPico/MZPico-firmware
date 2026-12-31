@@ -19,7 +19,7 @@ const env = {
   sessionStorage: { getItem: k => k in store ? store[k] : null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
   crypto: require("crypto").webcrypto,
   fetch: (path, o) => fetch(base + path, o),
-  TextEncoder, setTimeout, clearTimeout, console
+  TextEncoder, setTimeout, clearTimeout, console, AbortController
 };
 new Function(...Object.keys(env), script)(...Object.values(env));
 

@@ -132,10 +132,14 @@ let token = sessionStorage.getItem("mzpico") || "", timer = 0, view = "", turn =
 async function call(method, path, body) {
   const h = { "X-MZPico": "1" };
   if (token) h["X-MZPico-Token"] = token;
-  const r = await fetch(path, { method, headers: h, body, cache: "no-store" });
-  let j = {};
-  try { j = await r.json(); } catch (e) {}
-  return { s: r.status, j };
+  // no answer in ten seconds is no answer: nothing of the page waits for ever
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 10000);
+  try {
+    const r = await fetch(path, { method, headers: h, body, cache: "no-store", signal: stop.signal });
+    let j = {};
+    try { j = await r.json(); } catch (e) {}
+    return { s: r.status, j };
+  } finally { clearTimeout(t); }
 }
 function show(v) {
   view = v; turn++;
@@ -162,7 +166,7 @@ async function start() {
 
 $("login").onsubmit = async ev => {
   ev.preventDefault();
-  const m = $("l_m");
+  const m = $("l_m"), mine = turn;       // an answer that comes after this screen was left logs nobody in
   m.textContent = "";
   try {
     const hr = await call("POST", "/api/v1/session:hello"), h = hr.j;
@@ -170,6 +174,7 @@ $("login").onsubmit = async ev => {
     if (!h.set) { start(); return; }
     const proof = sha256(cat(sha256(cat(unhex(h.salt), enc($("l_p").value))), unhex(h.nonce)));
     const r = await call("POST", "/api/v1/session:login", "nonce=" + h.nonce + "&proof=" + hex(proof));
+    if (mine != turn) return;
     if (r.s == 200 && r.j.token) { $("l_p").value = ""; logged(r.j.token); }
     else m.textContent = r.s == 429 ? T.e_wait : r.s == 403 ? T.e_wrong : (r.j.text || T.e_net);
   } catch (e) { m.textContent = T.e_net; }
@@ -181,10 +186,11 @@ $("pair").onsubmit = async ev => {
   if (!/^\d{4}$/.test(code)) { m.textContent = T.e_code; return; }
   if (p.length < 8) { m.textContent = T.e_short; return; }
   if (p != $("p_2").value) { m.textContent = T.e_same; return; }
-  const salt = new Uint8Array(8);
+  const salt = new Uint8Array(8), mine = turn;
   crypto.getRandomValues(salt);
   try {
     const r = await call("POST", "/api/v1/session:pair", "code=" + code + "&salt=" + hex(salt) + "&hash=" + hex(sha256(cat(salt, enc(p)))));
+    if (mine != turn) return;
     if (r.s == 200 && r.j.ok && r.j.token) { $("p_1").value = $("p_2").value = $("p_c").value = ""; logged(r.j.token); }
     else m.textContent = r.j.text || T.e_net;
   } catch (e) { m.textContent = T.e_net; }
@@ -197,9 +203,9 @@ $("out").onclick = async () => {
   const t = token;
   if (!t) return;
   token = ""; sessionStorage.removeItem("mzpico");
-  show("");
-  try { await fetch("/api/v1/session:logout", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": t }, cache: "no-store" }); } catch (e) {}
-  if (view == "") start();
+  // told to the card, not waited for: the page goes on at once
+  fetch("/api/v1/session:logout", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": t }, cache: "no-store" }).catch(() => {});
+  start();
 };
 
 // ---- Status ----
