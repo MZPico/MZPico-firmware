@@ -57,8 +57,8 @@ def head(name, n, extra=b""): return b"PUT /api/receive?name=%s HTTP/1.1\r\nHost
 rnd = os.urandom
 
 # the page, and nothing without Start
-c = http.client.HTTPConnection("127.0.0.1", port, timeout=20); c.request("GET", "/"); r = c.getresponse(); t = r.read().decode()
-check(r.status == 200 and "<title>MZPico" in t and t.rstrip().endswith("</script>"), r.status)
+c = http.client.HTTPConnection("127.0.0.1", port, timeout=20); c.request("GET", "/send"); r = c.getresponse(); t = r.read().decode()
+check(r.status == 200 and "<title>MZPico: send files" in t and t.rstrip().endswith("</script>"), r.status)
 check(put("a.mzf", b"x") == (503, "closed"))
 check(put("a.mzf", rnd(300000)) == (503, "closed"), "answered although the body is still coming")
 

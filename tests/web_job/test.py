@@ -1,5 +1,5 @@
 """See run.sh: test.py CARD NAME"""
-import hashlib, json, os, socket, subprocess, sys, threading, time, urllib.parse
+import gzip, hashlib, json, os, socket, subprocess, sys, threading, time, urllib.parse
 
 checks = fails = 0
 def check(c, *say):
@@ -257,6 +257,24 @@ c, j = pair("4567", "heard", b"HEARDSLT", peer=9); check(c == 403, "who heard th
 do("stop", "tidy"); time.sleep(.2)
 check(hello()["salt"] == b"GONESALT".hex(), "the password is what it was")
 
+# ======== the page and what it shows (0e) ========
+sk = socket.create_connection(("127.0.0.1", port), timeout=20)
+sk.sendall(b"GET / HTTP/1.1\r\nHost: PicoW\r\n\r\n")
+raw = b""
+while (x := sk.recv(65536)): raw += x
+sk.close()
+hd, _, body = raw.partition(b"\r\n\r\n")
+check(hd.startswith(b"HTTP/1.1 200") and b"Content-Encoding: gzip" in hd and b"text/html" in hd, hd)
+page = gzip.decompress(body).decode()
+check(len(body) < 30 * 1024 and page.startswith("<!doctype html>") and page.rstrip().endswith("</script>") and "function sha256" in page, len(body))
+check("\n " not in page and "\n//" not in page, "minified: no indentation, no comment lines")
+check(get("/send")[0] == 200 and b"send files" in get("/send")[1], "the page that only sends files")
+keep_t = TOKEN; TOKEN = ""
+check(get("/api/v1/status")[0] == 401, "the status needs the session"); TOKEN = keep_t
+st = status()
+check(st["version"] == "v-test" and st["board"] in ("Deluxe", "Frugal") and st["flash"] == "2M" and st["uptime"] >= 0, st)
+check(st["wifi"] == {"ssid": "home ?net?", "ip": "127.0.0.1", "name": "mzpico.local", "rssi": -61}, "a quote in the network's name cannot break the answer", st["wifi"])
+check(st["heap"] == 123456 and st["stack0"] == {"used": 1000, "size": 4096, "overflow": False} and st["stack1"]["used"] == 1001, st)
 time.sleep(1.2)                              # the polls of Receive are over: "a program runs"
 
 # ---- nobody polls: the MZ-800 runs a program ----

@@ -90,7 +90,8 @@ the card's memory and started.
 ## Send files from a PC
 
 Open **Setup → Receive** on the MZ-800, start it, open the address it shows in
-a browser on the PC, type the code and drop your files there. The steps, and
+a browser on the PC (or `http://mzpico.local`), choose **Send files** (the
+page itself is at `/send`), type the code and drop your files there. The steps, and
 what happens to files that exist already: [Setup → Receive](settings.md#receive).
 
 It works from the command line too, while the page is waiting:

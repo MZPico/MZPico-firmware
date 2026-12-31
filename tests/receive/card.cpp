@@ -1,6 +1,7 @@
 // The card for test.py: src/rest_api.cpp and src/receive.cpp with two threads
 // for its two cores, and FatFS on a volume in memory. Core 1 also takes the
 // commands of the test from stdin, one per line; each has one line as answer.
+#include "core_stack.h"
 #include "receive.hpp"
 #include "rest_api.hpp"
 #include "lwip/tcp.h"
@@ -42,6 +43,8 @@ extern "C" {
 int ramdisk_cow_json(char*, size_t) { return 0; } void ramdisk_cow_request_clear(void) {} int ramdisk_cow_json_full(char*, size_t) { return 0; }
 int ramdisk_cow_request(const char*) { return 0; } int mz_reset_diag_json(char* b, size_t n) { return snprintf(b, n, "{}"); }
 int heap_diag_json(char* b, size_t n) { return snprintf(b, n, "{}"); }
+uint32_t heap_diag_free(void) { return 123456; }
+void core_stack_info(unsigned core, core_stack_info_t* o) { o->size = 4096; o->used = (uint16_t)(1000 + core); o->overflow = false; }
 }
 
 // the Unicard device's part in the web's jobs (mz_devices/unicard_web.cpp): a draft with an owner
@@ -65,6 +68,8 @@ namespace wifi_secret { int decode(const char*, char*) { return -1; } }
 // what a browser may call the card (cloud_fs.cpp on the card)
 void rest_local_ip(uint8_t ip[4]) { ip[0] = 127; ip[1] = 0; ip[2] = 0; ip[3] = 1; }
 const char *rest_local_name(void) { return "PicoW"; }
+void rest_local_ssid(char *out, unsigned n) { snprintf(out, n, "home \"net\""); }
+int rest_local_rssi(void) { return -61; }
 static uint8_t g_blob[400000];
 const uint8_t *rest_test_blob(void) { for (size_t i = 0; i < sizeof(g_blob); i++) g_blob[i] = (uint8_t)(i * 31 + (i >> 8) * 7 + (i >> 16)); return g_blob; }
 static std::atomic<uint32_t> skipped{0};

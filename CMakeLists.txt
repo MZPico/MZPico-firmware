@@ -309,7 +309,7 @@ if(USE_PICO_W)
     # The network library for size: 14 KB of the Pico W image, which is nearly full
     file(GLOB_RECURSE LWIP_SOURCES ${PICO_SDK_PATH}/lib/lwip/src/*.c)
     set_source_files_properties(${LWIP_SOURCES} PROPERTIES COMPILE_OPTIONS "-Os")
-    target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http pico_lwip_sntp)
+    target_link_libraries(mzpico pico_cyw43_arch_lwip_poll pico_lwip_http pico_lwip_sntp pico_lwip_mdns)
     target_compile_definitions(mzpico PRIVATE USE_PICO_W PICO_CYW43_ARCH_POLL)
     # The WiFi chip's firmware packed (#72): 82 KB of flash. The SDK's
     # cyw43_ll.c is replaced by a generated copy that unpacks each block of
@@ -325,6 +325,19 @@ if(USE_PICO_W)
     )
     set_source_files_properties(${CYW43_LL_SDK} PROPERTIES HEADER_FILE_ONLY TRUE)
     target_sources(mzpico PRIVATE ${CYW43_GEN_DIR}/cyw43_ll_packed.c ${SRC_ROOT}/wifi_fw.c)
+    # The web interface's page: web/index.html minified and gzipped into an
+    # array (the build stops over 30 KB packed)
+    set(WEB_GEN_DIR ${CMAKE_BINARY_DIR}/generated_web)
+    add_custom_command(
+        OUTPUT ${WEB_GEN_DIR}/web_page.hpp
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${WEB_GEN_DIR}
+        COMMAND ${SCRIPTS_ROOT}/gen_web_page.py ${CMAKE_SOURCE_DIR}/web/index.html ${WEB_GEN_DIR}/web_page.hpp
+        DEPENDS ${CMAKE_SOURCE_DIR}/web/index.html ${SCRIPTS_ROOT}/gen_web_page.py
+        VERBATIM
+    )
+    add_custom_target(mzpico_web_page DEPENDS ${WEB_GEN_DIR}/web_page.hpp)
+    add_dependencies(mzpico mzpico_web_page)
+    target_include_directories(mzpico PRIVATE ${WEB_GEN_DIR})
     # jobs for core 1 and the snapshot (the web interface): Pico W only
     target_sources(mzpico PRIVATE ${SRC_ROOT}/web_job.cpp ${SRC_ROOT}/web_snap.cpp ${SRC_ROOT}/web_auth.cpp)
     set_source_files_properties(${SRC_ROOT}/web_job.cpp ${SRC_ROOT}/web_snap.cpp ${SRC_ROOT}/web_auth.cpp PROPERTIES COMPILE_OPTIONS "-Os")

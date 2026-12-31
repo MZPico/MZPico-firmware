@@ -33,6 +33,16 @@ const char *rest_local_name(void) {
     const char *n = netif_default ? netif_get_hostname(netif_default) : nullptr;
     return n ? n : "";
 }
+void rest_local_ssid(char *out, unsigned n) { cloud_wifi_ssid(out, n); }
+// The signal: asked of the radio at most every ten seconds (core 0)
+int rest_local_rssi(void) {
+    static int32_t last;
+    static uint32_t at;
+    const uint32_t now = to_ms_since_boot(get_absolute_time());
+    if (cloud_wifi_state() != CloudWifiState::CONNECTED) return 0;
+    if (!at || now - at > 10000) { at = now | 1; if (cyw43_wifi_get_rssi(&cyw43_state, &last) != 0) last = 0; }
+    return (int)last;
+}
 #ifdef WEB_DEV
 const uint8_t *rest_test_blob(void) { return (const uint8_t *)0x10000000; }
 #endif
@@ -60,6 +70,7 @@ bool cloud_submit_raw(const char *, CloudRawSink *, CloudCompleteFn, void *) { r
 #include "hardware/watchdog.h"
 #include "lwip/pbuf.h"
 #include "lwip/altcp.h"
+#include "lwip/apps/mdns.h"
 #include "http_utils.h"
 #include "rest_api.hpp"
 #include "ff.h"
@@ -193,6 +204,21 @@ static const uint32_t WIFI_CONNECT_TIMEOUT_MS = 30000;
 static const uint32_t WIFI_MAX_BACKOFF_MS = 10000;
 static bool g_rest_started = false;
 
+// The card's name on the network, mzpico.local (lwIP's mDNS responder; one
+// UDP control block, timers and IGMP: lwipopts.h). Told again at every
+// connect; taken off the interface before the radio is shut down.
+static bool g_name_init = false, g_name_on = false;
+static void name_on(void) {
+    struct netif *n = &cyw43_state.netif[CYW43_ITF_STA];
+    if (!g_name_init) { mdns_resp_init(); g_name_init = true; }
+    if (g_name_on) mdns_resp_restart(n);
+    else g_name_on = mdns_resp_add_netif(n, "mzpico") == ERR_OK;
+}
+static void name_off(void) {
+    if (g_name_on) mdns_resp_remove_netif(&cyw43_state.netif[CYW43_ITF_STA]);
+    g_name_on = false;
+}
+
 // WiFi state machine helpers
 static bool wifi_init_hardware(void) {
     if (wifi_state.init_done) return true;
@@ -226,7 +252,7 @@ static void wifi_start_connection_attempt(void) {
     if (wifi_secret::unreadable()) wifi_state.attempt = g_cfg.maxRetries;
 
     if (wifi_state.attempt >= g_cfg.maxRetries) {
-        cyw43_arch_deinit();
+        name_off(); cyw43_arch_deinit();
         wifi_state.init_done = false;
         set_state(CloudWifiState::ERROR, g_last_error ? g_last_error : -2);
         return;
@@ -250,6 +276,7 @@ static void wifi_poll_connection_status(void) {
         wifi_state.connect_pending = false;
         set_state(CloudWifiState::CONNECTED);
         clock_ntp_on_connected();   // every CONNECTED edge: first connect, reconnects, WIFISET
+        name_on();
         cloud_add_device("cloud");
         heap_diag_mark_wifi_up();
         if (!g_rest_started) {
@@ -390,7 +417,7 @@ static void handle_reconnect_request(void) {
         g_rest_started = false;
     }
     set_state(CloudWifiState::DISCONNECTED);
-    cyw43_arch_deinit();
+    name_off(); cyw43_arch_deinit();
     wifi_state.init_done = false;
     set_state(CloudWifiState::STARTING);
 }

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>MZPico</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px system-ui,sans-serif;margin:0;background:#113;color:#eee}
+header{display:flex;align-items:center;gap:1em;padding:.6em 1em;background:#0a0a22;border-bottom:1px solid #335}
+header b{font-size:1.2em}
+header span{color:#99b;flex:1}
+main{max-width:60em;margin:0 auto;padding:1em}
+.box{background:#1a1a44;border:1px solid #335;border-radius:8px;padding:1em;margin:0 0 1em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(17em,1fr));gap:1em}
+.grid .box{margin:0}
+h2{font-size:1em;margin:0 0 .6em;color:#9cf;text-transform:uppercase;letter-spacing:.05em}
+dl{display:grid;grid-template-columns:auto 1fr;gap:.25em 1em;margin:0}
+dt{color:#99b}dd{margin:0;word-break:break-word}
+form{max-width:24em;margin:2em auto}
+label{display:block;margin:.8em 0 .2em;color:#99b}
+input{font:inherit;width:100%;padding:.45em;border-radius:6px;border:1px solid #557;background:#0a0a22;color:#eee}
+button{font:inherit;padding:.45em 1.2em;border-radius:6px;border:1px solid #68c;background:#246;color:#fff;cursor:pointer}
+form button{margin-top:1.2em}
+button.link,a{background:none;border:0;color:#9cf;padding:0;text-decoration:underline;cursor:pointer}
+.bad{color:#f99}.ok{color:#9f9}.dim{color:#99b}
+#msg{min-height:1.4em;margin:.8em 0}
+#lost{display:none;background:#622;padding:.4em 1em}
+ol{padding-left:1.3em}li{margin:.3em 0}
+[hidden]{display:none!important}
+</style>
+<header><b>MZPico</b><span id=ver></span><a id=h_send href=/send hidden></a><button id=out class=link hidden></button></header>
+<div id=lost></div>
+<main>
+<form id=login hidden>
+<div class=box>
+<h2 id=l_h></h2>
+<label id=l_pl for=l_p></label><input id=l_p type=password autocomplete=current-password>
+<button id=l_b></button>
+<div id=l_m class=bad></div>
+</div>
+<p><button type=button id=l_new class=link></button></p>
+<p><a id=l_send href=/send></a></p>
+</form>
+<form id=pair hidden>
+<div class=box>
+<h2 id=p_h></h2>
+<ol id=p_how></ol>
+<label id=p_cl for=p_c></label><input id=p_c inputmode=numeric maxlength=4 autocomplete=off>
+<label id=p_1l for=p_1></label><input id=p_1 type=password autocomplete=new-password>
+<label id=p_2l for=p_2></label><input id=p_2 type=password autocomplete=new-password>
+<button id=p_b></button>
+<div id=p_m class=bad></div>
+<p id=p_note class=dim></p>
+</div>
+<p><button type=button id=p_back class=link hidden></button></p>
+<p><a id=p_send href=/send></a></p>
+</form>
+<section id=app hidden>
+<div class=grid>
+<div class=box><h2 id=s_mz_h></h2><dl id=s_mz></dl></div>
+<div class=box><h2 id=s_dr_h></h2><dl id=s_dr></dl></div>
+<div class=box><h2 id=s_wf_h></h2><dl id=s_wf></dl></div>
+<div class=box><h2 id=s_cd_h></h2><dl id=s_cd></dl></div>
+</div>
+</section>
+</main>
+<script>
+"use strict";
+// ---- every text of the page: another language is another table ----
+const T = {
+  out: "Log out", h_send: "Send files",
+  lost: "The card does not answer. Trying again...",
+  l_h: "Log in", l_pl: "Password", l_b: "Log in",
+  l_new: "Forgot the password? Set a new one",
+  send: "Send files to the MZ-800 (needs only the code of Setup's Receive page)",
+  p_h: "Set the password", p_cl: "Code on the MZ-800's screen", p_1l: "New password", p_2l: "The same again", p_b: "Set the password",
+  p_how: ["On the MZ-800 open Setup, page Receive, and press Start.", "Type the code it shows here, and the password you want.", "Do this before sending files: after a file, press Start again first."],
+  p_note: "The password itself is not sent to the card. The connection is plain HTTP all the same: set it on a network you trust.",
+  p_back: "Back to logging in",
+  e_short: "At least 8 characters, please.", e_same: "The two passwords differ.", e_code: "The code has four digits.",
+  e_wrong: "Wrong password.", e_wait: "Too many wrong tries: wait a few seconds and try again.", e_net: "The card does not answer.",
+  mz_h: "MZ-800", dr_h: "Drives", wf_h: "WiFi", cd_h: "Card",
+  mz_state: "Now", mz_ours: "In the menu, the explorer or Setup", mz_prog: "Running a program",
+  mz_setup: "Setup", setup_none: "No unsaved changes", setup_mz: "Open on the MZ-800, unsaved changes", setup_web: "Open in a browser, unsaved changes", setup_saved: "Open, nothing changed",
+  dr_fd: "Floppy ", dr_qd: "Quick Disk", dr_empty: "(empty)", dr_none: "No floppy or Quick Disk device",
+  wf_net: "Network", wf_ip: "Address", wf_name: "Name", wf_sig: "Signal",
+  sig: ["very weak", "weak", "fair", "good", "excellent"],
+  cd_ver: "Firmware", cd_board: "Board", cd_up: "Running for", cd_heap: "Free memory", cd_stack: "Stack use",
+  cd_dev: "(development build)", over: "OVERFLOW",
+  d: " d ", h: " h ", m: " min", s: " s", kb: " KB", low: "lowest "
+};
+const $ = id => document.getElementById(id);
+const enc = s => new TextEncoder().encode(s);
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+const unhex = s => Uint8Array.from(s.match(/../g) || [], x => parseInt(x, 16));
+const cat = (a, b) => { const r = new Uint8Array(a.length + b.length); r.set(a); r.set(b, a.length); return r; };
+
+// SHA-256 (a page on plain http has no crypto.subtle): bytes in, bytes out
+function sha256(msg) {
+  const K = [], H = [];
+  for (let n = 2, i = 0; i < 64; n++) {
+    let p = true;
+    for (let d = 2; d * d <= n; d++) if (n % d == 0) { p = false; break; }
+    if (!p) continue;
+    if (i < 8) H[i] = (Math.sqrt(n) % 1) * 4294967296 >>> 0;
+    K[i++] = (Math.cbrt(n) % 1) * 4294967296 >>> 0;
+  }
+  const len = msg.length, total = ((len + 9 + 63) >> 6) << 6, m = new Uint8Array(total), v = new DataView(m.buffer);
+  m.set(msg); m[len] = 0x80;
+  v.setUint32(total - 8, Math.floor(len / 536870912)); v.setUint32(total - 4, (len << 3) >>> 0);
+  const w = new Uint32Array(64), r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < total; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = v.getUint32(o + 4 * i);
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15], b = w[i - 2];
+      w[i] = (w[i - 16] + (r(a, 7) ^ r(a, 18) ^ (a >>> 3)) + w[i - 7] + (r(b, 17) ^ r(b, 19) ^ (b >>> 10))) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((x, i) => H[i] = (H[i] + x) >>> 0);
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer);
+  H.forEach((x, i) => ov.setUint32(4 * i, x));
+  return out;
+}
+
+// ---- the card ----
+let token = sessionStorage.getItem("mzpico") || "", timer = 0, view = "";
+async function call(method, path, body) {
+  const h = { "X-MZPico": "1" };
+  if (token) h["X-MZPico-Token"] = token;
+  const r = await fetch(path, { method, headers: h, body, cache: "no-store" });
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  return { s: r.status, j };
+}
+function show(v) {
+  view = v;
+  for (const id of ["login", "pair", "app"]) $(id).hidden = id != v;
+  $("out").hidden = $("h_send").hidden = v != "app";
+  clearTimeout(timer);
+  if (v == "app") poll();
+}
+function logged(t) { token = t; sessionStorage.setItem("mzpico", t); show("app"); }
+function lost(on) { $("lost").style.display = on ? "block" : "none"; }
+
+async function start() {
+  let r;
+  try { r = await call("POST", "/api/v1/session:hello"); } catch (e) { lost(true); timer = setTimeout(start, 3000); return; }
+  lost(false);
+  if (r.s != 200) { timer = setTimeout(start, 3000); return; }
+  if (!r.j.set) { $("p_back").hidden = true; show("pair"); return; }
+  if (token && (await call("GET", "/api/v1/status")).s == 200) { show("app"); return; }
+  $("p_back").hidden = false;
+  show("login");
+}
+
+$("login").onsubmit = async ev => {
+  ev.preventDefault();
+  const m = $("l_m");
+  m.textContent = "";
+  try {
+    const h = (await call("POST", "/api/v1/session:hello")).j;
+    if (!h.set) { start(); return; }
+    const proof = sha256(cat(sha256(cat(unhex(h.salt), enc($("l_p").value))), unhex(h.nonce)));
+    const r = await call("POST", "/api/v1/session:login", "nonce=" + h.nonce + "&proof=" + hex(proof));
+    if (r.s == 200 && r.j.token) { $("l_p").value = ""; logged(r.j.token); }
+    else m.textContent = r.s == 429 ? T.e_wait : r.s == 403 ? T.e_wrong : (r.j.text || T.e_net);
+  } catch (e) { m.textContent = T.e_net; }
+};
+$("pair").onsubmit = async ev => {
+  ev.preventDefault();
+  const m = $("p_m"), code = $("p_c").value.trim(), p = $("p_1").value;
+  m.textContent = "";
+  if (!/^\d{4}$/.test(code)) { m.textContent = T.e_code; return; }
+  if (p.length < 8) { m.textContent = T.e_short; return; }
+  if (p != $("p_2").value) { m.textContent = T.e_same; return; }
+  const salt = new Uint8Array(8);
+  crypto.getRandomValues(salt);
+  try {
+    const r = await call("POST", "/api/v1/session:pair", "code=" + code + "&salt=" + hex(salt) + "&hash=" + hex(sha256(cat(salt, enc(p)))));
+    if (r.s == 200 && r.j.ok && r.j.token) { $("p_1").value = $("p_2").value = $("p_c").value = ""; logged(r.j.token); }
+    else m.textContent = r.j.text || T.e_net;
+  } catch (e) { m.textContent = T.e_net; }
+};
+$("l_new").onclick = () => show("pair");
+$("p_back").onclick = () => show("login");
+$("out").onclick = async () => {
+  try { await call("POST", "/api/v1/session:logout"); } catch (e) {}
+  token = ""; sessionStorage.removeItem("mzpico"); start();
+};
+
+// ---- Status ----
+function rows(id, list) {
+  const dl = $(id);
+  dl.textContent = "";
+  for (const [k, v, cls] of list) {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k; dd.textContent = v;
+    if (cls) dd.className = cls;
+    dl.append(dt, dd);
+  }
+}
+function span(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? d + T.d + h + T.h : h ? h + T.h + m + T.m : m ? m + T.m : sec + T.s;
+}
+function draw(j) {
+  $("ver").textContent = j.version || T.cd_dev;
+  const setup = j.setup == "none" ? T.setup_none : !j.draft ? T.setup_saved : j.setup == "web" ? T.setup_web : T.setup_mz;
+  rows("s_mz", [[T.mz_state, j.mz == "ours" ? T.mz_ours : T.mz_prog], [T.mz_setup, setup]]);
+  const dr = (j.mounts || "").split("|").filter(x => x).map(x => {
+    const i = x.indexOf(":"), k = x.slice(0, i), v = x.slice(i + 1);
+    return [k == "Q" ? T.dr_qd : T.dr_fd + k, v || T.dr_empty, v ? "" : "dim"];
+  });
+  rows("s_dr", dr.length ? dr : [["", T.dr_none, "dim"]]);
+  const w = j.wifi || {}, q = w.rssi >= -50 ? 4 : w.rssi >= -60 ? 3 : w.rssi >= -70 ? 2 : w.rssi >= -80 ? 1 : 0;
+  rows("s_wf", [[T.wf_net, w.ssid || ""], [T.wf_ip, w.ip || ""], [T.wf_name, w.name || ""], [T.wf_sig, w.rssi ? T.sig[q] + " (" + w.rssi + " dBm)" : ""]]);
+  const st = c => !c ? "" : c.overflow ? T.over : c.used + " / " + c.size;
+  rows("s_cd", [[T.cd_ver, j.version || T.cd_dev], [T.cd_board, (j.board || "") + " " + (j.flash || "")], [T.cd_up, span(j.uptime || 0)],
+    [T.cd_heap, Math.floor((j.heap || 0) / 1024) + T.kb],
+    [T.cd_stack, st(j.stack0) + ", " + st(j.stack1), (j.stack0 && j.stack0.overflow) || (j.stack1 && j.stack1.overflow) ? "bad" : ""]]);
+}
+async function poll() {
+  if (view != "app") return;
+  try {
+    const r = await call("GET", "/api/v1/status");
+    if (r.s == 401) { token = ""; sessionStorage.removeItem("mzpico"); start(); return; }
+    lost(r.s != 200);
+    if (r.s == 200) draw(r.j);
+  } catch (e) { lost(true); }
+  if (view == "app") timer = setTimeout(poll, 2000);
+}
+
+// ---- the texts into the page ----
+$("out").textContent = T.out; $("lost").textContent = T.lost;
+for (const k of ["l_h", "l_pl", "l_b", "l_new", "p_h", "p_cl", "p_1l", "p_2l", "p_b", "p_note", "p_back"]) $(k).textContent = T[k];
+$("l_send").textContent = $("p_send").textContent = T.send; $("h_send").textContent = T.h_send;
+for (const t of T.p_how) { const li = document.createElement("li"); li.textContent = t; $("p_how").append(li); }
+$("s_mz_h").textContent = T.mz_h; $("s_dr_h").textContent = T.dr_h; $("s_wf_h").textContent = T.wf_h; $("s_cd_h").textContent = T.cd_h;
+start();
+</script>
