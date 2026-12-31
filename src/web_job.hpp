@@ -25,6 +25,8 @@ enum Op : uint8_t {
     OP_SETUP_CLOSE = 3, // the browser's draft is dropped
     OP_SETUP_PAGES = 4, // the page list of this board
     OP_WEB_PASSWORD = 5,    // arg: the web password's record (web_auth.hpp), written to the ini. {"ok":true} or why not
+    OP_FORM = 6,        // arg: a FORM command of Setup (setup_form.hpp) as text, see wjdev::form. Its answer's bytes as hex
+    OP_FIELDS = 7,      // arg: a page of Setup. The FIELD record of every row, as hex, in slices
 };
 
 enum Take : uint8_t {
@@ -68,4 +70,10 @@ uint8_t setup_open();                       // 0 ok, 1 Setup is open on the MZ-8
 void setup_close();
 size_t setup_pages(char* out, size_t size); // JSON array elements
 uint8_t web_password(const char* record_text);  // 0 stored, 1 the MZ-800 has a file open, 2 it could not be written
+// One FORM command for the browser: arg is "op\x1Fn\x1Fpage\x1Fsection\x1Fkey\x1Fvalue"
+// (the numbers in decimal). The whole JSON answer into out; returns its length
+size_t form(const char* arg, char* out, size_t size);
+// Every row's FIELD record of a page: *row is where to go on (0 at first),
+// *end is set with the last piece. Returns the piece's length
+size_t fields(const char* page, unsigned* row, char* out, size_t size, bool* end);
 }

@@ -923,6 +923,8 @@ static void rest_parse_and_handle(RestConn *conn) {
     if (is_post && !strcmp(uri, "/api/v1/session:logout")) {
         uint8_t token[wa::TOKEN];
         if (token_of(headers, token)) wa::logout(token);
+        // a browser's Setup ends with its session: the next look drops the draft
+        g_setup_ms = rx_ms() - WEB_SETUP_IDLE_MS - 1;
         rest_send_response(conn, "200 OK", "application/json", "{\"ok\":true}\n");
         return;
     }
@@ -950,6 +952,43 @@ static void rest_parse_and_handle(RestConn *conn) {
     if (is_post && !strcmp(uri, "/api/v1/setup:open")) { g_setup_ms = rx_ms(); job_request(conn, wj::OP_SETUP_OPEN, ""); return; }
     if (is_post && !strcmp(uri, "/api/v1/setup:close")) { job_request(conn, wj::OP_SETUP_CLOSE, ""); return; }
     if (strcasecmp(method, "GET") == 0 && !strcmp(uri, "/api/v1/setup/pages")) { job_request(conn, wj::OP_SETUP_PAGES, ""); return; }
+    // Setup's forms (setup_form.hpp): one FORM command of the card per call,
+    // its records back as hex. POST also for the reading ones: the values do
+    // not fit a request line. op: 1 rows, 2 field, 3 set, 4 dir, 5 save, 6 discard
+    if (is_post && !strcmp(uri, "/api/v1/setup:form")) {
+        static char arg[wj::ARG + 8], v[72];
+        static const char *const NAME[] = { "op", "n", "page", "sec", "key", "val" };
+        size_t at = 0;
+        unsigned op = 0;
+        for (unsigned i = 0; i < 6; i++) {
+            if (!kv_value(body, NAME[i], v, sizeof(v))) {
+                // not there is empty; there and too long is refused
+                const size_t nl = strlen(NAME[i]);
+                bool there = false;
+                for (const char *p = strstr(body, NAME[i]); p; p = strstr(p + 1, NAME[i])) if ((p == body || p[-1] == '&') && p[nl] == '=') there = true;
+                if (there) { job_fail(conn, "400 Bad Request", "param", "A value is too long"); return; }
+                v[0] = 0;
+            }
+            for (const char *c = v; *c; c++) if ((unsigned char)*c < 0x20) { job_fail(conn, "400 Bad Request", "param", "A value has a character that cannot be sent"); return; }
+            if (i == 0) op = (unsigned)atoi(v);
+            const size_t l = strlen(v);
+            if (at + l + 2 > wj::ARG) { job_fail(conn, "400 Bad Request", "param", "The values are too long together"); return; }
+            if (i) arg[at++] = 0x1F;
+            memcpy(arg + at, v, l);
+            at += l;
+        }
+        arg[at] = 0;
+        if (op == 3 || op == 5 || op == 6) g_setup_ms = rx_ms();     // a changing call: the browser's ten minutes begin again
+        job_request(conn, wj::OP_FORM, arg);
+        return;
+    }
+    if (is_post && !strcmp(uri, "/api/v1/setup:fields")) {
+        static char page[40];
+        if (!kv_value(body, "page", page, sizeof(page)) || !page[0]) { job_fail(conn, "400 Bad Request", "param", "page= is missing or too long"); return; }
+        for (const char *c = page; *c; c++) if ((unsigned char)*c < 0x20) { job_fail(conn, "400 Bad Request", "param", "page= has a character that cannot be sent"); return; }
+        job_request(conn, wj::OP_FIELDS, page);
+        return;
+    }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/files", 13) == 0) {
         static char path[wj::ARG];
         if (!query_value(uri, "path", path, sizeof(path))) { job_fail(conn, "400 Bad Request", "path", "path= is missing or too long"); return; }

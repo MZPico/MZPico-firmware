@@ -354,9 +354,13 @@ void UnicardDevice::onParamsComplete() {
     phase_ = Phase::DONE;
     // Setup is open in a browser: the configuration is its to change. The
     // Z80's Setup, the explorer's "add to boot menu" and the sound levels get
-    // told so; reading (GETCONFIG, INI, INICHECK) is free.
+    // told so; reading (GETCONFIG, INI, INICHECK) is free. A mount from the
+    // explorer (FDDMOUNT) is refused too: the browser's Drives page mounts
+    // what its draft says, and dropping that draft puts the drives back to
+    // the file's - under a disk the explorer had just put in.
     if (draft_owner_ == DraftOwner::WEB &&
-        (cmd_ == uc::cmdX_SETCONFIG || cmd_ == uc::cmdX_WIFISET || cmd_ == uc::cmdX_AUDIOSET || cmd_ == uc::cmdX_FORM)) {
+        (cmd_ == uc::cmdX_SETCONFIG || cmd_ == uc::cmdX_WIFISET || cmd_ == uc::cmdX_AUDIOSET || cmd_ == uc::cmdX_FORM ||
+         cmd_ == uc::cmdFDDMOUNT)) {
         setError(uc::errWEB);
         return;
     }

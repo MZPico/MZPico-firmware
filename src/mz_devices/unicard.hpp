@@ -128,7 +128,14 @@ public:
     enum WebStore : uint8_t { WS_OK = 0, WS_FILE = 1, WS_FAILED = 2 };
     uint8_t webPasswordStore(const char* record_text);   // [cloud] web_password_enc, in the file at once
     uint8_t draftOwner() const { return static_cast<uint8_t>(draft_owner_); }   // 0 nobody, 1 the MZ-800, 2 a browser
+    // Setup's forms for the browser: the FORM command's own code, its answer as hex in JSON
+    size_t webForm(const char* arg, char* out, size_t size);
+    size_t webFields(const char* page, unsigned* row, char* out, size_t size, bool* end);
 private:
+    struct WebFormOut;
+    bool webFormParams(uint8_t op, uint8_t n, const char* page, const char* sec, const char* key, const char* val);
+    void webFormRun(WebFormOut& o);
+    void webFormEnd();
     bool fileEof() const;
     uint32_t fileSize() const;
     uint32_t fileTell() const;

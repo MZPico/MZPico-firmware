@@ -61,6 +61,16 @@ uint8_t setup_open() { if (w_owner == 2) return 0; if (w_owner == 1) return 1; i
 void setup_close() { if (w_owner == 2) { w_owner = 0; w_publish(); } }
 static std::atomic<int> w_store{0}, w_delay{0}; static std::string w_stored;
 uint8_t web_password(const char* t) { if (w_store) return (uint8_t)w_store.load(); if (w_delay) usleep(w_delay); w_stored = t; w_rec = t; w_seq++; w_publish(); return 0; }
+size_t form(const char* arg, char* out, size_t size) { std::string a = arg; for (auto& c : a) if (c == 0x1F) c = '|'; return (size_t)snprintf(out, size, "{\"ok\":true,\"arg\":\"%s\"}\n", a.c_str()); }
+size_t fields(const char* page, unsigned* row, char* out, size_t size, bool* end) {
+    // three pieces: the head, a middle, the end
+    size_t n = 0;
+    if (*row == 0) n = (size_t)snprintf(out, size, "{\"ok\":true,\"page\":\"%s\",\"fields\":\"", page);
+    n += (size_t)snprintf(out + n, size - n, "%02x", *row);
+    *end = ++*row == 3;
+    if (*end) n += (size_t)snprintf(out + n, size - n, "\"}\n");
+    return n;
+}
 size_t setup_pages(char* out, size_t size) { return (size_t)snprintf(out, size, "{\"k\":0,\"n\":\"Card\"},{\"k\":7,\"n\":\"Exit\"}"); }
 }
 // web_auth.cpp reads a stored record at boot only: none here
