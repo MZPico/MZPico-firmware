@@ -49,6 +49,9 @@ def main(a):
         sys.exit(__doc__)
     print(s, t.strip())
     ok = s == 200
+    if ok and what in ("get", "post"):          # a 200 that says no (a job the card refused) is no success
+        try: ok = json.loads(t).get("ok", True) is not False
+        except (ValueError, AttributeError): pass
     if what in ("pair", "login") and s == 200:
         j = json.loads(t)
         ok = bool(j.get("ok")) and bool(j.get("token"))
