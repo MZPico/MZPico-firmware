@@ -60,16 +60,22 @@ void clock_ntp_result(uint32_t sec, uint32_t us);
 // address as a filter), one UDP control block more than the default four
 // (DHCP, DNS and SNTP have theirs) and one entry of client data on the netif.
 // Timers: one for probing and announcing, five per interface for held-back
-// answers, and one per stored packet of a question that came in parts.
+// answers.
 #define LWIP_IGMP                   1
 #define LWIP_MDNS_RESPONDER         1
 #define LWIP_MDNS_SEARCH            0
 #define MDNS_MAX_SERVICES           1
-#define MDNS_MAX_STORED_PKTS        2
+// No stored packets: a question that comes in parts (a host with a long
+// list of known answers) would wait 0.5 s in a pool, on a timer of lwIP's
+// own that cannot be taken off when the responder is removed - it would
+// run on an interface without one. With no pool lwIP drops such a question
+// (mdns_recv: "don't reply truncated question if alloc error"); the asker
+// asks again.
+#define MDNS_MAX_STORED_PKTS        0
 #define LWIP_NUM_NETIF_CLIENT_DATA  1
 #define MEMP_NUM_UDP_PCB            5
-// lwIP's timers: its own, one for SNTP, eight for mDNS at the most (none of
-// these two is counted by LWIP_NUM_SYS_TIMEOUT_INTERNAL) and two to spare:
+// lwIP's timers: its own, one for SNTP, six for mDNS at the most (none of
+// these two is counted by LWIP_NUM_SYS_TIMEOUT_INTERNAL) and four to spare:
 // an empty pool is an assert, and that is a panic on core 0
 #define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1 + 8 + 2)
 

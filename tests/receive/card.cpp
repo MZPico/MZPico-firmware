@@ -68,7 +68,7 @@ namespace wifi_secret { int decode(const char*, char*) { return -1; } }
 // what a browser may call the card (cloud_fs.cpp on the card)
 void rest_local_ip(uint8_t ip[4]) { ip[0] = 127; ip[1] = 0; ip[2] = 0; ip[3] = 1; }
 const char *rest_local_name(void) { return "PicoW"; }
-void rest_local_ssid(char *out, unsigned n) { snprintf(out, n, "home \"net\""); }
+void rest_local_ssid(char *out, unsigned n) { snprintf(out, n, "home \"net\" \xc5\xa1\xe9\xe2\x82"); }      // a quote, a letter of two bytes, a Latin-1 byte, a cut sequence
 int rest_local_rssi(void) { return -61; }
 static uint8_t g_blob[400000];
 const uint8_t *rest_test_blob(void) { for (size_t i = 0; i < sizeof(g_blob); i++) g_blob[i] = (uint8_t)(i * 31 + (i >> 8) * 7 + (i >> 16)); return g_blob; }

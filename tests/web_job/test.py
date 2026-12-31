@@ -273,7 +273,7 @@ keep_t = TOKEN; TOKEN = ""
 check(get("/api/v1/status")[0] == 401, "the status needs the session"); TOKEN = keep_t
 st = status()
 check(st["version"] == "v-test" and st["board"] in ("Deluxe", "Frugal") and st["flash"] == "2M" and st["uptime"] >= 0, st)
-check(st["wifi"] == {"ssid": "home ?net?", "ip": "127.0.0.1", "name": "mzpico.local", "rssi": -61}, "a quote in the network's name cannot break the answer", st["wifi"])
+check(st["wifi"] == {"ssid": "home ?net? \u0161???", "ip": "127.0.0.1", "name": "mzpico.local", "rssi": -61}, "a quote or bytes that are no UTF-8 in the network's name cannot break the answer", st["wifi"])
 check(st["heap"] == 123456 and st["stack0"] == {"used": 1000, "size": 4096, "overflow": False} and st["stack1"]["used"] == 1001, st)
 time.sleep(1.2)                              # the polls of Receive are over: "a program runs"
 

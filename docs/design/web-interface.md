@@ -479,8 +479,9 @@ UDP control block (4 by default; DHCP, DNS and SNTP use them) and timers
 have to be sized for it, and its cost measured, before it is promised.
 
 **Measured (step 0e, Deluxe W, GCC 13): 11.4 KB of flash, 0.5 KB of static
-RAM**, the responder only (no search, no service, two stored packets), one
-UDP control block and eight timers more; the deepest path found on core 0's
+RAM**, the responder only (no search, no service, no stored packets: a question
+that comes in parts is dropped and asked again - its timer could not be
+taken off with the responder), one UDP control block and ten timers more; the deepest path found on core 0's
 stack grows by about 300 bytes (its answers are built with 256-byte name
 buffers on the stack; the mark on the card - the Status section shows it -
 is the figure to trust). By the call graph an mDNS packet of anybody on the

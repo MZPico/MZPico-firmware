@@ -12,5 +12,8 @@ do("mounts", "1:sd:/a.dsk\r2:\rQ:sd:/q.mzq\r")
 assert do("start", "sd:/", "-", 0) == "ok"
 time.sleep(.2)
 r = subprocess.run(["node", "page.js", "../../web/index.html", str(port)])
-card.kill()
-sys.exit(r.returncode)
+# the card says at its end whether its network saw an error: let it end
+card.stdin.close()
+try: code = card.wait(timeout=10)
+except subprocess.TimeoutExpired: card.kill(); code = 1; print("FAIL: the card did not end")
+sys.exit(r.returncode or code)

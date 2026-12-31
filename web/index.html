@@ -192,8 +192,14 @@ $("pair").onsubmit = async ev => {
 $("l_new").onclick = () => show("pair");
 $("p_back").onclick = () => show("login");
 $("out").onclick = async () => {
-  try { await call("POST", "/api/v1/session:logout"); } catch (e) {}
-  token = ""; sessionStorage.removeItem("mzpico"); start();
+  // the token is out of the page before the card answers: a second click, or
+  // an answer that comes late, finds nothing of a later login to take away
+  const t = token;
+  if (!t) return;
+  token = ""; sessionStorage.removeItem("mzpico");
+  show("");
+  try { await fetch("/api/v1/session:logout", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": t }, cache: "no-store" }); } catch (e) {}
+  if (view == "") start();
 };
 
 // ---- Status ----
