@@ -97,6 +97,8 @@ static void *greedy_thunk(void *r) { return core_stack_call_borrowed(greedy, r);
 
 static bool where_in(void *lo, void *hi) { return g_where >= (uintptr_t)lo && g_where < (uintptr_t)hi; }
 
+static void *deep_then_restart(void *n);
+
 int main(void) {
     core_stack_info_t s;
     void *c1top = __StackOneTop;
@@ -192,9 +194,32 @@ int main(void) {
     CHECK(strstr(json, "\"core1\":{\"size\":4096,") && strstr(json, "\"ini\":{\"size\":12288,"));
     out(json); out("\n");
 
+    // The reset escape hatch: 2500 bytes of work on top of a core 0 that is
+    // 2500 bytes deep does not fit - from the top of the stack it does
+    core_stack_info(0, &s); CHECK(!s.overflow);
+    deep_then_restart((void *)2500);
+    CHECK(0);                                  // not reached
+    quit(1);
+}
+
+// what runs from the top: the same core's stack, all of it to use
+static void after_restart(void) {
+    core_stack_info_t s;
+    uintptr_t sp;
+    __asm volatile("mov %0, sp" : "=r"(sp));
+    CHECK(sp <= (uintptr_t)__StackTop && sp > (uintptr_t)__StackTop - 64);
+    burn((void *)2500);
+    CHECK(g_where >= (uintptr_t)__StackTop - 2700 && g_where < (uintptr_t)__StackTop);
+    core_stack_info(0, &s); CHECK(!s.overflow && s.used >= 2500 && s.used < 3200);
     snprintf(line, sizeof line, "%d checks, %d failures\n", checks, fails);
     out(line);
     quit(fails ? 1 : 0);
+}
+static void *__attribute__((noinline)) deep_then_restart(void *n) {
+    volatile uint8_t buf[(uintptr_t)n];
+    for (uintptr_t i = 0; i < (uintptr_t)n; i++) buf[i] = (uint8_t)i;
+    core_stack_core0_from_top(after_restart);
+    return (void *)(uintptr_t)buf[0];
 }
 
 // ---- start-up ----

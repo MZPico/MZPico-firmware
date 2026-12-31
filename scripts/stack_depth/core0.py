@@ -28,6 +28,7 @@ IND += [
     (r'^i2s_audio_poll|^continue_fill_buffer', [r'^(non-virtual thunk to )?(SN76489Device|CTCDevice)::(processWrites|renderSample)']),
     (r'^core0_poll_loop|^rest_parse_and_handle', [r'^UnicardDevice::(cloudDone|cloudSinkAdd)', r'^rest_\w*cmd\w*']),
     (r'^alarm_pool_irq_handler$', [r'^sleep_until_callback$']),
+    (r'^core_stack_core0_from_top$', [r'^escape_hatch']),
     (r'^tud_task_ext$|^usbd_', [r'^(mscd|cdcd)_\w+$', r'^usbd_control_xfer_cb$']),
     (r'^dcd_|^hw_handle', [r'^dcd_event_handler$']),
 ]
@@ -59,7 +60,8 @@ PATHS = [
     P('core0 thread: net relay poll', T + '>net_relay_poll', ignore=LN),
     P('core0 thread: audio poll', T + '>i2s_audio_poll'),
     P('core0 thread: wifi join/init', T, cut=only('cyw43_arch_init', r'cyw43_arch_wifi_connect\w*', r'cyw43_wifi_\w+', r'cyw43_arch_\w+'), ignore=LN),
-    P('core0 irq: reset escape hatch (flushAll)', 'reset_handler', ignore=LN),
+    P('core0 irq: reset (sets the soft reset flag; the escape hatch leaves from here)', 'reset_handler', ignore=LN + [r'^escape_hatch']),
+    P('core0: reset escape hatch, from the TOP of the stack (flushAll; on top of nothing)', 'escape_hatch', ignore=LN),
     P('core0 irq: dma (audio)', 'dma_irq_handler'),
     P('core0 irq: alarm pool', 'alarm_pool_irq_handler'),
     P('core0 irq: multicore lockout', 'multicore_lockout_handler'),

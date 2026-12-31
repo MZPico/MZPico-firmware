@@ -132,6 +132,21 @@ void request_card_restart(void) {
     soft_reset_pending = true;
 }
 
+// The escape hatch's work: flush everything and reboot. It never returns,
+// and it runs from the TOP of core 0's stack (core_stack_core0_from_top):
+// 2 KB deep, in the reset interrupt, on top of a thread that can be 2 KB
+// deep itself, it used to run out of the 4 KB.
+RAM_FUNC static void __attribute__((noinline)) escape_hatch(void) {
+    watchdog_enable(8000, 1); // wedge backstop should the flush hang
+    // Core 1 may be inside a flash operation (a RAM-disk write-back, a
+    // FatFS write): let it finish - it parks at its next one - before
+    // this core starts flash work of its own (flash_fs.c)
+    flash_fs_quiesce_core1(500000);
+    MZDeviceManager::flushAll();
+    watchdog_reboot(0, 0, 0);
+    for (;;) tight_loop_contents();
+}
+
 RAM_FUNC static void reset_handler(void) {
     pio_interrupt_clear(pio0, 0);
 
@@ -149,14 +164,7 @@ RAM_FUNC static void reset_handler(void) {
         (last_soft_reset_ms != 0 && (now - last_soft_reset_ms) < 3000)) {
         // Escape hatch: full reboot with the old immediate semantics
         shutting_down = true;
-        watchdog_enable(8000, 1); // wedge backstop should the flush hang
-        // Core 1 may be inside a flash operation (a RAM-disk write-back, a
-        // FatFS write): let it finish - it parks at its next one - before
-        // this core starts flash work of its own (flash_fs.c)
-        flash_fs_quiesce_core1(500000);
-        MZDeviceManager::flushAll();
-        watchdog_reboot(0, 0, 0);
-        return;
+        core_stack_core0_from_top(escape_hatch);    // never comes back
     }
     soft_reset_pending = true;
 }

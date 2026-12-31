@@ -141,17 +141,22 @@ the mark on the card is the better figure):
 | W thread: WiFi poll loop, lwIP, REST, cloud HTTP, relay | path found: 3472; upper bound: 7744 | same |
 | W thread, since the web interface's step 0e: an mDNS packet of anybody on the network (`mdns_handle_response`, a 1096-byte frame) | - | 2088 (after v0.8.0) |
 | W thread: a probe for our own name while we probe - a second card starting in the same 0.75 s (`mdns_handle_probe_tiebreaking`, 1544 bytes) | - | 3528 (after v0.8.0) |
-| interrupt: reset escape hatch (`flushAll` in the handler) | 2868 | 2020 |
+| interrupt: reset escape hatch (`flushAll`); after v0.8.0 from the top of the stack, on top of nothing | 2868 | 2020 |
 | interrupts: audio DMA, alarm pool, lockout, cyw43 | 12 – 48 | same |
 | USB mode: `tud_task` → first mount of blank flash (`create_fatfs_disk`, a 1760-byte frame) | 3352 | same |
 | USB mode: USB interrupt | 260 | same |
 
 An interrupt row comes on top of a thread row (+32 bytes of exception
-frame). The one sum that does not fit by this arithmetic is the **reset
-escape hatch on a Pico W**: the handler's flush (2020 + 32) on top of a
-thread that happens to be deep in a REST request or a cloud transfer
-(paths of ~3500 exist, of which `sscanf` in `rest_parse_and_handle` is ~900). It
-needs a double reset press at that very moment; see "Open" below.
+frame) - **but for the reset escape hatch** (after v0.8.0): its flush does
+not run on top of the thread any more. The handler sets the stack pointer
+to the top of core 0's stack and calls the flush from there
+(`core_stack_core0_from_top`, `escape_hatch` in `device.cpp`); it ends in a
+reboot, nothing of what was interrupted runs again, and so the flush has the
+whole 4 KB for its 2.0 KB. Up to v0.8.0 the sum did not fit on a Pico W:
+2020 + 32 on top of a thread deep in a REST request or a cloud transfer
+(paths of ~3500), and since the web interface's mDNS on top of any `.local`
+packet of the network - measured on a card: a thread mark of 2160, so 4212
+with the flush, 116 bytes below the stack into core 1's.
 
 ## What was done (issue #46)
 
@@ -224,10 +229,6 @@ the SD ini fails to parse and the flash one is read too.
 - **Not measured on hardware yet.** The table is arithmetic; the marks
   from a real card (boot with folder mounts in the ini, F3 mounts, a save
   into a mounted folder, a Settings change, a Z80 reset) are the check.
-- **Reset escape hatch on Pico W** (core 0): its flush runs in the
-  interrupt handler on top of whatever the WiFi thread was doing. It never
-  returns to that thread (the card reboots), so it could run the flush
-  from the top of the stack instead; not done here - it is the reset path.
 - `rest_parse_and_handle` (core 0) parses the request line with `sscanf`
   (~900 bytes of stack); a hand-written split would take most of the
   depth out of the WiFi thread's deepest path.

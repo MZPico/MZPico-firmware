@@ -133,6 +133,20 @@ static void *__attribute__((naked, noinline)) call_on_stack(void *(*fn)(void *),
         "pop  {r4, pc}\n");
 }
 
+// Core 0 only: sp to the top of its stack, then fn - which must not return
+// (if it does, this spins). r0 = fn.
+// In RAM like the reset handler that calls it.
+void __attribute__((naked, noinline, noreturn, section(".time_critical.core_stack_core0_from_top"))) core_stack_core0_from_top(void (*fn)(void)) {
+    (void)fn;
+    __asm volatile(
+        "ldr  r1, 1f\n"
+        "mov  sp, r1\n"
+        "blx  r0\n"
+        "0: b 0b\n"
+        ".align 2\n"
+        "1: .word __StackTop\n");
+}
+
 // ---- the heap's end, movable ----
 //
 // _sbrk replaces the pico-sdk's weak one (pico_clib_interface,

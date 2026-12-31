@@ -4,6 +4,15 @@ All notable changes to the MZPico firmware.
 
 ## Unreleased
 
+### Fixed
+
+- **A double reset press could overrun a stack on Pico W.** The reset escape
+  hatch (second press within 3 s: flush everything, reboot) did its 2 KB of
+  work in the interrupt, on top of whatever the WiFi side was doing; deep in
+  a web or cloud request the two did not fit into 4 KB and the flush wrote
+  into the other core's stack. It now starts from the top of the stack - it
+  ends in a reboot and nothing it interrupted runs again.
+
 ### Web interface (in work, Pico W)
 
 - **A first page in the browser (#90).** `http://<address>` now opens the web
