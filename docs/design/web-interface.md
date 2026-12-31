@@ -483,11 +483,24 @@ RAM**, the responder only (no search, no service, two stored packets), one
 UDP control block and eight timers more; the deepest path found on core 0's
 stack grows by about 300 bytes (its answers are built with 256-byte name
 buffers on the stack; the mark on the card - the Status section shows it -
-is the figure to trust). It is in. The name is told again at every connect
+is the figure to trust). By the call graph an mDNS packet of anybody on the
+network is 2.1 KB deep and a probe for our own name while we probe 3.5 KB
+(`scripts/stack_depth/core0.py`, [core-stacks.md](core-stacks.md)) - so the
+open item there, the reset escape hatch's flush on top of a deep thread,
+is now reached by any mDNS packet at the instant of a double reset press.
+It is in. The name is told again at every connect
 and taken off the interface before the radio is shut down. Setup's Receive
 page shows it under the address. **Not done yet**: a second card on the
 network (`mzpico-<last 4 of the Pico ID>` as a setting) - two cards answer
-to the same name now, and lwIP's conflict handling picks who keeps it.
+to the same name now, and lwIP's conflict handling picks who keeps it (the
+loser's status still says `mzpico.local`). Nothing announces the name
+again when the address changes without a new connect: other machines may
+keep the old address for up to two minutes.
+
+The status' signal strength is read by the main loop, every 15 s while
+somebody looks, never by the request: the radio's ioctl hands arriving
+frames to lwIP, and inside a TCP callback that is `tcp_input` within
+`tcp_input` (a review found it before it ran anywhere).
 
 ## Memory
 

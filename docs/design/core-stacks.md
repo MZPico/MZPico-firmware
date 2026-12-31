@@ -139,6 +139,8 @@ the mark on the card is the better figure):
 |------|-------:|-------:|
 | non-W thread (audio poll) | 336 – 608 | same |
 | W thread: WiFi poll loop, lwIP, REST, cloud HTTP, relay | path found: 3472; upper bound: 7744 | same |
+| W thread, since the web interface's step 0e: an mDNS packet of anybody on the network (`mdns_handle_response`, a 1096-byte frame) | - | 2088 (after v0.8.0) |
+| W thread: a probe for our own name while we probe - a second card starting in the same 0.75 s (`mdns_handle_probe_tiebreaking`, 1544 bytes) | - | 3528 (after v0.8.0) |
 | interrupt: reset escape hatch (`flushAll` in the handler) | 2868 | 2020 |
 | interrupts: audio DMA, alarm pool, lockout, cyw43 | 12 – 48 | same |
 | USB mode: `tud_task` → first mount of blank flash (`create_fatfs_disk`, a 1760-byte frame) | 3352 | same |

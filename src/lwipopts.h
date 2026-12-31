@@ -68,8 +68,9 @@ void clock_ntp_result(uint32_t sec, uint32_t us);
 #define MDNS_MAX_STORED_PKTS        2
 #define LWIP_NUM_NETIF_CLIENT_DATA  1
 #define MEMP_NUM_UDP_PCB            5
-// lwIP's timers: its own, one for SNTP, eight for mDNS (none of these two
-// is counted by LWIP_NUM_SYS_TIMEOUT_INTERNAL)
-#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1 + 8)
+// lwIP's timers: its own, one for SNTP, eight for mDNS at the most (none of
+// these two is counted by LWIP_NUM_SYS_TIMEOUT_INTERNAL) and two to spare:
+// an empty pool is an assert, and that is a panic on core 0
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1 + 8 + 2)
 
 #endif // LWIPOPTS_H

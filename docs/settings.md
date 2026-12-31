@@ -704,8 +704,9 @@ WiFi: the card stays in the MZ-800, and the PC needs only a browser.
    it. `DEL` goes back to the SD card's root (without an SD card: `flash:/`).
 2. Go to **Start**, press `CR`, then `Y`. The page shows a four-digit code:
    `Code 4567: waiting`.
-3. On the PC open the address the page shows, type the code and drop the
-   files on the page (or pick them).
+3. On the PC open the address the page shows (or `http://mzpico.local`),
+   choose **Send files**, type the code and drop the files on the page (or
+   pick them).
 4. The MZ-800 shows how far each file is. `ESC` ends it.
 
 ![The web page that sends files to the card](../resources/screenshots/receive-page.png)

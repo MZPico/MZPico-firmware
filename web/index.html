@@ -32,6 +32,7 @@ ol{padding-left:1.3em}li{margin:.3em 0}
 <form id=login hidden>
 <div class=box>
 <h2 id=l_h></h2>
+<input autocomplete=username value=mzpico hidden>
 <label id=l_pl for=l_p></label><input id=l_p type=password autocomplete=current-password>
 <button id=l_b></button>
 <div id=l_m class=bad></div>
@@ -127,7 +128,7 @@ function sha256(msg) {
 }
 
 // ---- the card ----
-let token = sessionStorage.getItem("mzpico") || "", timer = 0, view = "";
+let token = sessionStorage.getItem("mzpico") || "", timer = 0, view = "", turn = 0;
 async function call(method, path, body) {
   const h = { "X-MZPico": "1" };
   if (token) h["X-MZPico-Token"] = token;
@@ -137,7 +138,7 @@ async function call(method, path, body) {
   return { s: r.status, j };
 }
 function show(v) {
-  view = v;
+  view = v; turn++;
   for (const id of ["login", "pair", "app"]) $(id).hidden = id != v;
   $("out").hidden = $("h_send").hidden = v != "app";
   clearTimeout(timer);
@@ -149,10 +150,12 @@ function lost(on) { $("lost").style.display = on ? "block" : "none"; }
 async function start() {
   let r;
   try { r = await call("POST", "/api/v1/session:hello"); } catch (e) { lost(true); timer = setTimeout(start, 3000); return; }
-  lost(false);
+  lost(r.s != 200);
   if (r.s != 200) { timer = setTimeout(start, 3000); return; }
   if (!r.j.set) { $("p_back").hidden = true; show("pair"); return; }
-  if (token && (await call("GET", "/api/v1/status")).s == 200) { show("app"); return; }
+  if (token) {
+    try { if ((await call("GET", "/api/v1/status")).s == 200) { show("app"); return; } } catch (e) { lost(true); timer = setTimeout(start, 3000); return; }
+  }
   $("p_back").hidden = false;
   show("login");
 }
@@ -162,7 +165,8 @@ $("login").onsubmit = async ev => {
   const m = $("l_m");
   m.textContent = "";
   try {
-    const h = (await call("POST", "/api/v1/session:hello")).j;
+    const hr = await call("POST", "/api/v1/session:hello"), h = hr.j;
+    if (hr.s != 200) { m.textContent = h.text || T.e_net; return; }
     if (!h.set) { start(); return; }
     const proof = sha256(cat(sha256(cat(unhex(h.salt), enc($("l_p").value))), unhex(h.nonce)));
     const r = await call("POST", "/api/v1/session:login", "nonce=" + h.nonce + "&proof=" + hex(proof));
@@ -224,14 +228,16 @@ function draw(j) {
     [T.cd_stack, st(j.stack0) + ", " + st(j.stack1), (j.stack0 && j.stack0.overflow) || (j.stack1 && j.stack1.overflow) ? "bad" : ""]]);
 }
 async function poll() {
+  // `turn`: an answer that comes after the view was left (and maybe entered again) starts no second loop
+  const mine = turn;
   if (view != "app") return;
-  try {
-    const r = await call("GET", "/api/v1/status");
-    if (r.s == 401) { token = ""; sessionStorage.removeItem("mzpico"); start(); return; }
-    lost(r.s != 200);
-    if (r.s == 200) draw(r.j);
-  } catch (e) { lost(true); }
-  if (view == "app") timer = setTimeout(poll, 2000);
+  let r = null;
+  try { r = await call("GET", "/api/v1/status"); } catch (e) {}
+  if (mine != turn) return;
+  if (r && r.s == 401) { token = ""; sessionStorage.removeItem("mzpico"); start(); return; }
+  lost(!r);
+  if (r && r.s == 200) draw(r.j);
+  timer = setTimeout(poll, 2000);
 }
 
 // ---- the texts into the page ----
