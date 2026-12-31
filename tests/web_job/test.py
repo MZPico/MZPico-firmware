@@ -272,7 +272,7 @@ check(c == 400 and j["error"] == "param", "values too long together", c, j)
 c, j = post("/api/v1/setup:form", "op=1&page=nosuch")
 check(c == 200 and j["ok"] is False and j["error"] == "card" and j["code"] == 5, "the card's own refusal comes through", c, j)
 c, j = post("/api/v1/setup:fields", "page=Drives")
-check(c == 200 and j["ok"] and j["rows"] == 4 and len(j["fields"]) == 4 * 2 * 194 and len(j["head"]) == 66, "every row's record, from several slices, as one answer", c, str(j)[:80])
+check(c == 200 and j["ok"] and j["rows"] == 5 and len(j["fields"]) == 5 * 2 * 194 and len(j["head"]) == 6 * 66, "every row's record, from several slices, as one answer", c, str(j)[:80])
 check(post("/api/v1/setup:fields", "")[0] == 400 and post("/api/v1/setup:fields", "page=nosuch")[1]["error"] == "card")
 keep_t = TOKEN; TOKEN = ""
 check(post("/api/v1/setup:form", "op=1&page=x")[0] == 401 and post("/api/v1/setup:fields", "page=x")[0] == 401, "both need the session"); TOKEN = keep_t

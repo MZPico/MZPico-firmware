@@ -446,6 +446,7 @@ static struct {
 #define WEB_SETUP_IDLE_MS (10 * 60 * 1000u)
 #endif
 static uint32_t g_setup_ms;         // the last changing call
+static uint8_t g_setup_tok[wa::TOKEN];  // the session that opened Setup
 static uint32_t g_setup_look_ms;    // the snapshot is looked at once a second
 
 static const uint32_t JOB_IDLE_MS = 3000;   // no slice for that long: the MZ-800 stopped polling
@@ -922,9 +923,11 @@ static void rest_parse_and_handle(RestConn *conn) {
     }
     if (is_post && !strcmp(uri, "/api/v1/session:logout")) {
         uint8_t token[wa::TOKEN];
-        if (token_of(headers, token)) wa::logout(token);
-        // a browser's Setup ends with its session: the next look drops the draft
-        g_setup_ms = rx_ms() - WEB_SETUP_IDLE_MS - 1;
+        if (token_of(headers, token)) {
+            wa::logout(token);
+            // a browser's Setup ends with its session (not with another's): the next look drops the draft
+            if (!memcmp(token, g_setup_tok, sizeof(token))) g_setup_ms = rx_ms() - WEB_SETUP_IDLE_MS - 1;
+        }
         rest_send_response(conn, "200 OK", "application/json", "{\"ok\":true}\n");
         return;
     }
@@ -949,7 +952,12 @@ static void rest_parse_and_handle(RestConn *conn) {
         return;
     }
     if (strcasecmp(method, "GET") == 0 && strncmp(uri, "/api/v1/status", 14) == 0) { status_v1(conn); return; }
-    if (is_post && !strcmp(uri, "/api/v1/setup:open")) { g_setup_ms = rx_ms(); job_request(conn, wj::OP_SETUP_OPEN, ""); return; }
+    if (is_post && !strcmp(uri, "/api/v1/setup:open")) {
+        g_setup_ms = rx_ms();
+        if (!token_of(headers, g_setup_tok)) memset(g_setup_tok, 0, sizeof(g_setup_tok));    // whose it is: its logout ends it
+        job_request(conn, wj::OP_SETUP_OPEN, "");
+        return;
+    }
     if (is_post && !strcmp(uri, "/api/v1/setup:close")) { job_request(conn, wj::OP_SETUP_CLOSE, ""); return; }
     if (strcasecmp(method, "GET") == 0 && !strcmp(uri, "/api/v1/setup/pages")) { job_request(conn, wj::OP_SETUP_PAGES, ""); return; }
     // Setup's forms (setup_form.hpp): one FORM command of the card per call,

@@ -929,10 +929,11 @@ int main() {
             std::vector<std::string> pages;
             for (auto& r : stream(form::PAGE_SIZE)) { if (r[0] == form::K_FORM) pages.push_back(str(r, 1)); else if (r[0] == form::K_CARD) pages.push_back("card"); else if (r[0] == form::K_SOUND) pages.push_back("sound"); }
             pages.push_back("=psg"); pages.push_back("dev=fdc"); pages.push_back("ini"); pages.push_back("types");
-            std::vector<std::string> want_head, want_fields;
+            std::vector<std::string> want_head, want_fields, want_rows;
             for (auto& pg : pages) {
                 auto r = rows(pg.c_str());
                 want_head.push_back(r.empty() ? "" : hex(r[0].data(), r[0].size()));
+                { std::string all; for (auto& x : r) all += hex(x.data(), x.size()); want_rows.push_back(all); }
                 std::string f;
                 for (size_t i = 1; i < r.size(); i++) {
                     CHECK(fcmd(form::OP_FIELD, (uint8_t)(i - 1), pg.c_str()).ok(), "FIELD %u of %s", (unsigned)i - 1, pg.c_str());
@@ -952,7 +953,7 @@ int main() {
             for (size_t i = 0; i < pages.size(); i++) {
                 const std::string j = wfields(pages[i].c_str());
                 CHECK(j.find("\"ok\":true") != std::string::npos && j.back() == '\n' && j[j.size() - 2] == '}', "%s: whole JSON (%.50s)", pages[i].c_str(), j.c_str());
-                CHECK(part(j, "head") == want_head[i], "%s: the header is the ROWS command's", pages[i].c_str());
+                CHECK(part(j, "head") == want_rows[i] && want_rows[i].substr(0, 2 * form::ROW_SIZE) == want_head[i], "%s: the head is the ROWS command's whole answer", pages[i].c_str());
                 CHECK(part(j, "fields") == want_fields[i], "%s: every FIELD is the FIELD command's (%u of %u hex digits)", pages[i].c_str(), (unsigned)part(j, "fields").size(), (unsigned)want_fields[i].size());
                 CHECK(num(j, "rows") * 2 * (int)form::FIELD_SIZE == (int)want_fields[i].size() && num(j, "unsaved") == 0 && num(j, "owner") == 2, "%s: rows, unsaved, owner", pages[i].c_str());
                 // one row, and the rows, as single commands
@@ -969,6 +970,23 @@ int main() {
             CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") != 0 && part(j, "data").size() == 2 * form::RESULT_SIZE && part(j, "data").substr(0, 2) == "00", "SET from the browser: %s", j.c_str());
             CHECK(file() == file0, "unsaved: the file is as it was");
             CHECK(part(wfields("=psg"), "fields") != want_fields[std::find(pages.begin(), pages.end(), "=psg") - pages.begin()], "the page shows the new value");
+            // the same through the whole way: core 0 asks, the Z80's IDLE carries it
+            { const uint8_t* d = nullptr; size_t n = 0;
+              CHECK(wj::ask(wj::OP_FIELDS, "ini"), "core 0 asks for a page's rows");
+              std::string got; int idles = 0;
+              for (;;) { cmd(uc::cmdX_IDLE); s = st4(); rd(); rd(); idles++; CHECK(s.ok() && s.b[1] == uc::cmdX_IDLE && s.b[2] == 2, "IDLE's own answer around a slice");
+                         const wj::Take t = wj::take(&d, &n); if (t == wj::T_WAIT) break; got.append((const char*)d, n); wj::sent(); if (t != wj::T_DATA || idles > 20) break; }
+              CHECK(part(got, "fields") == want_fields[std::find(pages.begin(), pages.end(), "ini") - pages.begin()] && got.back() == '\n', "the rows of a page, carried by IDLE in %d slices", idles); }
+            // a list the Z80 is reading is not ended by a job
+            cmd(uc::cmdREADDIR); wstr("sd:/"); s = st4();
+            CHECK(part(wform("1|0|Drives|||"), "error") == "file" && part(wfields("Drives"), "error") == "file", "no form job while the Z80 reads a list");
+            cmd(uc::cmdSTSR); CHECK(st() & 0x04, "and the list goes on");
+            cmd(uc::cmdCLOSE); st4();
+            // Save checks first, as the MZ-800's Setup does: a port list of the wrong length is a card that halts
+            wform("3|0|=psg|psg|read_ports|0x10,0x11,0x12");
+            j = wform("5|0||||");
+            CHECK(part(j, "error") == "check" && num(j, "errors") >= 1 && file() == file0, "Save is held back by the check: %s", j.c_str());
+            wform("3|2|=psg|psg|read_ports|");
             j = wform("5|0||||");
             CHECK(j.find("\"ok\":true") != std::string::npos && num(j, "unsaved") == 0 && file() != file0 && file().find("volume") != std::string::npos && file().find("33") != std::string::npos, "SAVE from the browser: %s", j.c_str());
             wform("3|0|=psg|psg|volume|44");

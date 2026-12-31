@@ -10,6 +10,7 @@
 #ifdef MZPICO_WEB_JOBS
 #include "web_job.hpp"
 #include "setup_form.hpp"
+#include "ini_check.hpp"
 #include "setup_page_receive.hpp"
 #include "setup_page_update.hpp"
 #include "wifi_secret.hpp"      // MZPICO_WIFI_SECRET: the conversion below
@@ -124,6 +125,7 @@ void UnicardDevice::webFormEnd() {
     ff_res_ = FR_OK;
     phase_ = Phase::DONE;
     buf_count_ = 0;
+    sts_note_ = 0;
 }
 
 static size_t web_form_error(char* out, size_t size, const char* error, const char* text, unsigned code = 0, unsigned ff = 0) {
@@ -161,12 +163,40 @@ size_t UnicardDevice::webForm(const char* arg, char* out, size_t size) {
                               draft_owner_ == DraftOwner::MZ ? "Setup is open on the MZ-800" : "Setup is not open here: load the page again");
     // the ini is read and written with the device's one FIL
     if (file_open_) return web_form_error(out, size, "file", WEB_FILE_OPEN);
+    // ...and a list the Z80 is reading (a directory, the ini's rows) would
+    // end here: the FORM command begins by closing it. No program of ours
+    // sends IDLE in the middle of one; another one's might
+    if (stream_ != Stream::NONE) return web_form_error(out, size, "file", WEB_FILE_OPEN);
     // Receive and Update work in steps the MZ-800's Setup drives (and the
     // file they are about comes from a browser anyway): not from here
     if (op == form::OP_SET && (!strcmp(part[2], rxpage::PAGE) || !strcmp(part[2], updpage::PAGE)))
         return web_form_error(out, size, "page", "This page works on the MZ-800 only");
     // DISCARD 1 is "Setup is left": that is setup:close here
     if (op == form::OP_DISCARD) n = 0;
+    // SAVE: the check the MZ-800's Setup runs before every save (INICHECK,
+    // ini_check.hpp) runs here too - a wrong port list saved from a browser
+    // is a card that halts at its next start. What it finds is the answer;
+    // n = 1 says "save all the same", as the MZ-800's question does
+    if (op == form::OP_SAVE && n != 1) {
+        sts_err_ = false; err_code_ = 0; ff_res_ = FR_OK;
+        cmdIniCheck();
+        size_t at = 0;
+        if (sts_err_) at = web_form_error(out, size, "card", "", err_code_, static_cast<unsigned>(ff_res_));
+        else if (chk_ && chk_n_) {
+            // the first error, else the first warning; how many there are
+            unsigned errors = 0, pick = 0;
+            for (unsigned i = 0; i < chk_n_; i++) if (chk_[i].severity == INICHK_ERROR && !errors++) pick = i;
+            static char t1[30], t2[30];
+            snprintf(t1, sizeof(t1), "%s", chk_[pick].line1);
+            snprintf(t2, sizeof(t2), "%s", chk_[pick].line2);
+            for (char* t : { t1, t2 }) for (; *t; t++) if (*t == '"' || *t == '\\' || static_cast<unsigned char>(*t) < 0x20 || static_cast<unsigned char>(*t) > 0x7E) *t = '?';
+            at = static_cast<size_t>(snprintf(out, size, "{\"ok\":false,\"error\":\"check\",\"errors\":%u,\"found\":%u,\"text\":\"%s %s\"}\n",
+                                              errors, static_cast<unsigned>(chk_n_), t1, t2));
+        }
+        webFormEnd();
+        if (at) return at;
+    }
+    if (op == form::OP_SAVE) n = 0;
     if (!webFormParams(static_cast<uint8_t>(op), static_cast<uint8_t>(n), part[2], part[3], part[4], part[5]))
         return web_form_error(out, size, "param", "Too long");
     WebFormOut o;
@@ -193,8 +223,11 @@ size_t UnicardDevice::webFields(const char* page, unsigned* row, char* out, size
     size_t at = 0;
     WebFormOut o;
     *end = true;
-    if (!web_idle_) return web_form_error(out, size, "mz", WEB_NOT_IDLE);
-    if (file_open_) return web_form_error(out, size, "file", WEB_FILE_OPEN);
+    if (!web_idle_ || file_open_ || stream_ != Stream::NONE) {
+        // in the middle of the answer: the string is closed and marked cut
+        if (*row) return static_cast<size_t>(snprintf(out, size, "\",\"cut\":true}\n"));
+        return !web_idle_ ? web_form_error(out, size, "mz", WEB_NOT_IDLE) : web_form_error(out, size, "file", WEB_FILE_OPEN);
+    }
     if (*row == 0) {
         if (!webFormParams(form::OP_ROWS, 0, page, "", "", "")) return web_form_error(out, size, "param", "Too long");
         webFormRun(o);
@@ -207,7 +240,9 @@ size_t UnicardDevice::webFields(const char* page, unsigned* row, char* out, size
         // the header record: version, flags, rows, unsaved, title
         at = static_cast<size_t>(snprintf(out, size, "{\"ok\":true,\"rows\":%u,\"unsaved\":%u,\"owner\":%u,\"head\":\"", count,
                                           static_cast<unsigned>(draftPages()), static_cast<unsigned>(draft_owner_)));
-        at += hex_out(out + at, o.data, form::ROW_SIZE);
+        // the whole ROWS answer: the header and every row as it is shown
+        if (at + 2 * o.len + 2 * form::FIELD_SIZE + 64 > size) { at = web_form_error(out, size, "size", "The page is too large"); webFormEnd(); return at; }
+        at += hex_out(out + at, o.data, o.len);
         at += static_cast<size_t>(snprintf(out + at, size - at, "\",\"fields\":\""));
         webFormEnd();
     }

@@ -117,7 +117,9 @@ const T = {
   t_status: "Status", t_setup: "Setup",
   su_busy: "The MZ-800 is running a program. Setup works while it is in the menu, the explorer or Setup. Trying again...",
   su_mz: "Setup is open on the MZ-800: you can look, not change. Leave Setup there to edit here.",
-  su_file: "The MZ-800 has a file open. Trying again...",
+  su_lost: "Your unsaved changes are gone: ten minutes passed without a change, or the MZ-800 was reset.",
+  su_ascii: "Letters, digits and signs of plain ASCII only: the MZ-800 has to show it.",
+  chk_err: "The card's check of these settings found a mistake:", chk_warn: "The card's check of these settings has a remark:", chk_ask: "Save all the same?",
   su_unsaved: "Unsaved changes", su_save: "Save", su_drop: "Discard", su_back: "Back",
   su_saved: "Saved. Most settings apply after a restart of the card.", su_dropped: "Changes discarded.",
   su_soon: " (on the MZ-800 for now)",
@@ -242,7 +244,7 @@ $("out").onclick = async () => {
   const t = token;
   if (!t) return;
   token = ""; sessionStorage.removeItem("mzpico");
-  tabNow = "status"; suPage = ""; suStack = [];
+  tabNow = "status"; suPage = ""; suStack = []; suOwner = 0; suDirty = false;
   // told to the card, not waited for: the page goes on at once (the card drops a browser's Setup with its session)
   fetch("/api/v1/session:logout", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": t }, cache: "no-store" }).catch(() => {});
   start();
@@ -293,17 +295,23 @@ async function poll() {
 }
 
 // ---- Setup: the card's forms (the records of its FORM command, src/setup_form.hpp) ----
+// The browser holds Setup (the card's one draft) only while it has unsaved
+// changes: it is taken with the first change and given back after Save or
+// Discard, so that looking at a page keeps nobody on the MZ-800 from anything.
 const W = { INFO: 0, TOGGLE: 1, CHOICE: 2, NUMBER: 3, PORT: 4, TEXT: 5, FILE: 6, SLIDER: 7, ACTION: 8, LINK: 9, ADD: 10 };
 const F = { DIM: 1, EMPTY: 2, SET: 4, LOCK: 8 };
-let tabNow = "status", suPage = "", suStack = [], suMine = false, suTimer = 0, suQueue = Promise.resolve();
+const MZ_ONLY = ["Receive", "Update"];
+let tabNow = "status", suPage = "", suStack = [], suOwner = 0, suDirty = false, suTimer = 0, suQueue = Promise.resolve();
 const cstr = (b, off, max) => { let t = ""; for (let i = off; i < off + max && b[i]; i++) t += String.fromCharCode(b[i]); return t; };
 function mk(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
 function suSay(t, bad) { $("su_msg").textContent = t || ""; $("su_msg").className = bad ? "bad" : "dim"; }
+function suLater(f) { clearTimeout(suTimer); suTimer = setTimeout(f, 2000); }
+function gone() { token = ""; sessionStorage.removeItem("mzpico"); start(); }
 // one call at a time (the card runs one job at a time); "again" is asked again
-function job(path, body) {
+function job(path, body, method) {
   const run = async () => {
     for (let i = 0; i < 40; i++) {
-      const r = await call("POST", path, body);
+      const r = await call(method || "POST", path, body);
       if (r.s == 503 && r.j.error == "again") { await new Promise(ok => setTimeout(ok, 150)); continue; }
       return r;
     }
@@ -316,16 +324,35 @@ function job(path, body) {
 const formBody = (op, n, page, sec, key, val) => "op=" + op + "&n=" + n + "&page=" + encodeURIComponent(page) + "&sec=" + encodeURIComponent(sec || "") + "&key=" + encodeURIComponent(key || "") + "&val=" + encodeURIComponent(val || "");
 function suWhy(r) {
   const j = r.j || {};
+  if (r.s == 503) return T.su_busy;
   if (j.text) return j.text;
   if (j.error == "card") return T.card_err + j.code + (j.ff ? "/" + j.ff : "") + ")";
   return T.net_err;
 }
-function suUnsaved(bits) {
-  const on = !!bits && suMine;
-  $("su_save").hidden = $("su_drop").hidden = !on;
-  if (on && !$("su_msg").textContent) suSay(T.su_unsaved);
+function suMarks(bits) {
+  suDirty = !!bits && suOwner == 2;
+  $("su_save").hidden = $("su_drop").hidden = !suDirty;
+  if (suDirty && !$("su_msg").textContent) suSay(T.su_unsaved);
+}
+// Setup back to the card when nothing of ours is unsaved in it
+function suGive(keepalive) {
+  if (suOwner != 2 || suDirty) return;
+  suOwner = 0;
+  if (keepalive) fetch("/api/v1/setup:close", { method: "POST", headers: { "X-MZPico": "1", "X-MZPico-Token": token }, keepalive: true }).catch(() => {});
+  else job("/api/v1/setup:close", "").catch(() => {});
+}
+// Setup for us, before a change. false: somebody else has it (said in the bar)
+async function suTake() {
+  if (suOwner == 2) return true;
+  let r;
+  try { r = await job("/api/v1/setup:open", ""); } catch (e) { suSay(T.net_err, true); return false; }
+  if (r.s == 401) { gone(); return false; }
+  if (r.s == 200 && r.j.ok === true) { suOwner = 2; return true; }
+  suSay(r.s == 200 && r.j.error == "mz" ? T.su_mz : suWhy(r), true);
+  return false;
 }
 function tab(t) {
+  if (tabNow == "setup" && t != "setup") suGive();
   tabNow = t; turn++;
   clearTimeout(timer); clearTimeout(suTimer);
   $("t_status").className = t == "status" ? "on" : "";
@@ -336,26 +363,19 @@ function tab(t) {
   if (t == "status") poll(); else suOpen();
 }
 async function suOpen() {
-  const mine = turn;
+  const mine = turn, note = $("su_note");
   let r;
-  try { r = await job("/api/v1/setup:open", ""); } catch (e) { r = { s: 0, j: {} }; }
+  try { r = await job("/api/v1/setup/pages", undefined, "GET"); } catch (e) { r = { s: 0, j: {} }; }
   if (mine != turn || tabNow != "setup") return;
-  if (r.s == 401) { token = ""; sessionStorage.removeItem("mzpico"); start(); return; }
-  const note = $("su_note");
-  suMine = r.s == 200 && r.j.ok === true;
-  const mz = r.s == 200 && r.j.error == "mz";
-  if (!suMine && !mz) {
-    // a program runs, or a file is open: wait and ask again
+  if (r.s == 401) { gone(); return; }
+  if (r.s != 200 || !r.j.pages) {
+    // a program runs: wait and ask again
     note.hidden = false;
-    note.textContent = r.s == 200 && r.j.error == "file" ? T.su_file : r.s == 503 ? T.su_busy : suWhy(r);
-    suTimer = setTimeout(suOpen, 2000);
+    note.textContent = suWhy(r);
+    suLater(suOpen);
     return;
   }
-  note.hidden = !mz;
-  note.textContent = mz ? T.su_mz : "";
-  r = await call("GET", "/api/v1/setup/pages").catch(() => ({ s: 0, j: {} }));
-  if (mine != turn || tabNow != "setup") return;
-  if (r.s != 200 || !r.j.pages) { note.hidden = false; note.textContent = r.s == 503 ? T.su_busy : suWhy(r); suTimer = setTimeout(suOpen, 2000); return; }
+  note.hidden = true;
   const list = $("su_pages");
   list.textContent = "";
   let first = "";
@@ -374,63 +394,75 @@ async function suOpen() {
 }
 async function suLoad(page, keep) {
   const mine = turn;
+  clearTimeout(suTimer);
   suPage = page;
   if (!keep) suSay("");
   for (const b of $("su_pages").children) b.className = b.dataset.page == (suStack[0] || page) ? "on" : "";
   $("su_back").hidden = !suStack.length;
-  let rows, fields;
-  try {
-    rows = await job("/api/v1/setup:form", formBody(1, 0, page));
-    fields = rows.s == 200 && rows.j.ok ? await job("/api/v1/setup:fields", "page=" + encodeURIComponent(page)) : rows;
-  } catch (e) { suSay(T.net_err, true); return; }
+  let r;
+  try { r = await job("/api/v1/setup:fields", "page=" + encodeURIComponent(page)); } catch (e) { suSay(T.net_err, true); return; }
   if (mine != turn || tabNow != "setup" || suPage != page) return;
-  if (fields.s == 401) { token = ""; sessionStorage.removeItem("mzpico"); start(); return; }
-  if (fields.s != 200 || !fields.j.ok) { suSay(fields.s == 503 ? T.su_busy : suWhy(fields), true); if (fields.s == 503) suTimer = setTimeout(() => suLoad(page, true), 2000); return; }
-  const rb = unhex(rows.j.data), fb = unhex(fields.j.fields), n = Math.min(fields.j.rows, Math.floor(rb.length / 33) - 1);
+  if (r.s == 401) { gone(); return; }
+  if (r.s != 200 || !r.j.ok || r.j.cut) { suSay(suWhy(r), true); if (r.s == 503 || r.j.cut) suLater(() => suLoad(page, true)); return; }
+  // the card's word on who has Setup: ours may have gone (ten minutes without a change, a reset of the MZ-800)
+  if (suDirty && r.j.owner != 2) suSay(T.su_lost, true);
+  suOwner = r.j.owner;
+  $("su_note").hidden = suOwner != 1;
+  if (suOwner == 1) $("su_note").textContent = T.su_mz;
+  const rb = unhex(r.j.head), fb = unhex(r.j.fields), n = Math.min(r.j.rows, Math.floor(rb.length / 33) - 1);
   $("su_title").textContent = cstr(rb, 4, 29) || page;
-  suMine = fields.j.owner == 2;
-  suUnsaved(fields.j.unsaved);
+  suMarks(r.j.unsaved);
   const box = $("su_rows");
   box.textContent = "";
   for (let i = 0; i < n; i++) {
-    const r = rb.subarray(33 * (i + 1)), f = fb.subarray(194 * i, 194 * (i + 1));
-    box.append(suRow(page, { w: f[0], fl: f[1], num: f[2], text: cstr(r, 4, 29), sec: cstr(f, 8, 32), key: cstr(f, 40, 32), edit: cstr(f, 72, 64), l1: cstr(f, 136, 29), l2: cstr(f, 165, 29) }));
+    const row = rb.subarray(33 * (i + 1)), f = fb.subarray(194 * i, 194 * (i + 1));
+    box.append(suRow(page, { w: f[0], fl: f[1], num: f[2], text: cstr(row, 4, 29), sec: cstr(f, 8, 32), key: cstr(f, 40, 32), edit: cstr(f, 72, 64), l1: cstr(f, 136, 29), l2: cstr(f, 165, 29) }));
   }
 }
 function suRow(page, x) {
-  const d = mk("div", null, "row" + (x.fl & F.DIM ? " dimrow" : "")), lock = !!(x.fl & F.LOCK) || !suMine;
+  const d = mk("div", null, "row" + (x.fl & F.DIM ? " dimrow" : ""));
+  // not editable: the row says why (edit[]); Setup is open on the MZ-800; a page whose steps the MZ-800's program drives
+  const lock = !!(x.fl & F.LOCK) || suOwner == 1 || MZ_ONLY.includes(page);
   d.append(mk("pre", x.text));
   const btn = (text, act, val, ask) => {
     const b = mk("button", text);
     b.type = "button";
     b.disabled = lock;
-    b.onclick = () => { if (!ask || confirm(ask)) suSet(page, act, x.sec, x.key, typeof val == "function" ? val() : val); };
+    b.onclick = () => {
+      const v = typeof val == "function" ? val() : val;
+      if (v === null) return;
+      if (!ask || confirm(ask)) suSet(page, x, act, v);
+    };
     d.append(b);
     return b;
   };
-  let inp = null;
+  const go = (text, to) => {
+    const b = mk("button", text);
+    b.type = "button";
+    b.disabled = !!(x.fl & F.LOCK);
+    b.onclick = () => { suStack.push(page); suLoad(to); };
+    d.append(b);
+  };
   if (x.w == W.TOGGLE || x.w == W.CHOICE) btn(T.b_next, 1, "");
   else if (x.w >= W.NUMBER && x.w <= W.FILE) {
-    inp = mk("input");
+    const inp = mk("input");
     inp.value = x.edit;
     inp.disabled = lock;
     inp.maxLength = 63;
     d.append(inp);
-    btn(T.b_set, 0, () => inp.value);
-    inp.onkeydown = ev => { if (ev.key == "Enter") { ev.preventDefault(); suSet(page, 0, x.sec, x.key, inp.value); } };
+    // unchanged is nothing to send (a key that is not in the file stays out of it)
+    const b = btn(T.b_set, 0, () => inp.value == x.edit ? null : inp.value);
+    inp.onkeydown = ev => { if (ev.key == "Enter") { ev.preventDefault(); b.onclick(); } };
   } else if (x.w == W.ACTION) {
     // "check" and "install" are steps the MZ-800's program drives itself
-    const own = x.key == "check" || x.key == "install";
     const b = btn(T.b_do, 0, "", x.edit && !(x.fl & F.LOCK) ? x.edit : "");
-    if (own) { b.disabled = true; b.title = T.only_mz; }
-  } else if (x.w == W.LINK) {
-    const b = mk("button", T.b_open);
-    b.type = "button";
-    b.onclick = () => { suStack.push(page); suLoad(x.key); };
-    d.append(b);
-  } else if (x.w == W.ADD) {
+    if (x.key == "check" || x.key == "install") { b.disabled = true; b.title = T.only_mz; }
+  } else if (x.w == W.LINK) go(T.b_open, page == "ini" ? "=" + x.key : x.key);       // "ini": its rows are whole sections
+  else if (x.w == W.ADD && page == "ini") go(T.b_add, "types");                       // a section is added by its type
+  else if (x.w == W.ADD) {
     const k = mk("input"), v = mk("input");
     k.placeholder = T.add_key; v.placeholder = T.add_val; k.disabled = v.disabled = lock;
+    k.maxLength = 31; v.maxLength = 63;
     d.append(k, v);
     const b = mk("button", T.b_add);
     b.type = "button";
@@ -439,43 +471,61 @@ function suRow(page, x) {
       if (!k.value || k.value.includes("=") || !v.value) return;
       // may this key be added? (nothing is written), then the value
       const r = await suCmd(page, 3, x.sec, k.value, "");
-      if (r && r.code == 0) suSet(page, 0, x.sec, k.value, v.value);
+      if (r && r.code == 0) suSet(page, { sec: x.sec, key: k.value, w: W.TEXT }, 0, v.value);
     };
     d.append(b);
   }
   // DEL on the MZ-800: the key goes out of the file (a link row in the file is a thing of its own: its question first)
-  if (x.w != W.ADD && x.w != W.INFO && x.w != W.SLIDER && (x.fl & F.SET))
+  if (x.w != W.ADD && x.w != W.INFO && x.w != W.SLIDER && (x.fl & F.SET) && page != "ini")
     btn(x.w == W.LINK ? T.b_del : x.w == W.FILE && (x.fl & F.EMPTY) ? T.b_empty : T.b_def, 2, "", x.w == W.LINK ? x.edit : "");
-  const help = [(x.fl & F.LOCK) && x.w != W.LINK ? x.edit : "", x.l1, x.l2].filter(t => t).join(" - ");
+  const help = [(x.fl & F.LOCK) ? x.edit : "", x.l1, x.l2].filter(t => t).join(" - ");
   if (help) d.append(mk("div", help, "help"));
   return d;
 }
 // one SET: the result record (code, row, msg, name), or null with the reason shown
 async function suCmd(page, act, sec, key, val) {
+  // the card's texts are ASCII (the MZ-800 shows them)
+  if (/[^\x20-\x7e]/.test(key + val)) { suSay(T.su_ascii, true); return null; }
+  if (!await suTake()) return null;
   let r;
   try { r = await job("/api/v1/setup:form", formBody(3, act, page, sec, key, val)); } catch (e) { suSay(T.net_err, true); return null; }
-  if (r.s == 401) { token = ""; sessionStorage.removeItem("mzpico"); start(); return null; }
-  if (r.s != 200 || !r.j.ok) { suSay(r.s == 503 ? T.su_busy : suWhy(r), true); return null; }
+  if (r.s == 401) { gone(); return null; }
+  if (r.s != 200 || !r.j.ok) { suSay(suWhy(r), true); return null; }
   const b = unhex(r.j.data), res = { code: b[0], row: b[1], msg: cstr(b, 2, 29), name: cstr(b, 31, 32), unsaved: r.j.unsaved };
   suSay(res.msg, res.code == 1);
   return res;
 }
-async function suSet(page, act, sec, key, val) {
+async function suSet(page, x, act, val) {
   const mine = turn;
-  let res = await suCmd(page, act, sec, key, val);
+  let res = await suCmd(page, act, x.sec, x.key, val);
   // not finished: the same again with "+", as the MZ-800's program does
   for (let i = 0; res && res.code == 2 && i < 600 && mine == turn && tabNow == "setup"; i++) {
     await new Promise(ok => setTimeout(ok, 200));
-    res = await suCmd(page, act, sec, key, "+");
+    res = await suCmd(page, act, x.sec, x.key, "+");
   }
   if (!res || mine != turn || tabNow != "setup") return;
-  if (res.code == 0) suLoad(suPage, true); else suUnsaved(res.unsaved);
+  suMarks(res.unsaved);
+  if (res.code) { suGive(); return; }
+  // the card made a page for it (a new section, a new menu entry): there
+  if (res.name && page == "types") { suStack.push(page); suLoad("=" + res.name, true); }
+  else if (res.name && x.w == W.FILE) { suStack.push(page); suLoad(res.name, true); }
+  else suLoad(suPage, true);
 }
-async function suEnd(op, said) {
+async function suEnd(op, said, anyway) {
   let r;
-  try { r = await job("/api/v1/setup:form", formBody(op, 0, "")); } catch (e) { suSay(T.net_err, true); return; }
-  if (r.s != 200 || !r.j.ok) { suSay(r.s == 503 ? T.su_busy : suWhy(r), true); return; }
+  try { r = await job("/api/v1/setup:form", formBody(op, anyway ? 1 : 0, "")); } catch (e) { suSay(T.net_err, true); return; }
+  if (r.s == 401) { gone(); return; }
+  // Save: what the card's check of the settings found, as the MZ-800's Setup shows it before it saves
+  if (r.s == 200 && r.j.error == "check") {
+    const more = r.j.found > 1 ? " (+" + (r.j.found - 1) + ")" : "";
+    if (confirm((r.j.errors ? T.chk_err : T.chk_warn) + "\n\n" + r.j.text + more + "\n\n" + T.chk_ask)) return suEnd(op, said, true);
+    suSay(r.j.text + more, true);
+    return;
+  }
+  if (r.s != 200 || !r.j.ok) { suSay(suWhy(r), true); return; }
   suSay(said);
+  suMarks(0);
+  suGive();
   suLoad(suPage, true);
 }
 $("su_save").onclick = () => suEnd(5, T.su_saved);
@@ -483,6 +533,8 @@ $("su_drop").onclick = () => suEnd(6, T.su_dropped);
 $("su_back").onclick = () => { if (suStack.length) suLoad(suStack.pop()); };
 $("t_status").onclick = () => tab("status");
 $("t_setup").onclick = () => tab("setup");
+// the window goes: Setup back to the card (unsaved changes stay the card's ten minutes)
+if (typeof addEventListener == "function") addEventListener("pagehide", () => suGive(true));
 
 // ---- the texts into the page ----
 $("out").textContent = T.out; $("lost").textContent = T.lost;

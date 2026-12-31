@@ -70,20 +70,23 @@ const shown = () => ["login", "pair", "app"].filter(v => !els[v].hidden).join(",
   // ---- Setup: the card's rows, and what their buttons send ----
   const rowsOf = () => els.su_rows.kids, btn = (row, text) => row.kids.find(k => k._t == text && k.onclick), pre = row => row.kids[0]._t;
   els.t_setup.onclick();
-  await until(() => rowsOf().length == 4, "the Setup page's rows: " + els.su_note.textContent + " / " + els.su_msg.textContent);
+  await until(() => rowsOf().length == 5, "the Setup page's rows: " + els.su_note.textContent + " / " + els.su_msg.textContent);
   check(els.v_status.hidden && !els.v_setup.hidden && els.su_note.hidden, "the Setup tab");
   check(els.su_title.textContent == "A test page" && els.su_pages.kids.length == 2 && els.su_pages.kids[0]._t == "Card" && els.su_pages.kids[1].disabled, "title and page list: " + els.su_pages.textContent);
   check(pre(rowsOf()[0]).endsWith("off") && btn(rowsOf()[0], "Change") && rowsOf()[0].textContent.includes("The sound chip - Applies after a restart"), "a switch row with its help: " + rowsOf()[0].textContent);
   check(els.su_save.hidden && els.su_drop.hidden, "nothing to save yet");
   btn(rowsOf()[0], "Change").onclick();
-  await until(() => rowsOf().length == 4 && pre(rowsOf()[0]).endsWith(" on"), "the switch is on after Change");
+  await until(() => rowsOf().length == 5 && pre(rowsOf()[0]).endsWith(" on"), "the switch is on after Change");
   check(!els.su_save.hidden && !els.su_drop.hidden, "unsaved: Save and Discard are there");
   // a typed value, then its Default
   const name = rowsOf()[1], input = name.kids.find(k => k.onkeydown);
   check(input.value == "x" && btn(name, "Default"), "a text row holds the value and can go back to its default");
+  input.value = "pr\u016fvodce";
+  btn(name, "Set").onclick();
+  await until(() => els.su_msg.textContent.includes("ASCII"), "a letter the MZ-800 cannot show is not sent: " + els.su_msg.textContent);
   input.value = "a & b = 100%";
   btn(name, "Set").onclick();
-  await until(() => rowsOf().length == 4 && pre(rowsOf()[1]) == "Name   a & b = 100%", "the typed value came back from the card: " + pre(rowsOf()[1]));
+  await until(() => rowsOf().length == 5 && pre(rowsOf()[1]) == "Name   a & b = 100%", "the typed value came back from the card: " + pre(rowsOf()[1]));
   // an action with a question; one the card refuses; one that takes several rounds
   btn(rowsOf()[2], "Do it").onclick();
   await until(() => els.su_msg.textContent == "No, not that", "the card's refusal is shown: " + els.su_msg.textContent);
@@ -92,12 +95,26 @@ const shown = () => ["login", "pair", "app"].filter(v => !els[v].hidden).join(",
   await until(() => els.su_msg.textContent == "It is done", "not finished: asked again with + until it is: " + els.su_msg.textContent);
   // Discard, Save
   await els.su_drop.onclick();
-  await until(() => rowsOf().length == 4 && pre(rowsOf()[0]).endsWith("off") && pre(rowsOf()[1]) == "Name   x", "Discard put the rows back");
+  await until(() => rowsOf().length == 5 && pre(rowsOf()[0]).endsWith("off") && pre(rowsOf()[1]) == "Name   x", "Discard put the rows back");
   check(els.su_save.hidden, "nothing unsaved after Discard");
   btn(rowsOf()[0], "Change").onclick();
   await until(() => !els.su_save.hidden, "a change again");
   await els.su_save.onclick();
   await until(() => els.su_save.hidden && els.su_msg.textContent.startsWith("Saved"), "Save: " + els.su_msg.textContent);
+  // Save runs the card's check first: what it finds is asked about, and "all the same" saves
+  const n2 = rowsOf()[1].kids.find(k => k.onkeydown);
+  n2.value = "wrong";
+  btn(rowsOf()[1], "Set").onclick();
+  await until(() => rowsOf().length == 5 && pre(rowsOf()[1]) == "Name   wrong" && !els.su_save.hidden, "a value the check will not like");
+  const before = asked.length;
+  await els.su_save.onclick();
+  await until(() => els.su_save.hidden, "saved all the same: " + els.su_msg.textContent);
+  check(asked.length == before + 1 && asked[before].includes("The name is wrong here (+1)") && asked[before].includes("Save all the same?"), "the check's finding was the question: " + asked[before]);
+  // a sub-page and back
+  btn(rowsOf()[4], "Open").onclick();
+  await until(() => !els.su_back.hidden, "a link row opens its page");
+  els.su_back.onclick();
+  await until(() => els.su_back.hidden && rowsOf().length == 5, "and Back returns");
   // back to the status: it polls again
   els.t_status.onclick();
   check(!els.v_status.hidden && els.v_setup.hidden, "the Status tab");

@@ -336,6 +336,21 @@ shows it (its 28 characters) with a control beside it that does what the
 key does there: Change (CR on a switch or a choice), a field and Set, Do it,
 Open, Add, Default / Empty / Delete (DEL).
 
+- **The browser holds the draft only while it has unsaved changes.** The
+  page takes it (`setup:open`) with the first change and gives it back
+  (`setup:close`) after Save or Discard, on leaving the tab with nothing
+  unsaved, and when the window goes. Looking at Setup keeps nobody on the
+  MZ-800 from anything. (As first built the tab took it on opening: for ten
+  minutes the MZ-800 could not mount a disk, open Setup or restart.)
+- **Save checks first**, as the MZ-800's Setup does before every save
+  (INICHECK): what the check finds is the answer (`"error":"check"`), and
+  `n = 1` says "save all the same". A wrong port list saved unseen is a card
+  that halts at its next start.
+- `setup:fields` carries the whole ROWS answer as its head: one job a page.
+- A form job is refused while the Z80 reads a list (the FORM command closes
+  it) as while it has a file open.
+- Values are plain ASCII (the MZ-800 has to show them): the page says so
+  instead of sending UTF-8 into the ini.
 - Form jobs run **only inside IDLE**. Receive's poll runs the web's jobs too
   (for pairing), and that is the FORM command at work: a second one inside
   it would take its parameters and answer from under it. Refused there.
@@ -349,6 +364,10 @@ Open, Add, Default / Empty / Delete (DEL).
   mounts alone, needs the drives to know two kinds of "current".)
 - A browser's Setup ends with its session (logout), not only after ten
   minutes.
+- Stack (core 1, by the call graph): the form command entered from IDLE is
+  about 230 bytes deeper than from the Z80 - the worst, a Drives row whose
+  old folder commits, 2,824 of 4,096 (`scripts/stack_depth/core1.py`, rows
+  "idle:").
 - **Not in 1a**: the read-only list of a choice row's values (a choice is a
   Change button, as CR is on the MZ-800 - a deliberate act, not an
   enumeration), the file picker (a path is typed), the sliders of Sound, and

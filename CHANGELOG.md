@@ -25,10 +25,12 @@ All notable changes to the MZPico firmware.
   Config, Devices and every section's keys - with the rows the MZ-800 shows
   and a control beside each: change a switch, type a value, open a sub-page,
   add or remove a key; Save and Discard as on the MZ-800. It works while the
-  MZ-800 is in the menu, the explorer or Setup. One editor at a time: while
-  the browser has Setup, the MZ-800's Setup, "add to boot menu" and mounting
-  a disk from the explorer answer "Setup is open in a browser"; while Setup
-  is open on the MZ-800 the browser can look and not change. WiFi, Clock,
+  MZ-800 is in the menu, the explorer or Setup. Save runs the card's check of
+  the settings first and asks about what it finds. One editor at a time: the
+  browser holds Setup only while it has unsaved changes - then the MZ-800's
+  Setup, "add to boot menu" and mounting a disk from the explorer answer
+  "Setup is open in a browser"; while Setup is open on the MZ-800 the browser
+  can look and not change. WiFi, Clock,
   the sound sliders, Receive and Update stay on the MZ-800 for now.
 - **A first page in the browser (#90).** `http://<address>` now opens the web
   interface: setting the password (with the code of Setup → Receive), logging
