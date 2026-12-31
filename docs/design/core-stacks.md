@@ -153,7 +153,7 @@ to the top of core 0's stack and calls the flush from there
 (`core_stack_core0_from_top`, `escape_hatch` in `device.cpp`); it ends in a
 reboot, nothing of what was interrupted runs again, and so the flush has the
 whole 4 KB for its 2.0 KB. Up to v0.8.0 the sum did not fit on a Pico W:
-2020 + 32 on top of a thread deep in a REST request or a cloud transfer
+2020 + 32 (2028 on today's build) on top of a thread deep in a REST request or a cloud transfer
 (paths of ~3500), and since the web interface's mDNS on top of any `.local`
 packet of the network - measured on a card: a thread mark of 2160, so 4212
 with the flush, 116 bytes below the stack into core 1's.
