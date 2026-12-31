@@ -848,7 +848,7 @@ int main() {
         // ...and goes back with the next thing the MZ-800 asks, not with the next Receive or reset
         CHECK(rx::holding(), "nothing asked yet");
         cmd(uc::cmdX_IDLE);
-        CHECK(!rx::holding(), "IDLE gives the ended Receive's 16 KB back");
+        CHECK(!rx::holding(), "the next command gives the ended Receive's 16 KB back");
         // the folder a drive shows as a disk: new files, but none replaced
         sets("into", "sd:/dir"); fdc->setDriveContent(1, "sd:/dir"); fdc->dir[1] = true;
         sets("start"); writefile(root + "/dir/old.mzf", "old");

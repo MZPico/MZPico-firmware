@@ -65,8 +65,8 @@ static void reap() {
 }
 
 // The 16 KB of a Receive that was ended go back to the heap once core 0 has
-// seen its end - which is after stop() returned. Called from what core 1
-// does next (unicard.cpp: IDLE, and before anything takes a large block):
+// seen its end - which is after stop() returned. Called at every command
+// of the Unicard device (unicard.cpp, beside the firmware download's reap):
 // until v0.8.0 they stayed until the next Receive or reset, and a cloud
 // listing (26 KB) after a Receive answered "Out of memory".
 void tidy() { reap(); }

@@ -18,9 +18,7 @@
 #include "setup_page_config.hpp"
 #include "setup_page_update.hpp"
 #include "setup_page_receive.hpp"
-#ifdef MZPICO_WEB_JOBS
 #include "receive.hpp"
-#endif
 #include "fw_fetch.hpp"
 #include "fw_update.hpp"
 #include "ini_check.hpp"
@@ -420,6 +418,7 @@ void UnicardDevice::doCommand(uint8_t cmd) {
         return;
     }
     fwup::Fetch::reap();
+    rx::tidy();                     // likewise an ended Receive's 16 KB, once core 0 let go of them (receive.cpp)
     cmd_ = cmd;
     restart_armed_ = false;           // a new command cancels an unread RESTART
     sts_note_ = 0;
@@ -577,9 +576,6 @@ void UnicardDevice::doCommand(uint8_t cmd) {
     // Output: the WiFi state (as the first byte of WIFISTATUS), then a flags
     // byte (0 for now: a program to start will be said here).
     case uc::cmdX_IDLE: {
-#ifdef MZPICO_WEB_JOBS
-        rx::tidy();                 // an ended Receive's buffer, once core 0 let go of it
-#endif
 #ifdef MZPICO_WEB_JOBS
         webJobSlice();              // a job may run device code that sets this command's status:
         publishSnapshot();          // setOutput below makes it IDLE's own again
@@ -1669,7 +1665,6 @@ void UnicardDevice::startCloudDir(const char* path) {
 #ifdef USE_PICO_W
     closeFile();
     closeDir();
-    rx::tidy();                     // 16 KB that may be due back (receive.cpp)
     sorted_ = static_cast<SortRec*>(malloc(sizeof(SortRec) * SORT_MAX));
     if (!sorted_) { ff_res_ = static_cast<FRESULT>(CLOUD_ERR_NO_MEMORY); setError(uc::errCLOUD); return; }
     sorted_n_ = sorted_i_ = 0;
@@ -1713,9 +1708,6 @@ uint8_t* UnicardDevice::allocCloudBuf(uint32_t* cap_out) {
 // largest heap block alone. false: nothing at all.
 bool UnicardDevice::allocCloudTarget() {
     uint32_t cap = 0;
-#ifdef USE_PICO_W
-    rx::tidy();                     // 16 KB that may be due back (receive.cpp)
-#endif
     cloud_buf_ = allocCloudBuf(&cap);
     segmented_ = false;
     loan_n_ = heap_segs_ = 0;
