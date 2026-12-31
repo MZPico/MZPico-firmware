@@ -64,6 +64,14 @@ static void reap() {
     if (old_ring && !zero.seen.load()) { free(old_ring); old_ring = nullptr; }
 }
 
+// The 16 KB of a Receive that was ended go back to the heap once core 0 has
+// seen its end - which is after stop() returned. Called from what core 1
+// does next (unicard.cpp: IDLE, and before anything takes a large block):
+// until v0.8.0 they stayed until the next Receive or reset, and a cloud
+// listing (26 KB) after a Receive answered "Out of memory".
+void tidy() { reap(); }
+bool holding() { return old_ring != nullptr; }
+
 // The unfinished file goes
 static void drop_file(bool tidy) {
     if (!w->opened) return;

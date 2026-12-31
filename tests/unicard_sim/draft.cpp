@@ -843,7 +843,12 @@ int main() {
         CHECK(send("one.mzf", "new", false) == rx::EXISTS && send("one.mzf", "new", true) == rx::OK && readfile(root + "/games/one.mzf") == "new", "replaced");
         CHECK(sets("start", "+") == "!Code 0042: 2 files here", "%s", sets("start", "+").c_str());
         CHECK(sets("start", "") == "2 files received" && !rx::running(), "ended");
+        CHECK(rx::holding(), "core 0 has not seen the end yet: the buffer is still held");
         rx::core0_poll();
+        // ...and goes back with the next thing the MZ-800 asks, not with the next Receive or reset
+        CHECK(rx::holding(), "nothing asked yet");
+        cmd(uc::cmdX_IDLE);
+        CHECK(!rx::holding(), "IDLE gives the ended Receive's 16 KB back");
         // the folder a drive shows as a disk: new files, but none replaced
         sets("into", "sd:/dir"); fdc->setDriveContent(1, "sd:/dir"); fdc->dir[1] = true;
         sets("start"); writefile(root + "/dir/old.mzf", "old");

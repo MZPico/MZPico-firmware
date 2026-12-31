@@ -36,6 +36,8 @@ bool start(const char* folder, const char* keep, bool fixed);
 void poll();
 // tidy: delete an unfinished file. Never waits for core 0
 void stop(bool tidy);
+void tidy();                                // gives the ended Receive's buffer back as soon as core 0 let go of it
+bool holding();                             // it is still held (tests)
 bool running();                             // false after start(): stopped by itself, why()
 const char* why();
 unsigned received();                        // files since start()
