@@ -642,7 +642,7 @@ typedef struct {
     uint16_t offset;
     bool overflow;
 } HTTP_RESPONSE_CTX;
-static_assert(sizeof(HTTP_RESPONSE_CTX) <= CLOUD_LIST_HEAP, "cloud_fs.hpp CLOUD_LIST_HEAP: the listing's answer buffer grew");
+static_assert(sizeof(HTTP_RESPONSE_CTX) == CLOUD_LIST_ANSWER, "cloud_fs.hpp CLOUD_LIST_ANSWER is the size of the listing's answer buffer");
 
 // Context for a file download, streamed directly into the sink buffer
 // buffer (no intermediate copy)
@@ -890,7 +890,11 @@ static bool http_request_and_wait(const char *hostname, const char *url, void *c
 }
 
 static int cloud_list_dir(const char *path, CloudDirSink *sink, char *msg, size_t msg_len) {
+    // the answer's buffer came with the request (and is this function's to free)
+    void *given = sink->answer;
+    sink->answer = nullptr;
     if (cloud_wifi_state() != CloudWifiState::CONNECTED) {
+        free(given);
         snprintf(msg, msg_len, "Cloud WiFi not connected");
         return CLOUD_ERR_NOT_CONNECTED;
     }
@@ -899,8 +903,10 @@ static int cloud_list_dir(const char *path, CloudDirSink *sink, char *msg, size_
     char url[128];
     snprintf(url, sizeof(url), "/list?path=%s", normalized_path);
 
-    HTTP_RESPONSE_CTX *ctx = (HTTP_RESPONSE_CTX *)calloc(1, sizeof(HTTP_RESPONSE_CTX));
+    HTTP_RESPONSE_CTX *ctx = (HTTP_RESPONSE_CTX *)(given ? given : malloc(sizeof(HTTP_RESPONSE_CTX)));
+    if (ctx) memset(ctx, 0, sizeof(HTTP_RESPONSE_CTX));
     if (!ctx) {
+        heap_diag_note_oom("list answer, core 0");
         snprintf(msg, msg_len, "Out of memory (listing)");
         return CLOUD_ERR_NO_MEMORY;
     }
